@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+// 연결 직후 Host가 처음 보내는 메시지.
+message HostHello {
+  // 깨지는 변경 단위의 프로토콜 버전. 필드 번호 1은 영구 고정.
+  uint32 protocol_version = 1;
+  // 진단용 Host 앱 버전 문자열.
+  string host_version = 2;
+}
+
+// HostHello에 대한 SDK의 응답. 이 메시지를 받기 전에 연결이 끊기면
+// Host는 대상 앱이 실행 중이 아닌 것으로 판정한다.
+message AppHello {
+  // 깨지는 변경 단위의 프로토콜 버전. 필드 번호 1은 영구 고정.
+  uint32 protocol_version = 1;
+  AppInfo app_info = 2;
+}
+
+message AppInfo {
+  string package_name = 1;
+  string version_name = 2;
+  int64 version_code = 3;
+  string sdk_version = 4;
+}

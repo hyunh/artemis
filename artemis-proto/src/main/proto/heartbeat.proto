@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+// 연결 생존 확인. Host가 주기적으로 Ping을 보내고 SDK는 같은 sequence로 Pong을 돌려준다.
+// 주기와 타임아웃은 스키마가 아니라 양측 구현의 상수로 정한다.
+message Ping {
+  uint64 sequence = 1;
+}
+
+message Pong {
+  uint64 sequence = 1;
+}

@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+import "handshake.proto";
+import "heartbeat.proto";
+
+// SDK와 Host가 주고받는 모든 메시지의 최상위 형태.
+// 수신 측은 payload 종류로 라우팅한다. 기능이 늘면 payload에 필드를 추가한다.
+//
+// 호환 규칙:
+// - 필드 번호는 재사용하지 않는다. 삭제한 필드는 번호와 이름을 reserved로 남긴다.
+// - 필드·메시지 추가는 하위 호환이므로 프로토콜 버전을 올리지 않는다.
+//   수신 측은 모르는 필드와 모르는 payload(PAYLOAD_NOT_SET)를 무시한다.
+// - 기존 필드의 의미·타입 변경처럼 깨지는 변경만 프로토콜 버전을 올린다.
+// - host_hello / app_hello의 필드 번호와 그 안의 protocol_version 필드 번호는 영구 고정이다.
+//   버전이 다른 상대와도 버전 교환까지는 성공해야 불일치 원인을 사용자에게 알릴 수 있다.
+message Envelope {
+  oneof payload {
+    HostHello host_hello = 1;
+    AppHello app_hello = 2;
+    Ping ping = 3;
+    Pong pong = 4;
+  }
+}
