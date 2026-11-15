@@ -21,6 +21,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+
+    // 안드로이드 모듈은 kotlin-test-junit을 직접 지정한다 (artemis-sdk 주석 참조).
+    testImplementation(libs.kotlin.test.junit)
 }
 
 android {

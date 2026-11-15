@@ -22,5 +22,7 @@ kotlin {
 }
 
 dependencies {
-    testImplementation(libs.kotlin.test)
+    // 안드로이드 모듈에서는 kotlin-test가 프레임워크 없는 기본 변형으로 해석되므로
+    // kotlin-test-junit을 직접 지정한다. JUnit4는 여기에 딸려 온다.
+    testImplementation(libs.kotlin.test.junit)
 }

@@ -22,6 +22,8 @@ dependencies {
     // 생성 코드가 이 타입들을 공개 API로 노출하므로 api로 둔다.
     api(libs.protobuf.javalite)
     api(libs.protobuf.kotlin.lite)
+
+    testImplementation(libs.kotlin.test)
 }
 
 protobuf {
