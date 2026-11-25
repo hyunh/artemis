@@ -1,3 +1,6 @@
+import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.ScopedArtifacts
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -58,5 +61,101 @@ android {
     }
     buildFeatures {
         compose = true
+        // 화면에 표시하는 패키지명·버전을 빌드 시점 값으로 읽는다.
+        buildConfig = true
     }
+}
+/**
+ * release 산출물에 Artemis가 들어가지 않았는지 검사한다.
+ *
+ * dex로 바뀌기 직전의 release 전체 클래스(앱 코드 + 모든 의존성)를 훑으므로 APK에 들어갈 내용과
+ * 같다. APK를 패키징하지 않아 `check`에 넣어도 무겁지 않다. SDK를 실수로 `implementation`으로
+ * 붙이는 식의 누출을 잡는 것이 목적이다.
+ */
+abstract class CheckReleaseExcludesArtemis : DefaultTask() {
+    @get:Classpath
+    abstract val allJars: ListProperty<RegularFile>
+
+    @get:Classpath
+    abstract val allDirectories: ListProperty<Directory>
+
+    /** release에 있으면 안 되는 클래스의 경로 접두. */
+    @get:Input
+    abstract val forbiddenPrefixes: ListProperty<String>
+
+    /** 검사 대상이 비어 있어 아무것도 못 보고 통과하는 일을 막기 위해, 반드시 있어야 하는 앱 클래스. */
+    @get:Input
+    abstract val requiredClass: Property<String>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun run() {
+        val classes = mutableListOf<Pair<String, String>>() // 클래스 경로 to 출처
+        allJars.get().forEach { jar ->
+            ZipFile(jar.asFile).use { zip ->
+                zip.entries().asSequence()
+                    .filter { it.name.endsWith(".class") }
+                    .forEach { classes += it.name to jar.asFile.name }
+            }
+        }
+        allDirectories.get().forEach { dir ->
+            val root = dir.asFile
+            root.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }.forEach {
+                classes += it.relativeTo(root).invariantSeparatorsPath to root.path
+            }
+        }
+
+        if (classes.none { it.first == requiredClass.get() }) {
+            throw GradleException(
+                "release 클래스에서 ${requiredClass.get()}를 찾지 못했다. 검사 대상이 잘못 연결되었을 수 있다.",
+            )
+        }
+
+        val leaked = forbiddenPrefixes.get().associateWith { prefix ->
+            classes.filter { it.first.startsWith(prefix) }
+        }.filterValues { it.isNotEmpty() }
+
+        if (leaked.isNotEmpty()) {
+            val detail = leaked.entries.joinToString("\n") { (prefix, found) ->
+                val sources = found.map { it.second }.distinct().joinToString(", ")
+                "  $prefix — ${found.size}개 (출처: $sources), 예: ${found.first().first}"
+            }
+            throw GradleException("release 산출물에 Artemis 관련 클래스가 들어 있다:\n$detail")
+        }
+
+        report.get().asFile.writeText("${classes.size}개 클래스 검사, 금지 접두 없음\n")
+    }
+}
+
+val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("checkReleaseExcludesArtemis") {
+    group = "verification"
+    description = "release 산출물에 Artemis SDK와 그 의존성이 없는지 검사한다."
+    forbiddenPrefixes.set(
+        listOf(
+            "hyunh/artemis/sdk/",
+            "hyunh/artemis/proto/",
+            "hyunh/artemis/core/",
+            "com/google/protobuf/",
+        ),
+    )
+    requiredClass.set("hyunh/artemis/MainActivity.class")
+    report.set(layout.buildDirectory.file("reports/checkReleaseExcludesArtemis.txt"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.artifacts.forScope(ScopedArtifacts.Scope.ALL)
+            .use(checkReleaseExcludesArtemis)
+            .toGet(
+                ScopedArtifact.CLASSES,
+                CheckReleaseExcludesArtemis::allJars,
+                CheckReleaseExcludesArtemis::allDirectories,
+            )
+    }
+}
+
+tasks.named("check") {
+    dependsOn(checkReleaseExcludesArtemis)
 }

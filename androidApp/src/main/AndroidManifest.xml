@@ -17,6 +17,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 관측 대상이 아닌 프로세스도 정상 동작하는지 확인하기 위한 별도 프로세스 -->
+        <service
+            android:exported="false"
+            android:name=".SecondaryProcessService"
+            android:process=":secondary" />
     </application>
 
 </manifest>

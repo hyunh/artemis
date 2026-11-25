@@ -1,17 +1,35 @@
 package hyunh.artemis
 
 import android.os.Bundle
+import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,19 +38,126 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                SampleApp()
+                SampleApp(
+                    appInfo = AppInfo.current(),
+                    onTerminateProcess = ::terminateProcess,
+                )
             }
+        }
+    }
+
+    /**
+     * 자기 프로세스를 종료한다. 태스크를 먼저 정리해 최근 앱 목록에서 복원되지 않게 하고,
+     * 다시 띄우는 것은 사용자가 런처에서 한다. 앱이 꺼진 상태와 재실행 후 재연결을 Host에서
+     * 확인하기 위한 것이다.
+     */
+    private fun terminateProcess() {
+        finishAndRemoveTask()
+        Process.killProcess(Process.myPid())
+    }
+}
+
+/** Host에 표시되는 앱 정보와 사람이 대조할 값. 빌드 시점 값이라 SDK가 기기에서 읽은 값과 출처가 다르다. */
+data class AppInfo(
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Int,
+    val artemisIncluded: Boolean,
+) {
+    companion object {
+        /**
+         * SDK는 debug 빌드에만 들어간다. 빌드 타입으로 추정하지 않고 진입점 클래스를 실제로 찾아,
+         * release APK에서 SDK가 빠졌는지를 기기에서 바로 확인할 수 있게 한다.
+         */
+        private const val SDK_ENTRY_POINT = "hyunh.artemis.sdk.Artemis"
+
+        fun current() = AppInfo(
+            packageName = BuildConfig.APPLICATION_ID,
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            artemisIncluded = runCatching { Class.forName(SDK_ENTRY_POINT) }.isSuccess,
+        )
+    }
+}
+
+@Composable
+fun SampleApp(appInfo: AppInfo, onTerminateProcess: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Artemis sample app", style = MaterialTheme.typography.headlineSmall)
+
+        Section("App info") {
+            InfoRow("Package", appInfo.packageName)
+            InfoRow("Version name", appInfo.versionName)
+            InfoRow("Version code", appInfo.versionCode.toString())
+            InfoRow("Artemis SDK", if (appInfo.artemisIncluded) "included" else "not included")
+            // SDK가 버전을 공개 API로 노출하면 debug 소스셋에서 채운다.
+            InfoRow("SDK version", "—")
+        }
+
+        HorizontalDivider()
+
+        Section("Process") {
+            Text(
+                "Kills this process. Relaunch from the launcher to check reconnection.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = onTerminateProcess) { Text("Terminate process") }
+        }
+
+        HorizontalDivider()
+
+        Section("Secondary process") {
+            SecondaryProcessCheck()
         }
     }
 }
 
 @Composable
-fun SampleApp() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("Artemis sample app")
+private fun SecondaryProcessCheck() {
+    val context = LocalContext.current.applicationContext
+    var result by remember { mutableStateOf<SecondaryProcessResult?>(null) }
+    val client = remember(context) { SecondaryProcessClient(context) { result = it } }
+    DisposableEffect(client) {
+        onDispose { client.close() }
+    }
+
+    Text(
+        "Pings a service running in the \":secondary\" process.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Button(onClick = client::ping) { Text("Ping secondary process") }
+    InfoRow("Main pid", Process.myPid().toString())
+    InfoRow(
+        "Secondary",
+        when (val r = result) {
+            null -> "not checked"
+            SecondaryProcessResult.Waiting -> "waiting…"
+            is SecondaryProcessResult.Replied -> "replied, pid ${r.pid}"
+            is SecondaryProcessResult.Failed -> "failed: ${r.reason}"
+        },
+    )
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        content()
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -40,6 +165,14 @@ fun SampleApp() {
 @Composable
 fun SampleAppPreview() {
     MaterialTheme {
-        SampleApp()
+        SampleApp(
+            appInfo = AppInfo(
+                packageName = "hyunh.artemis",
+                versionName = "1.0",
+                versionCode = 1,
+                artemisIncluded = true,
+            ),
+            onTerminateProcess = {},
+        )
     }
 }
