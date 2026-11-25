@@ -11,7 +11,8 @@ kotlin {
     }
 }
 dependencies {
-    implementation(project(":artemis-sdk"))
+    // Artemis는 디버그 전용이다. release 산출물에 SDK와 그 의존성이 들어가지 않도록 debug에만 붙인다.
+    debugImplementation(project(":artemis-sdk"))
 
     implementation(libs.androidx.activity.compose)
 

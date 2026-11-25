@@ -7,6 +7,8 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":artemis-proto"))
+
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
 
