@@ -1,0 +1,62 @@
+package hyunh.artemis.core
+
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readFully
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class FramingTest {
+    @Test
+    fun `FR-CON-02 연달아 쓴 프레임을 경계대로 나눠 읽는다`() = runTest {
+        // 빈 본문, 길이 varint가 1바이트인 본문, 2바이트 이상이 되는 본문(>= 128)을 섞는다.
+        val bodies = listOf(ByteArray(0), byteArrayOf(1, 2, 3), ByteArray(300) { it.toByte() }, ByteArray(70_000) { 7 })
+        val channel = ByteChannel()
+        val writer = FrameWriter(channel)
+        bodies.forEach { writer.write(it) }
+        channel.close()
+
+        val reader = FrameReader(channel)
+        bodies.forEach { assertContentEquals(it, reader.read()) }
+        assertNull(reader.read(), "프레임 경계에서 스트림이 끝나면 null이다")
+    }
+
+    @Test
+    fun `FR-CON-02 길이 접두는 Protobuf length-delimited 형식과 같다`() = runTest {
+        // 300 = 0b1_0010_1100 → varint ac 02
+        val channel = ByteChannel()
+        FrameWriter(channel).write(ByteArray(300))
+        channel.close()
+        val prefix = ByteArray(2).also { channel.readFully(it) }
+        assertContentEquals(byteArrayOf(0xac.toByte(), 0x02), prefix)
+    }
+
+    @Test
+    fun `NFR-REL-05 본문 중간에 스트림이 끝나면 FramingException이다`() = runTest {
+        // 길이 5를 약속하고 2바이트만 보낸다.
+        val reader = FrameReader(ByteReadChannel(byteArrayOf(5, 1, 2)))
+        assertFailsWith<FramingException> { reader.read() }
+    }
+
+    @Test
+    fun `NFR-REL-05 길이 varint 중간에 스트림이 끝나면 FramingException이다`() = runTest {
+        val reader = FrameReader(ByteReadChannel(byteArrayOf(0x80.toByte())))
+        assertFailsWith<FramingException> { reader.read() }
+    }
+
+    @Test
+    fun `NFR-REL-05 상한을 넘는 길이는 버퍼를 잡기 전에 거부한다`() = runTest {
+        // 길이 1000을 약속하지만 상한은 100이다.
+        val reader = FrameReader(ByteReadChannel(byteArrayOf(0xe8.toByte(), 0x07)), maxFrameSize = 100)
+        assertFailsWith<FramingException> { reader.read() }
+    }
+
+    @Test
+    fun `NFR-REL-05 끝나지 않는 길이 varint는 거부한다`() = runTest {
+        val reader = FrameReader(ByteReadChannel(ByteArray(6) { 0xff.toByte() }))
+        assertFailsWith<FramingException> { reader.read() }
+    }
+}

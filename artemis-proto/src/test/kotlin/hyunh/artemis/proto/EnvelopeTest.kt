@@ -1,5 +1,6 @@
 package hyunh.artemis.proto
 
+import hyunh.artemis.core.ArtemisProtocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

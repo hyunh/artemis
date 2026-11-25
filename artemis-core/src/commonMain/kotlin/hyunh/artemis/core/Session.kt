@@ -1,0 +1,242 @@
+package hyunh.artemis.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** 세션의 시간 상수. */
+data class SessionTimings(
+    /** 상대의 핸드셰이크 메시지를 기다리는 시간. */
+    val handshakeTimeout: Duration = 5.seconds,
+    /** Host가 Ping을 보내는 주기. */
+    val pingInterval: Duration = 2.seconds,
+    /** Host가 Ping 하나에 대한 Pong을 기다리는 시간. 넘기면 끊김으로 판정한다. */
+    val pongTimeout: Duration = 5.seconds,
+    /** SDK가 Host로부터 아무 메시지도 받지 못한 채 기다리는 시간. 넘기면 Host가 사라진 것으로 본다. */
+    val idleTimeout: Duration = 10.seconds,
+) {
+    init {
+        require(idleTimeout > pingInterval + pongTimeout) {
+            "idleTimeout은 pingInterval + pongTimeout보다 길어야 정상 연결을 끊지 않는다"
+        }
+    }
+}
+
+/** 세션이 끝난 이유. 세션은 예외 대신 이 값으로 끝난다. */
+sealed interface SessionEnd {
+    /** 핸드셰이크 응답 전에 스트림이 끝났다. Host 쪽에서는 대상 앱이 실행 중이 아니라는 뜻이다. */
+    data object AppNotRunning : SessionEnd
+
+    /** 상대가 정해진 시간 안에 핸드셰이크 메시지를 보내지 않았다. */
+    data object HandshakeTimeout : SessionEnd
+
+    /** 프로토콜 버전이 달라 연결하지 않았다. */
+    data class VersionMismatch(val localVersion: Int, val remoteVersion: Int) : SessionEnd
+
+    /** 연결된 뒤 상대가 정해진 시간 안에 응답하지 않았다. */
+    data object HeartbeatTimeout : SessionEnd
+
+    /** 상대가 연결을 닫았다. */
+    data object Closed : SessionEnd
+
+    /** 상대가 프로토콜을 어겼다 (손상된 프레임, 해석할 수 없는 메시지, 순서에 맞지 않는 메시지). */
+    data class ProtocolError(val reason: String) : SessionEnd
+
+    /** 예상하지 못한 내부 오류. */
+    data class Failed(val cause: Throwable) : SessionEnd
+}
+
+/**
+ * Host 쪽 세션. [HostSession.run]은 [Message.HostHello]를 보내고 [Message.AppHello]를 기다린 뒤,
+ * 연결이 끝날 때까지 heartbeat를 돌린다.
+ *
+ * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ */
+class HostSession(
+    transport: Transport,
+    codec: MessageCodec,
+    private val hostVersion: String,
+    private val timings: SessionTimings = SessionTimings(),
+) {
+    private val io = MessageIO(transport, codec)
+
+    /**
+     * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
+     *
+     * @param onConnected 핸드셰이크가 성공하면 상대 앱 정보와 함께 한 번 불린다
+     */
+    suspend fun run(onConnected: suspend (AppInfo) -> Unit = {}): SessionEnd = guarded {
+        try {
+            io.send(Message.HostHello(ArtemisProtocol.VERSION, hostVersion))
+        } catch (_: PeerClosed) {
+            return@guarded SessionEnd.AppNotRunning
+        }
+
+        val reply = withTimeoutOrNull(timings.handshakeTimeout) { Received(io.receiveKnown()) }
+            ?: return@guarded SessionEnd.HandshakeTimeout
+        val hello = when (val message = reply.message) {
+            null -> return@guarded SessionEnd.AppNotRunning
+            is Message.AppHello -> message
+            else -> return@guarded SessionEnd.ProtocolError("AppHello 대신 ${message::class.simpleName}을(를) 받았다")
+        }
+        if (hello.protocolVersion != ArtemisProtocol.VERSION) {
+            return@guarded SessionEnd.VersionMismatch(ArtemisProtocol.VERSION, hello.protocolVersion)
+        }
+
+        onConnected(hello.appInfo)
+        heartbeat()
+    }
+
+    private suspend fun heartbeat(): SessionEnd = coroutineScope {
+        val pongs = Channel<Long>(Channel.UNLIMITED)
+        race(
+            {
+                while (true) {
+                    when (val message = io.receive() ?: return@race SessionEnd.Closed) {
+                        is Message.Pong -> pongs.send(message.sequence)
+                        else -> Unit // Phase 1에서 연결 후 SDK가 보내는 다른 메시지는 없다. 모르는 것은 무시한다.
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                SessionEnd.Closed
+            },
+            {
+                var sequence = 0L
+                while (true) {
+                    sequence++
+                    io.send(Message.Ping(sequence))
+                    withTimeoutOrNull(timings.pongTimeout) {
+                        // 이전 Ping에 대한 늦은 Pong은 건너뛴다.
+                        while (pongs.receive() != sequence) continue
+                    } ?: return@race SessionEnd.HeartbeatTimeout
+                    delay(timings.pingInterval)
+                }
+                @Suppress("UNREACHABLE_CODE")
+                SessionEnd.Closed
+            },
+        )
+    }
+}
+
+/**
+ * SDK 쪽 세션. [AppSession.run]은 [Message.HostHello]를 기다려 [Message.AppHello]로 답한 뒤,
+ * Ping에 Pong으로 답하며 연결이 끝날 때까지 돈다.
+ *
+ * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ */
+class AppSession(
+    transport: Transport,
+    codec: MessageCodec,
+    private val appInfo: AppInfo,
+    private val timings: SessionTimings = SessionTimings(),
+) {
+    private val io = MessageIO(transport, codec)
+
+    /**
+     * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
+     *
+     * @param onConnected 핸드셰이크가 성공하면 한 번 불린다
+     */
+    suspend fun run(onConnected: suspend () -> Unit = {}): SessionEnd = guarded {
+        val first = withTimeoutOrNull(timings.handshakeTimeout) { Received(io.receiveKnown()) }
+            ?: return@guarded SessionEnd.HandshakeTimeout
+        val hello = when (val message = first.message) {
+            null -> return@guarded SessionEnd.Closed
+            is Message.HostHello -> message
+            else -> return@guarded SessionEnd.ProtocolError("HostHello 대신 ${message::class.simpleName}을(를) 받았다")
+        }
+
+        // 버전이 달라도 AppHello는 보낸다. 그래야 Host가 양쪽 버전을 사용자에게 보여줄 수 있다.
+        io.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
+        if (hello.protocolVersion != ArtemisProtocol.VERSION) {
+            return@guarded SessionEnd.VersionMismatch(ArtemisProtocol.VERSION, hello.protocolVersion)
+        }
+
+        onConnected()
+        while (true) {
+            val received = withTimeoutOrNull(timings.idleTimeout) { Received(io.receive()) }
+                ?: return@guarded SessionEnd.HeartbeatTimeout
+            when (val message = received.message ?: return@guarded SessionEnd.Closed) {
+                is Message.Ping -> io.send(Message.Pong(message.sequence))
+                else -> Unit
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        SessionEnd.Closed
+    }
+}
+
+/** `withTimeoutOrNull`의 시간 초과(null)와 스트림 끝(null 메시지)을 구분하기 위한 상자. */
+private class Received(val message: Message?)
+
+/** 프레임과 코덱을 묶어 메시지 단위로 주고받는다. */
+private class MessageIO(transport: Transport, private val codec: MessageCodec) {
+    private val reader = FrameReader(transport.input)
+    private val writer = FrameWriter(transport.output)
+
+    /** 다음 메시지. 스트림이 프레임 경계에서 끝나면 `null`. */
+    suspend fun receive(): Message? {
+        val frame = try {
+            reader.read()
+        } catch (e: FramingException) {
+            throw ProtocolViolation(e.message ?: "프레임 오류")
+        } ?: return null
+        return try {
+            codec.decode(frame)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw ProtocolViolation("메시지를 해석할 수 없다: ${e.message}")
+        }
+    }
+
+    /** [Message.Unknown]을 건너뛴 다음 메시지. */
+    suspend fun receiveKnown(): Message? {
+        while (true) {
+            val message = receive() ?: return null
+            if (message != Message.Unknown) return message
+        }
+    }
+
+    suspend fun send(message: Message) {
+        val bytes = codec.encode(message)
+        try {
+            writer.write(bytes)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw PeerClosed()
+        }
+    }
+}
+
+private class ProtocolViolation(val reason: String) : Exception(reason)
+
+private class PeerClosed : Exception()
+
+/** 세션 본문의 예외를 [SessionEnd]로 바꾼다. 취소는 그대로 전파한다. */
+private suspend inline fun guarded(block: () -> SessionEnd): SessionEnd = try {
+    block()
+} catch (e: ProtocolViolation) {
+    SessionEnd.ProtocolError(e.reason)
+} catch (_: PeerClosed) {
+    SessionEnd.Closed
+} catch (e: Exception) {
+    currentCoroutineContext().ensureActive()
+    SessionEnd.Failed(e)
+}
+
+/** 먼저 끝나는 쪽의 결과를 돌려주고 나머지는 취소한다. */
+private suspend fun CoroutineScope.race(vararg blocks: suspend () -> SessionEnd): SessionEnd {
+    val racers = blocks.map { block -> async { guarded { block() } } }
+    val winner = select { racers.forEach { racer -> racer.onAwait { it } } }
+    coroutineContext.cancelChildren()
+    return winner
+}

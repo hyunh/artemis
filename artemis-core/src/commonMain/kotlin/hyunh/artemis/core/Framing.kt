@@ -1,0 +1,96 @@
+package hyunh.artemis.core
+
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.readByte
+import io.ktor.utils.io.readFully
+import io.ktor.utils.io.writeByte
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * 바이트 스트림 위의 메시지 경계.
+ *
+ * 프레임 하나는 `varint(본문 길이) + 본문`이다. Protobuf의 length-delimited 형식과 같다.
+ */
+object Framing {
+    /**
+     * 프레임 본문의 최대 크기. 손상된 길이 값 때문에 거대한 버퍼를 잡는 것을 막는다.
+     * 이후 기능(스크린샷 등)을 감안해 넉넉히 잡는다.
+     */
+    const val MAX_FRAME_SIZE: Int = 32 * 1024 * 1024
+}
+
+/** 길이 varint가 차지할 수 있는 최대 바이트 수 (32비트 길이). */
+private const val MAX_LENGTH_VARINT_BYTES = 5
+
+/** 스트림이 프레임 형식을 어겼다. 이 연결은 더 읽을 수 없다. */
+class FramingException(message: String) : Exception(message)
+
+/** [channel]에서 프레임을 하나씩 읽는다. */
+class FrameReader(
+    private val channel: ByteReadChannel,
+    private val maxFrameSize: Int = Framing.MAX_FRAME_SIZE,
+) {
+    /**
+     * 다음 프레임의 본문을 돌려준다. 프레임 경계에서 스트림이 끝나면 `null`이다.
+     *
+     * @throws FramingException 프레임 중간에 스트림이 끝났거나 길이가 잘못됐을 때
+     */
+    suspend fun read(): ByteArray? {
+        val length = readLength() ?: return null
+        val body = ByteArray(length)
+        try {
+            channel.readFully(body)
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw FramingException("프레임 본문을 읽는 중 스트림이 끝났다 (기대 ${length}바이트)")
+        }
+        return body
+    }
+
+    private suspend fun readLength(): Int? {
+        var result = 0L
+        var shift = 0
+        repeat(MAX_LENGTH_VARINT_BYTES) { index ->
+            val byte = try {
+                channel.readByte().toInt() and 0xff
+            } catch (_: Exception) {
+                // 상대가 채널을 취소하면 읽기가 CancellationException 계열로 실패할 수 있다.
+                // 이 코루틴이 실제로 취소된 경우만 전파하고, 나머지는 스트림의 끝으로 본다.
+                currentCoroutineContext().ensureActive()
+                if (index == 0) return null
+                throw FramingException("프레임 길이를 읽는 중 스트림이 끝났다")
+            }
+            result = result or ((byte and 0x7f).toLong() shl shift)
+            if (byte and 0x80 == 0) {
+                if (result > maxFrameSize) throw FramingException("프레임이 너무 크다: ${result}바이트 (상한 ${maxFrameSize})")
+                return result.toInt()
+            }
+            shift += 7
+        }
+        throw FramingException("프레임 길이 varint가 너무 길다")
+    }
+}
+
+/** [channel]에 프레임을 쓴다. 여러 코루틴이 동시에 써도 프레임이 섞이지 않는다. */
+class FrameWriter(private val channel: ByteWriteChannel) {
+    private val mutex = Mutex()
+
+    suspend fun write(body: ByteArray) {
+        require(body.size <= Framing.MAX_FRAME_SIZE) { "프레임이 너무 크다: ${body.size}바이트" }
+        mutex.withLock {
+            var remaining = body.size
+            while (remaining >= 0x80) {
+                channel.writeByte(((remaining and 0x7f) or 0x80).toByte())
+                remaining = remaining ushr 7
+            }
+            channel.writeByte(remaining.toByte())
+            channel.writeFully(body)
+            channel.flush()
+        }
+    }
+}

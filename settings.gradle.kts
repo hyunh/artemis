@@ -35,5 +35,6 @@ plugins {
 
 include(":androidApp")
 include(":desktopApp")
+include(":artemis-core")
 include(":artemis-proto")
 include(":artemis-sdk")

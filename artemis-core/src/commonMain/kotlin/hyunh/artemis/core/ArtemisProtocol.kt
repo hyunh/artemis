@@ -1,4 +1,4 @@
-package hyunh.artemis.proto
+package hyunh.artemis.core
 
 /** SDK와 Host가 공유하는 프로토콜 상수. */
 object ArtemisProtocol {
