@@ -1,5 +1,6 @@
 package hyunh.artemis
 
+import android.app.ActivityManager
 import android.os.Bundle
 import android.os.Process
 import androidx.activity.ComponentActivity
@@ -47,13 +48,21 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 자기 프로세스를 종료한다. 태스크를 먼저 정리해 최근 앱 목록에서 복원되지 않게 하고,
+     * 앱의 모든 프로세스를 종료한다. 태스크를 먼저 정리해 최근 앱 목록에서 복원되지 않게 하고,
      * 다시 띄우는 것은 사용자가 런처에서 한다. 앱이 꺼진 상태와 재실행 후 재연결을 Host에서
      * 확인하기 위한 것이다.
+     *
+     * 보조 프로세스까지 끄는 이유: 남겨 두면 앱이 일부 살아 있는 상태가 되어, 그 프로세스가 관측
+     * 대상이었을 경우 Host가 앱이 꺼진 것을 볼 수 없다. 자기 프로세스는 마지막에 끈다.
      */
     private fun terminateProcess() {
         finishAndRemoveTask()
-        Process.killProcess(Process.myPid())
+        val myPid = Process.myPid()
+        val myUid = Process.myUid()
+        getSystemService(ActivityManager::class.java)?.runningAppProcesses
+            ?.filter { it.pid != myPid && it.uid == myUid }
+            ?.forEach { Process.killProcess(it.pid) }
+        Process.killProcess(myPid)
     }
 }
 
@@ -105,7 +114,7 @@ fun SampleApp(appInfo: AppInfo, onTerminateProcess: () -> Unit) {
 
         Section("Process") {
             Text(
-                "Kills this process. Relaunch from the launcher to check reconnection.",
+                "Kills every process of this app. Relaunch from the launcher to check reconnection.",
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedButton(onClick = onTerminateProcess) { Text("Terminate process") }
