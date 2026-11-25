@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+            앱 코드 없이 SDK를 시작하기 위한 provider. android:process를 지정하지 않으므로
+            앱의 기본(메인) 프로세스에서만 생성되고, 보조 프로세스에서는 SDK가 시작되지 않는다.
+        -->
+        <provider
+            android:name="hyunh.artemis.sdk.internal.ArtemisInitProvider"
+            android:authorities="${applicationId}.artemis-init"
+            android:exported="false" />
+    </application>
+
+</manifest>
