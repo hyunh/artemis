@@ -13,6 +13,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.all {
+            // 테스트 클래스마다 새 JVM에서 돌린다. SDK가 전역 스레드를 쓰지 않는지 검사하는 테스트가 있는데,
+            // 양끝 통합 테스트는 Host 코드(Dispatchers.IO 사용)를 함께 돌리므로 같은 JVM이면 그 검사를 오염시킨다.
+            it.forkEvery = 1
+        }
+    }
 }
 
 kotlin {
@@ -28,4 +35,8 @@ dependencies {
     // 안드로이드 모듈에서는 kotlin-test가 프레임워크 없는 기본 변형으로 해석되므로
     // kotlin-test-junit을 직접 지정한다. JUnit4는 여기에 딸려 온다.
     testImplementation(libs.kotlin.test.junit)
+
+    // 양끝 통합 테스트: 실제 Host 연결 루프(ConnectionController, TcpConnector)를 SDK 서버에 붙인다.
+    // SDK 서버가 이 모듈의 internal이라 테스트는 이 모듈에 둔다.
+    testImplementation(project(":desktopApp"))
 }
