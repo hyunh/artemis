@@ -17,6 +17,10 @@ dependencies {
     // Artemis는 디버그 전용이다. release 산출물에 SDK와 그 의존성이 들어가지 않도록 debug에만 붙인다.
     debugImplementation(project(":artemis-sdk"))
 
+    // SDK(debug 전용)가 끌어오는 코루틴 버전에 release도 맞춘다. 맞추지 않으면 debug만 Compose가 고른
+    // 버전보다 높은 코루틴으로 올라가, debug와 release가 서로 다른 코루틴 위에서 돈다.
+    implementation(libs.kotlinx.coroutines.android)
+
     implementation(libs.androidx.activity.compose)
 
     implementation(libs.compose.runtime)
