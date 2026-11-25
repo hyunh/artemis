@@ -106,8 +106,7 @@ fun SampleApp(appInfo: AppInfo, onTerminateProcess: () -> Unit) {
             InfoRow("Version name", appInfo.versionName)
             InfoRow("Version code", appInfo.versionCode.toString())
             InfoRow("Artemis SDK", if (appInfo.artemisIncluded) "included" else "not included")
-            // SDK가 버전을 공개 API로 노출하면 debug 소스셋에서 채운다.
-            InfoRow("SDK version", "—")
+            InfoRow("SDK version", artemisSdkVersion ?: "—")
         }
 
         HorizontalDivider()
