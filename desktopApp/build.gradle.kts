@@ -8,6 +8,7 @@ plugins {
 
 dependencies {
     implementation(project(":artemis-proto"))
+    implementation(libs.ktor.network)
 
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
@@ -19,6 +20,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
 
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 compose.desktop {

@@ -1,0 +1,99 @@
+package hyunh.artemis.host.ui
+
+import hyunh.artemis.core.AppInfo
+import hyunh.artemis.host.adb.Device
+import hyunh.artemis.host.adb.DeviceState
+import hyunh.artemis.host.connection.ConnectionProblem
+import hyunh.artemis.host.connection.ConnectionState
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class StatusTextTest {
+    private val device = Device("emulator-5554", DeviceState.Online, "Pixel")
+    private val app = AppInfo("com.example.app", "2.3.4", 20304, "0.1.0")
+
+    private val allProblems = listOf(
+        ConnectionProblem.AdbNotFound,
+        ConnectionProblem.AdbFailed("cannot connect to daemon"),
+        ConnectionProblem.NoDevice,
+        ConnectionProblem.DeviceUnauthorized(device.copy(state = DeviceState.Unauthorized)),
+        ConnectionProblem.DeviceUnavailable(device.copy(state = DeviceState.Offline)),
+        ConnectionProblem.DeviceUnavailable(device.copy(state = DeviceState.NoPermissions)),
+        ConnectionProblem.DeviceSelectionRequired,
+        ConnectionProblem.SelectedDeviceMissing("R58M123"),
+        ConnectionProblem.ConnectFailed("Connection refused"),
+        ConnectionProblem.AppNotRunning,
+        ConnectionProblem.VersionMismatch(1, 2),
+        ConnectionProblem.HandshakeTimeout,
+        ConnectionProblem.HeartbeatTimeout,
+        ConnectionProblem.ConnectionClosed,
+        ConnectionProblem.ProtocolError("bad frame"),
+        ConnectionProblem.Unexpected("boom"),
+    )
+
+    @Test
+    fun `NFR-USE-02 연결 실패 원인마다 원인과 다음 조치를 알려준다`() {
+        allProblems.forEach { problem ->
+            val message = problem.toMessage()
+            assertTrue(message.cause.isNotBlank() && message.action.isNotBlank(), "$problem 의 안내가 비어 있다")
+        }
+    }
+
+    @Test
+    fun `NFR-USE-02 adb 미설치는 찾아본 곳과 설치 방법을 알려준다`() {
+        val message = ConnectionProblem.AdbNotFound.toMessage()
+        assertContains(message.cause, "ANDROID_HOME")
+        assertContains(message.cause, "PATH")
+        assertContains(message.cause, "기본 SDK 위치")
+        assertContains(message.action, "Platform-Tools")
+    }
+
+    @Test
+    fun `NFR-USE-02 기기 없음은 USB 디버깅을 켜라고 안내하고 권한 대기는 기기에서 허용하라고 안내한다`() {
+        assertContains(ConnectionProblem.NoDevice.toMessage().action, "USB 디버깅")
+        val unauthorized = ConnectionProblem.DeviceUnauthorized(device.copy(state = DeviceState.Unauthorized)).toMessage()
+        assertContains(unauthorized.cause, device.serial)
+        assertContains(unauthorized.action, "허용")
+    }
+
+    @Test
+    fun `NFR-USE-02 기기가 고장난 것이 아니라 앱이 실행 중이 아니면 앱을 실행하라고 안내한다`() {
+        assertContains(ConnectionProblem.AppNotRunning.toMessage().action, "실행")
+    }
+
+    @Test
+    fun `FR-CON-03 버전 불일치 안내는 양쪽 버전과 어느 쪽을 올릴지 보여준다`() {
+        val appNewer = ConnectionProblem.VersionMismatch(hostVersion = 1, appVersion = 2).toMessage()
+        assertContains(appNewer.cause, "Host: 1")
+        assertContains(appNewer.cause, "앱 SDK: 2")
+        assertContains(appNewer.action, "Host를")
+
+        val hostNewer = ConnectionProblem.VersionMismatch(hostVersion = 3, appVersion = 2).toMessage()
+        assertContains(hostNewer.action, "SDK")
+        assertNotEquals(appNewer.action, hostNewer.action)
+    }
+
+    @Test
+    fun `FR-CON-04 FR-CON-09 네 가지 상태를 서로 다른 이름으로 표시하며 앱 미실행은 연결됨으로 보이지 않는다`() {
+        val labels = listOf(
+            ConnectionState.Waiting(null),
+            ConnectionState.Connected(device, app),
+            ConnectionState.Disconnected(device, app, ConnectionProblem.ConnectionClosed),
+            ConnectionState.Reconnecting(device, app, ConnectionProblem.AppNotRunning),
+        ).map { it.label }
+        assertEquals(listOf("연결 대기", "연결됨", "끊김", "재연결 중"), labels)
+        assertNotEquals("연결됨", ConnectionState.Waiting(ConnectionProblem.AppNotRunning).label)
+    }
+
+    @Test
+    fun `FR-GUI-02 앱 정보는 패키지명과 앱 버전과 SDK 버전을 담는다`() {
+        val connected = ConnectionState.Connected(device, app)
+        assertEquals(app, connected.app)
+        assertEquals("2.3.4 (20304)", app.versionText)
+        assertEquals("Pixel (emulator-5554)", device.displayName)
+        assertEquals("Pixel (emulator-5554) — 오프라인", device.copy(state = DeviceState.Offline).menuLabel)
+    }
+}

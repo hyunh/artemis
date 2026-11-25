@@ -1,0 +1,212 @@
+package hyunh.artemis.host.connection
+
+import hyunh.artemis.core.HostSession
+import hyunh.artemis.core.MessageCodec
+import hyunh.artemis.core.SessionTimings
+import hyunh.artemis.host.adb.Adb
+import hyunh.artemis.host.adb.AdbException
+import hyunh.artemis.host.adb.Device
+import hyunh.artemis.host.adb.DeviceState
+import hyunh.artemis.proto.ProtobufMessageCodec
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** SDK가 기기에서 여는 abstract 소켓의 이름. SDK와 약속한 고정값이다. */
+const val ARTEMIS_SOCKET_NAME = "artemis"
+
+data class ConnectionSettings(
+    /** 시도가 실패하거나 연결을 잃은 뒤 다음 시도까지 기다리는 시간. */
+    val retryInterval: Duration = 1.seconds,
+    /** 연결된 동안 기기 목록을 다시 읽는 주기. */
+    val devicePollInterval: Duration = 2.seconds,
+    val sessionTimings: SessionTimings = SessionTimings(),
+)
+
+/**
+ * 기기 탐지 → 포트 포워드 → 접속 → 세션을 반복하며 연결을 유지한다.
+ *
+ * [run]이 도는 동안 끊기면 자동으로 다시 시도한다. 시도 하나에서 무슨 예외가 나도 상태에
+ * [ConnectionProblem]으로 반영하고 다음 시도로 넘어간다. 루프 자체는 취소로만 끝난다.
+ */
+class ConnectionController(
+    private val adb: Adb,
+    private val connector: Connector,
+    private val hostVersion: String,
+    private val settings: ConnectionSettings = ConnectionSettings(),
+    private val codec: MessageCodec = ProtobufMessageCodec,
+) {
+    private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Waiting(null))
+    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    private val _devices = MutableStateFlow<List<Device>>(emptyList())
+
+    /** 마지막으로 읽은 기기 목록. 기기 선택에 쓴다. */
+    val devices: StateFlow<List<Device>> = _devices.asStateFlow()
+
+    private val _target = MutableStateFlow<Device?>(null)
+
+    /** 지금 연결하려는(또는 연결된) 기기. 정할 수 없으면 `null`. */
+    val target: StateFlow<Device?> = _target.asStateFlow()
+
+    private val selectedSerial = MutableStateFlow<String?>(null)
+    private val retarget = Channel<Unit>(Channel.CONFLATED)
+
+    /** 대상 기기를 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 새 기기로 다시 시작한다. */
+    fun select(serial: String) {
+        selectedSerial.value = serial
+        if (_target.value?.serial != serial) retarget.trySend(Unit)
+    }
+
+    /** 취소될 때까지 돈다. 취소되면 걸어 둔 포트 포워드를 지운 뒤 끝난다. */
+    suspend fun run(): Unit = coroutineScope {
+        while (true) {
+            val loop = launch { connectLoop() }
+            retarget.receive()
+            loop.cancelAndJoin()
+            _target.value = null
+            apply(ConnectionEvent.TargetChanged)
+        }
+    }
+
+    private fun apply(event: ConnectionEvent) = _state.update { it.next(event) }
+
+    private suspend fun connectLoop() {
+        val forwarding = Forwarding()
+        try {
+            while (true) {
+                apply(ConnectionEvent.AttemptStarted)
+                try {
+                    attempt(forwarding)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: AttemptAborted) {
+                    apply(ConnectionEvent.AttemptFailed(e.problem))
+                } catch (e: Exception) {
+                    apply(ConnectionEvent.AttemptFailed(ConnectionProblem.Unexpected(e.toString())))
+                }
+                delay(settings.retryInterval)
+            }
+        } finally {
+            withContext(NonCancellable) { forwarding.release() }
+        }
+    }
+
+    /** 연결 시도 하나. 연결됐다면 세션이 끝날 때 돌아온다. */
+    private suspend fun attempt(forwarding: Forwarding) {
+        val devices = adbCall { adb.devices() }
+        _devices.value = devices
+        val device = chooseTarget(devices)
+        _target.value = device
+        when (device.state) {
+            DeviceState.Online -> Unit
+            DeviceState.Unauthorized -> abort(ConnectionProblem.DeviceUnauthorized(device))
+            else -> abort(ConnectionProblem.DeviceUnavailable(device))
+        }
+
+        val port = forwarding.portFor(device.serial)
+        val transport = try {
+            connector.connect(port)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // adb 서버가 재시작되면 포워드가 사라진다. 다음 시도에서 새로 건다.
+            forwarding.release()
+            abort(ConnectionProblem.ConnectFailed(e.toString()))
+        }
+
+        try {
+            var connected = false
+            val end = coroutineScope {
+                val poll = launch { pollDevices() }
+                HostSession(transport, codec, hostVersion, settings.sessionTimings)
+                    .run { app ->
+                        connected = true
+                        apply(ConnectionEvent.HandshakeSucceeded(device, app))
+                    }
+                    .also { poll.cancel() }
+            }
+            val problem = end.toProblem()
+            apply(if (connected) ConnectionEvent.SessionEnded(problem) else ConnectionEvent.AttemptFailed(problem))
+        } finally {
+            transport.close()
+        }
+    }
+
+    private fun chooseTarget(devices: List<Device>): Device {
+        if (devices.isEmpty()) noTarget(ConnectionProblem.NoDevice)
+        selectedSerial.value?.let { selected ->
+            return devices.find { it.serial == selected } ?: noTarget(ConnectionProblem.SelectedDeviceMissing(selected))
+        }
+        if (devices.size == 1) return devices.single()
+        // 여러 대 중 쓸 수 있는 기기가 하나뿐이면 그것으로 정한다. 사용자는 언제든 다른 기기를 고를 수 있다.
+        return devices.singleOrNull { it.state == DeviceState.Online } ?: noTarget(ConnectionProblem.DeviceSelectionRequired)
+    }
+
+    private fun noTarget(problem: ConnectionProblem): Nothing {
+        _target.value = null
+        abort(problem)
+    }
+
+    /** 연결된 동안 새로 꽂힌 기기도 선택 목록에 보이도록 목록을 갱신한다. 실패는 다음 주기에 다시 본다. */
+    private suspend fun pollDevices() {
+        while (true) {
+            delay(settings.devicePollInterval)
+            try {
+                _devices.value = adb.devices()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 지금 걸어 둔 포트 포워드. 같은 기기면 시도마다 재사용한다. */
+    private inner class Forwarding {
+        private var serial: String? = null
+        private var port: Int = 0
+
+        suspend fun portFor(target: String): Int {
+            if (serial == target) return port
+            release()
+            port = adbCall { adb.forward(target, ARTEMIS_SOCKET_NAME) }
+            serial = target
+            return port
+        }
+
+        /** 포워드를 지운다. 정리 실패는 연결 상태와 무관하므로 무시한다. */
+        suspend fun release() {
+            val current = serial ?: return
+            serial = null
+            try {
+                adb.removeForward(current, port)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+
+private class AttemptAborted(val problem: ConnectionProblem) : Exception()
+
+private fun abort(problem: ConnectionProblem): Nothing = throw AttemptAborted(problem)
+
+private suspend fun <T> adbCall(block: suspend () -> T): T = try {
+    block()
+} catch (_: AdbException.NotFound) {
+    abort(ConnectionProblem.AdbNotFound)
+} catch (e: AdbException.CommandFailed) {
+    abort(ConnectionProblem.AdbFailed(e.message.orEmpty()))
+}
