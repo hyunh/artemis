@@ -18,6 +18,11 @@ android {
             // 테스트 클래스마다 새 JVM에서 돌린다. SDK가 전역 스레드를 쓰지 않는지 검사하는 테스트가 있는데,
             // 양끝 통합 테스트는 Host 코드(Dispatchers.IO 사용)를 함께 돌리므로 같은 JVM이면 그 검사를 오염시킨다.
             it.forkEvery = 1
+            // 매니페스트를 직접 읽어 검사하는 테스트가 있다. 입력으로 선언하지 않으면 매니페스트만 바뀌었을 때
+            // 테스트가 캐시된 결과로 건너뛰어진다.
+            it.inputs.file("src/main/AndroidManifest.xml")
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+                .withPropertyName("sdkManifest")
         }
     }
 }

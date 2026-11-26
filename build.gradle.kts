@@ -32,8 +32,12 @@ subprojects {
  * - 요구사항: 요구사항 문서의 표 첫 칸에 정의된 `FR-*` / `NFR-*` ID
  * - 테스트: 백틱 함수 이름(`fun `FR-CON-03 ...``)에 들어간 ID
  *
- * 문서에 없는 ID를 쓴 테스트가 있으면 실패한다(오타·삭제된 요구사항).
- * 테스트가 없는 요구사항은 아직 구현 전일 수 있으므로 실패로 보지 않고 목록만 출력한다.
+ * 다음 경우 실패한다.
+ * - 문서에 없는 ID를 쓴 테스트가 있다(오타·삭제된 요구사항)
+ * - 우선순위 P1인 기능 요구사항에 테스트가 없다. P1은 구현을 마친 단계이므로 테스트가 있어야 한다.
+ *   자동 테스트로 확인할 수 없어 사람이 확인하는 요구사항은 [manuallyVerified]에 이유와 함께 넣는다
+ *
+ * 그 밖에 테스트가 없는 요구사항(P2 이후, 비기능)은 아직 구현 전일 수 있으므로 목록만 출력한다.
  */
 abstract class RequirementTraceTask : DefaultTask() {
     @get:InputFiles
@@ -42,16 +46,25 @@ abstract class RequirementTraceTask : DefaultTask() {
     @get:InputFiles
     abstract val testSources: ConfigurableFileCollection
 
+    /** 테스트가 없어도 되는 P1 요구사항. 자동 테스트로 확인할 수 없어 사람이 확인하는 것만 둔다. */
+    @get:Input
+    abstract val manuallyVerified: SetProperty<String>
+
     @TaskAction
     fun trace() {
         val idPattern = Regex("""\bN?FR-[A-Z]+-\d+\b""")
         val definitionRow = Regex("""^\|\s*(N?FR-[A-Z]+-\d+)\s*\|""")
+        // 기능 요구사항 표는 두 번째 칸이 우선순위다: | FR-CON-01 | P1 | ... |
+        val p1Row = Regex("""^\|\s*(FR-[A-Z]+-\d+)\s*\|\s*P1\s*\|""")
         val backtickFun = Regex("""fun\s+`([^`]*)`""")
 
         val defined = requirementDocs.files.flatMap { doc ->
             doc.readLines().mapNotNull { definitionRow.find(it)?.groupValues?.get(1) }
         }.toSortedSet()
         if (defined.isEmpty()) throw GradleException("요구사항 문서에서 정의된 ID를 찾지 못했다: ${requirementDocs.files}")
+        val p1 = requirementDocs.files.flatMap { doc ->
+            doc.readLines().mapNotNull { p1Row.find(it)?.groupValues?.get(1) }
+        }.toSortedSet()
 
         // ID -> 그 ID를 이름에 넣은 테스트 위치
         val tested = sortedMapOf<String, MutableList<String>>()
@@ -74,10 +87,24 @@ abstract class RequirementTraceTask : DefaultTask() {
                 logger.lifecycle("  테스트 없음 $area: ${ids.joinToString(" ") { it.substringAfterLast('-') }}")
             }
         }
-        if (unknown.isNotEmpty()) {
-            val detail = unknown.entries.joinToString("\n") { (id, locations) -> "  $id — ${locations.joinToString(", ")}" }
-            throw GradleException("요구사항 문서에 없는 ID를 쓴 테스트가 있다:\n$detail")
+        val manual = manuallyVerified.get()
+        val staleManual = manual.filter { it !in p1 || it in tested }
+        val untestedP1 = p1.filter { it !in tested && it !in manual }
+
+        val failures = buildList {
+            if (unknown.isNotEmpty()) {
+                val detail = unknown.entries.joinToString("\n") { (id, locations) -> "  $id — ${locations.joinToString(", ")}" }
+                add("요구사항 문서에 없는 ID를 쓴 테스트가 있다:\n$detail")
+            }
+            if (untestedP1.isNotEmpty()) {
+                add("테스트가 없는 P1 요구사항이 있다: ${untestedP1.joinToString(" ")}")
+            }
+            if (staleManual.isNotEmpty()) {
+                // 테스트가 생겼거나 P1이 아니게 된 항목은 예외 목록에서 빼야 한다. 남겨 두면 예외가 조용히 늘어난다.
+                add("수동 확인 목록에 필요 없는 항목이 있다(테스트가 있거나 P1이 아님): ${staleManual.joinToString(" ")}")
+            }
         }
+        if (failures.isNotEmpty()) throw GradleException(failures.joinToString("\n"))
     }
 }
 
@@ -88,6 +115,7 @@ val requirementTrace by tasks.registering(RequirementTraceTask::class) {
     testSources.from(fileTree(rootDir) {
         include("*/src/test/**/*.kt", "*/src/*Test/**/*.kt")
     })
+    manuallyVerified.set(emptySet())
 }
 
 tasks.named("check") { dependsOn(requirementTrace) }
