@@ -9,6 +9,10 @@ compose-multiplatform = "1.12.1"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
 ktor = "3.6.2"
+# SDK가 컴파일하는 OkHttp. compileOnly라 사용자 앱의 OkHttp를 그대로 쓴다. 지원 하한이기도 하다.
+okhttp-min = "4.12.0"
+# 4.x로 컴파일한 SDK가 최신 OkHttp에서도 동작하는지 테스트할 때 쓰는 버전.
+okhttp-latest = "5.5.1"
 material3 = "1.11.0-alpha07"
 protobuf = "4.36.2"
 protobuf-plugin = "0.10.0"
@@ -32,6 +36,9 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 ktor-io = { module = "io.ktor:ktor-io", version.ref = "ktor" }
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
+okhttp-min = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp-min" }
+okhttp-latest = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp-latest" }
+okhttp-mockwebserver-latest = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp-latest" }
 protobuf-javalite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protobuf" }
 protobuf-kotlin-lite = { module = "com.google.protobuf:protobuf-kotlin-lite", version.ref = "protobuf" }
 protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }

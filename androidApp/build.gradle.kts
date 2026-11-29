@@ -14,8 +14,10 @@ kotlin {
     }
 }
 dependencies {
-    // Artemis는 디버그 전용이다. release 산출물에 SDK와 그 의존성이 들어가지 않도록 debug에만 붙인다.
+    // Artemis는 디버그 전용이다. debug에는 SDK를, release에는 같은 공개 API를 가진 no-op을 붙인다.
+    // 앱 코드는 두 빌드 타입에서 같고, release 산출물에는 수집 코드와 그 의존성이 들어가지 않는다.
     debugImplementation(project(":artemis-sdk"))
+    releaseImplementation(project(":artemis-sdk-noop"))
 
     // SDK(debug 전용)가 끌어오는 코루틴 버전에 release도 맞춘다. 맞추지 않으면 debug만 Compose가 고른
     // 버전보다 높은 코루틴으로 올라가, debug와 release가 서로 다른 코루틴 위에서 돈다.
@@ -70,7 +72,10 @@ android {
     }
 }
 /**
- * release 산출물에 Artemis가 들어가지 않았는지 검사한다.
+ * release 산출물에 Artemis의 수집 코드와 그 의존성이 들어가지 않았는지 검사한다.
+ *
+ * release에는 no-op이 붙으므로 `hyunh.artemis.sdk` 패키지의 공개 API 클래스는 있어도 된다. SDK의 동작 코드는
+ * 모두 `hyunh.artemis.sdk.internal`에 있으므로, 그 패키지와 core·proto·protobuf가 없는지로 판정한다.
  *
  * dex로 바뀌기 직전의 release 전체 클래스(앱 코드 + 모든 의존성)를 훑으므로 APK에 들어갈 내용과
  * 같다. APK를 패키징하지 않아 `check`에 넣어도 무겁지 않다. SDK를 실수로 `implementation`으로
@@ -135,10 +140,10 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
 
 val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("checkReleaseExcludesArtemis") {
     group = "verification"
-    description = "release 산출물에 Artemis SDK와 그 의존성이 없는지 검사한다."
+    description = "release 산출물에 Artemis의 수집 코드와 그 의존성이 없는지 검사한다."
     forbiddenPrefixes.set(
         listOf(
-            "hyunh/artemis/sdk/",
+            "hyunh/artemis/sdk/internal/",
             "hyunh/artemis/proto/",
             "hyunh/artemis/core/",
             "com/google/protobuf/",

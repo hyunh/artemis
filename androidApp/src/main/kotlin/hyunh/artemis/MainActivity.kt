@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import hyunh.artemis.sdk.Artemis
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,17 +75,13 @@ data class AppInfo(
     val artemisIncluded: Boolean,
 ) {
     companion object {
-        /**
-         * SDK는 debug 빌드에만 들어간다. 빌드 타입으로 추정하지 않고 진입점 클래스를 실제로 찾아,
-         * release APK에서 SDK가 빠졌는지를 기기에서 바로 확인할 수 있게 한다.
-         */
-        private const val SDK_ENTRY_POINT = "hyunh.artemis.sdk.Artemis"
-
         fun current() = AppInfo(
             packageName = BuildConfig.APPLICATION_ID,
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
-            artemisIncluded = runCatching { Class.forName(SDK_ENTRY_POINT) }.isSuccess,
+            // 빌드 타입으로 추정하지 않고, 실제로 탑재된 아티팩트에 묻는다. debug에는 SDK, release에는
+            // no-op이 들어가므로 release APK에서 SDK가 빠졌는지를 기기에서 바로 확인할 수 있다.
+            artemisIncluded = Artemis.isEnabled,
         )
     }
 }
