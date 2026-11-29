@@ -119,6 +119,14 @@ val DeviceState.label: String
 /** 앱 버전 표기. 예: `2.3.4 (20304)` */
 val AppInfo.versionText: String get() = "$versionName ($versionCode)"
 
+/**
+ * 기기 선택 메뉴를 보여줄지. 기기가 한 대라도 있으면 보여준다.
+ *
+ * 여러 대일 때만 보여주면, 고른 기기가 빠져 한 대만 남았을 때 고른 기기를 기다리는 상태에서 벗어날
+ * 방법이 없다. 남은 기기를 고를 수 있어야 한다.
+ */
+fun showsDevicePicker(devices: List<Device>): Boolean = devices.isNotEmpty()
+
 /** 기기 목록 항목 표기. 쓸 수 없는 기기는 상태를 덧붙인다. */
 val Device.menuLabel: String
     get() = if (state == DeviceState.Online) displayName else "$displayName — ${state.label}"

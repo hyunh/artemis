@@ -19,7 +19,12 @@ fun interface CommandRunner {
     suspend fun run(command: List<String>): CommandResult
 }
 
-/** [ProcessBuilder]로 실행한다. 취소되거나 [timeout]을 넘기면 프로세스를 강제 종료한다. */
+/**
+ * [ProcessBuilder]로 실행한다. 취소되거나 [timeout]을 넘기면 프로세스를 강제 종료한다.
+ *
+ * [timeout]은 프로세스 종료와 출력 읽기를 합친 시간이다. 명령이 끝나도, 그 명령이 띄운 자식 프로세스가
+ * 출력 파이프를 물려받아 열어 두면 출력 읽기가 끝나지 않는다. adb 클라이언트가 adb 서버를 띄울 때가 그렇다.
+ */
 class ProcessCommandRunner(private val timeout: Duration = 10.seconds) : CommandRunner {
     override suspend fun run(command: List<String>): CommandResult = withContext(Dispatchers.IO) {
         val process = ProcessBuilder(command).start()
@@ -30,11 +35,15 @@ class ProcessCommandRunner(private val timeout: Duration = 10.seconds) : Command
             val executor = Dispatchers.IO.asExecutor()
             val stdout = CompletableFuture.supplyAsync({ process.inputStream.readAllBytes() }, executor)
             val stderr = CompletableFuture.supplyAsync({ process.errorStream.readAllBytes() }, executor)
-            val exited = withTimeoutOrNull(timeout) { process.onExit().await() }
-                ?: throw IOException("${command.first()}이(가) ${timeout} 안에 끝나지 않았다")
-            CommandResult(exited.exitValue(), stdout.await().decodeToString(), stderr.await().decodeToString())
+            withTimeoutOrNull(timeout) {
+                val exited = process.onExit().await()
+                CommandResult(exited.exitValue(), stdout.await().decodeToString(), stderr.await().decodeToString())
+            } ?: throw IOException("${command.first()}이(가) ${timeout} 안에 끝나지 않았다")
         } finally {
             if (process.isAlive) process.destroyForcibly()
+            // 읽기가 끝나지 않은 채 남았다면 파이프를 닫아 읽기 스레드가 풀려날 수 있게 한다.
+            runCatching { process.inputStream.close() }
+            runCatching { process.errorStream.close() }
         }
     }
 }

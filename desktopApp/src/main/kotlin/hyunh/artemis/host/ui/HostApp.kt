@@ -98,11 +98,11 @@ private fun StatusIndicator(state: ConnectionState) {
 
 @Composable
 private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevice: (String) -> Unit) {
-    val current = target?.displayName ?: if (devices.size > 1) "기기 선택" else "기기 없음"
+    val current = target?.displayName ?: if (devices.isNotEmpty()) "기기 선택" else "기기 없음"
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("기기", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
-        if (devices.size > 1) {
+        if (showsDevicePicker(devices)) {
             var expanded by remember { mutableStateOf(false) }
             Box {
                 TextButton(onClick = { expanded = true }) { Text("$current ▾") }

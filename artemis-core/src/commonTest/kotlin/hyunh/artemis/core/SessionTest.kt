@@ -227,7 +227,23 @@ class SessionTest {
     }
 
     @Test
-    fun `SessionTimings는 정상 연결을 끊는 조합을 거부한다`() {
+    fun `NFR-REL-01 보낼 메시지가 프레임 상한을 넘으면 연결 끊김이 아니라 내부 오류로 끝난다`() = runTest {
+        val oversized = object : MessageCodec {
+            override fun encode(message: Message): ByteArray =
+                if (message is Message.AppHello) ByteArray(Framing.MAX_FRAME_SIZE + 1) else TestCodec.encode(message)
+            override fun decode(bytes: ByteArray): Message = TestCodec.decode(bytes)
+        }
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val fakeHost = RawPeer(hostSide)
+        val appEnd = async { AppSession(appSide, oversized, appInfo, timings).run() }
+        fakeHost.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
+
+        val end = assertIs<SessionEnd.Failed>(appEnd.await(), "상대가 닫았다(Closed)고 잘못 보고하면 원인을 알 수 없다")
+        assertIs<IllegalStateException>(end.cause)
+    }
+
+    @Test
+    fun `FR-CON-10 heartbeat 시간 상수가 정상 연결을 끊는 조합이면 거부한다`() {
         val result = runCatching { SessionTimings(pingInterval = 5.seconds, pongTimeout = 5.seconds, idleTimeout = 10.seconds) }
         assertTrue(result.isFailure)
     }

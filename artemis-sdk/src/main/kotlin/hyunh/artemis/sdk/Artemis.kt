@@ -28,6 +28,8 @@ object Artemis {
 
     internal val settings = SettingsStore()
 
+    private val configureLock = Any()
+
     /**
      * SDK 설정을 바꾼다. 언제 불러도 되고, 다음에 수집하는 이벤트부터 적용된다.
      *
@@ -40,8 +42,6 @@ object Artemis {
      *
      * [block]이 던진 예외는 호출한 쪽으로 그대로 나가며, 그때 설정은 바뀌지 않는다.
      */
-    private val configureLock = Any()
-
     fun configure(block: ArtemisConfig.() -> Unit) {
         // 동시에 불러도 한쪽의 변경이 다른 쪽에 덮여 사라지지 않게 한다.
         val applied = synchronized(configureLock) {

@@ -94,6 +94,27 @@ class ArtemisServerTest {
     }
 
     @Test
+    fun `FR-CON-03 버전이 다른 Host에도 실제 소켓으로 자기 버전을 알린 뒤 연결을 닫는다`() {
+        // SDK는 버전이 맞지 않아도 AppHello를 보낸 직후 세션을 끝내고 소켓을 닫는다. 닫는 순간 아직
+        // 소켓에 쓰이지 않은 AppHello가 버려지면 Host는 버전 불일치 대신 "앱 미실행"을 보게 된다.
+        startServer()
+        repeat(20) {
+            // 세션은 하나만 열리므로 이전 시도의 세션이 정리된 뒤 접속한다.
+            assertTrue(eventually { liveThreadNames("artemis-session").isEmpty() }, "이전 세션이 끝나지 않았다")
+            val host = connectHost()
+            val reply = host.run {
+                FrameWriter(host.transport.output).write(
+                    ProtobufMessageCodec.encode(Message.HostHello(ArtemisProtocol.VERSION + 1, "future-host")),
+                )
+                FrameReader(host.transport.input).read()?.let(ProtobufMessageCodec::decode)
+            }
+            val hello = assertIs<Message.AppHello>(reply, "${it + 1}번째 시도에서 AppHello를 받지 못했다")
+            assertEquals(ArtemisProtocol.VERSION, hello.protocolVersion)
+            host.close()
+        }
+    }
+
+    @Test
     fun `NFR-SEC-06 adb가 아닌 UID의 접속은 즉시 닫고 계속 접속을 받는다`() {
         startServer()
         binder.peerUid = 10_123

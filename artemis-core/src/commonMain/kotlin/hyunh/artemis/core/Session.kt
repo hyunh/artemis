@@ -208,6 +208,11 @@ private class MessageIO(transport: Transport, private val codec: MessageCodec) {
 
     suspend fun send(message: Message) {
         val bytes = codec.encode(message)
+        // 이쪽이 만든 메시지가 상한을 넘는 것은 상대가 떠난 것이 아니라 내부 오류다. 아래의 쓰기 실패
+        // 처리(PeerClosed)에 섞이지 않도록 쓰기 전에 확인한다.
+        check(bytes.size <= Framing.MAX_FRAME_SIZE) {
+            "보낼 메시지가 프레임 상한을 넘는다: ${bytes.size}바이트 (상한 ${Framing.MAX_FRAME_SIZE})"
+        }
         try {
             writer.write(bytes)
         } catch (e: Exception) {

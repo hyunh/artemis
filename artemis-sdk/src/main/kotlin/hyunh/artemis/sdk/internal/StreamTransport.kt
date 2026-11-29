@@ -29,18 +29,33 @@ internal class StreamTransport(
     private val outbound = ByteChannel()
     private val closed = AtomicBoolean(false)
 
+    @Volatile private var outputPump: Thread? = null
+
     override val input: ByteReadChannel get() = inbound
     override val output: ByteWriteChannel get() = outbound
 
     /** 펌프 스레드를 띄운다. 한 번만 부른다. */
     fun start() {
         artemisThread("$threadName-in", log, ::pumpInput).start()
-        artemisThread("$threadName-out", log, ::pumpOutput).start()
+        outputPump = artemisThread("$threadName-out", log, ::pumpOutput).also { it.start() }
     }
 
+    /**
+     * 세션이 마지막으로 보낸 바이트를 먼저 내보낸 뒤 닫는다.
+     *
+     * 버전이 맞지 않을 때처럼 세션은 마지막 메시지를 보내자마자 끝나고 곧바로 이 메서드가 불린다.
+     * 송신 채널을 바로 취소하면 펌프가 아직 소켓에 쓰지 않은 그 메시지가 사라진다. 그래서 송신 채널을
+     * 정상 종료해 펌프가 남은 바이트를 쓰고 끝나기를 잠깐 기다린 다음 소켓을 닫는다. 상대가 받지 않아
+     * 쓰기가 막혀 있으면 기다림을 끝내고 소켓을 닫아 쓰기를 깨운다.
+     */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        // 소켓을 먼저 닫아 블록된 read()를 깨운다. 그다음 채널을 취소해 세션 쪽 읽기·쓰기를 끝낸다.
+        runCatching { outbound.close() }
+        val pump = outputPump
+        if (pump != null && pump !== Thread.currentThread()) {
+            runCatching { pump.join(DRAIN_TIMEOUT_MS) }
+        }
+        // 소켓을 닫아 블록된 read()(와 막힌 write())를 깨운다. 그다음 채널을 취소해 세션 쪽 읽기·쓰기를 끝낸다.
         connection.close()
         inbound.cancel(null)
         outbound.cancel(null)
@@ -71,7 +86,10 @@ internal class StreamTransport(
             val stream = connection.output
             while (true) {
                 val count = outbound.readAvailable(buffer, 0, buffer.size)
-                if (count < 0) break
+                if (count < 0) {
+                    stream.flush()
+                    break
+                }
                 stream.write(buffer, 0, count)
                 // 프레임이 여러 조각으로 들어와도 남은 것이 없을 때만 flush한다.
                 if (outbound.availableForRead == 0) stream.flush()
@@ -84,5 +102,8 @@ internal class StreamTransport(
 
     private companion object {
         const val BUFFER_SIZE = 8 * 1024
+
+        /** 닫기 전에 남은 송신 바이트를 내보내기를 기다리는 최대 시간. */
+        const val DRAIN_TIMEOUT_MS = 1_000L
     }
 }

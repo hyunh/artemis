@@ -52,7 +52,7 @@ class StreamTransportTest {
         }
 
     @Test
-    fun `소켓에서 읽은 바이트가 순서대로 전달되고 EOF가 스트림의 끝이 된다`() {
+    fun `FR-CON-02 소켓에서 읽은 바이트가 순서대로 전달되고 EOF가 스트림의 끝이 된다`() {
         val bytes = ByteArray(100_000) { it.toByte() } // 펌프 버퍼보다 커서 여러 번 나뉘어 온다
         val transport = transportOf(FakeConnection(input = ByteArrayInputStream(bytes)))
 
@@ -60,7 +60,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `채널에 쓴 프레임이 소켓으로 나간다`() {
+    fun `FR-CON-02 채널에 쓴 프레임이 소켓으로 나간다`() {
         val output = ByteArrayOutputStream()
         val transport = transportOf(FakeConnection(output = output))
 
@@ -71,7 +71,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `상대가 소켓을 닫으면 입력이 프레임 경계에서 끝난다`() {
+    fun `FR-CON-04 상대가 소켓을 닫으면 입력이 프레임 경계에서 끝난다`() {
         val (peer, local) = socketPair()
         val transport = transportOf(SocketConnection(local, ADB_SHELL_UID))
         peer.getOutputStream().apply { write(byteArrayOf(2, 7, 8)); flush() }
@@ -85,7 +85,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `close는 읽기에 블록된 펌프를 깨워 스레드를 정리하고 상대에게 EOF를 보낸다`() {
+    fun `NFR-PERF-06 close는 읽기에 블록된 펌프를 깨워 스레드를 정리하고 상대에게 EOF를 보낸다`() {
         val (peer, local) = socketPair()
         cleanup += peer::close
         val transport = transportOf(SocketConnection(local, ADB_SHELL_UID))
@@ -99,7 +99,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `소켓 쓰기가 실패하면 연결 전체를 닫아 세션이 끝나게 한다`() {
+    fun `NFR-REL-01 소켓 쓰기가 실패하면 연결 전체를 닫아 세션이 끝나게 한다`() {
         val failing = object : OutputStream() {
             override fun write(b: Int) = throw IOException("Broken pipe")
             override fun write(b: ByteArray, off: Int, len: Int) = throw IOException("Broken pipe")

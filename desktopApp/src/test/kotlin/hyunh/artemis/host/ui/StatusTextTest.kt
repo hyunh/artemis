@@ -89,6 +89,13 @@ class StatusTextTest {
     }
 
     @Test
+    fun `FR-CON-06 고른 기기가 빠져 한 대만 남아도 다른 기기를 고를 수 있게 선택 메뉴를 보여준다`() {
+        assertTrue(showsDevicePicker(listOf(device)), "한 대만 남았을 때 메뉴가 없으면 고른 기기를 기다리는 상태에서 벗어날 수 없다")
+        assertTrue(showsDevicePicker(listOf(device, device.copy(serial = "R58M123"))))
+        assertEquals(false, showsDevicePicker(emptyList()))
+    }
+
+    @Test
     fun `FR-GUI-02 앱 정보는 패키지명과 앱 버전과 SDK 버전을 담는다`() {
         val connected = ConnectionState.Connected(device, app)
         assertEquals(app, connected.app)
