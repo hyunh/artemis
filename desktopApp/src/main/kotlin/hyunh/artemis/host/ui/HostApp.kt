@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,33 +30,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import hyunh.artemis.core.AppInfo
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.ConnectionController
 import hyunh.artemis.host.connection.ConnectionState
+import hyunh.artemis.host.network.NetworkEntry
+import hyunh.artemis.host.network.NetworkStore
 
 @Composable
-fun HostApp(controller: ConnectionController) {
+fun HostApp(controller: ConnectionController, network: NetworkStore) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
     val target by controller.target.collectAsState()
-    HostScreen(state, devices, target, onSelectDevice = controller::select)
+    val entries by network.entries.collectAsState()
+    HostScreen(state, devices, target, entries, onSelectDevice = controller::select, onClear = network::clear)
 }
 
 /**
- * 연결 상태와 기기·앱 정보는 상단 막대에 늘 보인다. 이후 기능 화면은 그 아래 본문 자리에 들어간다.
+ * 연결 상태와 기기·앱 정보는 상단 막대에 늘 보인다. 본문은 한 번 연결되기 전에는 연결 안내, 그 뒤에는
+ * 네트워크 화면이다.
  */
 @Composable
 fun HostScreen(
     state: ConnectionState,
     devices: List<Device>,
     target: Device?,
+    entries: List<NetworkEntry>,
     onSelectDevice: (String) -> Unit,
+    onClear: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         StatusBar(state, devices, target, onSelectDevice)
         HorizontalDivider()
-        StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+        if (showsNetworkScreen(state, entries.isNotEmpty())) {
+            ProblemBanner(state)
+            NetworkScreen(entries, onClear, Modifier.fillMaxSize())
+        } else {
+            StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+        }
     }
 }
 
@@ -141,43 +150,25 @@ private fun AppSummary(state: ConnectionState) {
 @Composable
 private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when (state) {
-            is ConnectionState.Connected -> {
-                Text("앱과 연결되었습니다.", style = MaterialTheme.typography.titleLarge)
-                AppDetails(state.app, state.device)
-            }
-            else -> {
-                val message = state.problem?.toMessage()
-                if (message == null) {
-                    Text("기기를 찾고 있습니다…", style = MaterialTheme.typography.titleLarge)
-                } else {
-                    Text(message.cause, style = MaterialTheme.typography.titleLarge)
-                    Text(message.action, style = MaterialTheme.typography.bodyLarge)
-                }
-                state.app?.let { app ->
-                    Spacer(Modifier.height(12.dp))
-                    Text("마지막으로 연결된 앱", style = MaterialTheme.typography.titleSmall)
-                    AppDetails(app, device = null)
-                }
-            }
+        val message = state.problem?.toMessage()
+        if (message == null) {
+            Text("기기를 찾고 있습니다…", style = MaterialTheme.typography.titleLarge)
+        } else {
+            Text(message.cause, style = MaterialTheme.typography.titleLarge)
+            Text(message.action, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
+/** 연결되지 않은 동안 네트워크 화면 위에 원인과 다음 조치를 알리는 띠. */
 @Composable
-private fun AppDetails(app: AppInfo, device: Device?) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DetailRow("패키지명", app.packageName)
-        DetailRow("앱 버전", app.versionText)
-        DetailRow("SDK 버전", app.sdkVersion)
-        device?.let { DetailRow("기기", it.displayName) }
-    }
-}
-
-@Composable
-private fun DetailRow(name: String, value: String) {
-    Row {
-        Text(name, Modifier.width(96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value)
+private fun ProblemBanner(state: ConnectionState) {
+    if (state is ConnectionState.Connected) return
+    val message = state.problem?.toMessage()
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            message?.let { "${it.cause} ${it.action}" } ?: "기기를 찾고 있습니다…",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
     }
 }

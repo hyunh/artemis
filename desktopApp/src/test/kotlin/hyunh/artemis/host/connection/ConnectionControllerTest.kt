@@ -13,11 +13,16 @@ import hyunh.artemis.host.adb.Adb
 import hyunh.artemis.host.adb.AdbException
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
+import hyunh.artemis.host.network.NetworkStore
+import hyunh.artemis.host.network.Outcome
+import hyunh.artemis.host.network.request
+import hyunh.artemis.host.network.response
 import hyunh.artemis.proto.ProtobufMessageCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -28,6 +33,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -114,7 +120,9 @@ class ConnectionControllerTest {
     private inner class Fixture(scope: TestScope, devices: List<Device>) {
         val adb = FakeAdb(devices)
         val connector = FakeConnector(scope.backgroundScope, runningApp)
-        val controller = ConnectionController(adb, connector, "0.1.0", settings)
+        val network = NetworkStore()
+        val controller = ConnectionController(adb, connector, "0.1.0", settings, listener = network)
+        private val networkJob = scope.backgroundScope.launch { network.run() }
         val job: Job = scope.backgroundScope.launch { controller.run() }
         val state get() = controller.state.value
     }
@@ -362,6 +370,99 @@ class ConnectionControllerTest {
         advance(settings.retryInterval)
         assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
         assertEquals(listOf(50000, 50001), f.connector.ports)
+    }
+
+    /** 핸드셰이크 뒤 [events]에 넣는 이벤트를 Host로 보내는 앱. */
+    private fun sendingApp(events: Channel<Message>): suspend (Transport) -> Unit =
+        { AppSession(it, ProtobufMessageCodec, appInfo, timings, outgoing = events).run() }
+
+    /** 앱이 새 [events]로 다시 연결한다. */
+    private fun TestScope.restartApp(f: Fixture, events: Channel<Message>) {
+        f.connector.app = sendingApp(events)
+        f.connector.lastAppSide!!.close()
+        advance(settings.retryInterval)
+        assertIs<ConnectionState.Connected>(f.state)
+    }
+
+    @Test
+    fun `FR-NET-07 NFR-PERF-07 세션에서 받은 네트워크 이벤트를 저장소에 짝지어 쌓는다`() = runTest {
+        val f = start()
+        val events = Channel<Message>(Channel.UNLIMITED)
+        restartApp(f, events)
+
+        events.trySend(request(1, method = "POST"))
+        advance(500.milliseconds)
+        assertEquals(Outcome.Pending, f.network.entries.value.single().outcome)
+
+        events.trySend(response(1, statusCode = 201))
+        advance(500.milliseconds)
+        val entry = f.network.entries.value.single()
+        assertEquals("POST", entry.method)
+        assertEquals(201, assertIs<Outcome.Completed>(entry.outcome).statusCode)
+
+        advance(60.seconds)
+        assertIs<ConnectionState.Connected>(f.state, "이벤트를 받아도 heartbeat는 이어진다")
+    }
+
+    @Test
+    fun `FR-NET-07 FR-CON-05 연결을 잃으면 진행 중인 행은 중단되고 같은 앱에 다시 연결해도 목록이 남는다`() = runTest {
+        val f = start()
+        val events = Channel<Message>(Channel.UNLIMITED)
+        restartApp(f, events)
+        events.trySend(request(1))
+        advance(500.milliseconds)
+
+        val next = Channel<Message>(Channel.UNLIMITED)
+        restartApp(f, next)
+        next.trySend(request(1))
+        next.trySend(response(1))
+        advance(500.milliseconds)
+
+        val (before, after) = f.network.entries.value
+        assertEquals(Outcome.Interrupted, before.outcome)
+        assertIs<Outcome.Completed>(after.outcome)
+    }
+
+    @Test
+    fun `FR-CON-06 FR-NET-07 다른 기기에 연결하면 이전 기기의 목록을 비운다`() = runTest {
+        val f = start(phone)
+        val events = Channel<Message>(Channel.UNLIMITED)
+        restartApp(f, events)
+        events.trySend(request(1))
+        f.adb.devices = listOf(phone, tablet)
+        advance(settings.devicePollInterval)
+        assertEquals(1, f.network.entries.value.size)
+
+        f.connector.app = runningApp
+        f.controller.select(tablet.serial)
+        runCurrent()
+        advance(500.milliseconds)
+        assertEquals(ConnectionState.Connected(tablet, appInfo), f.state)
+        assertEquals(emptyList(), f.network.entries.value)
+    }
+
+    @Test
+    fun `FR-NET-07 Host가 취소한 세션에도 종료를 알리고 연결되지 않은 시도에는 아무것도 알리지 않는다`() = runTest {
+        val calls = mutableListOf<String>()
+        val listener = object : SessionListener {
+            override fun onSessionStarted(device: Device, app: AppInfo) {
+                calls += "started ${device.serial}"
+            }
+
+            override fun onSessionEnded() {
+                calls += "ended"
+            }
+        }
+        val connector = FakeConnector(backgroundScope, appNotRunning)
+        val controller = ConnectionController(FakeAdb(listOf(phone)), connector, "0.1.0", settings, listener = listener)
+        val job = backgroundScope.launch { controller.run() }
+        advance(settings.retryInterval * 3)
+        assertEquals(emptyList(), calls)
+
+        connector.app = runningApp
+        advance(settings.retryInterval)
+        job.cancelAndJoin()
+        assertEquals(listOf("started ${phone.serial}", "ended"), calls)
     }
 
     @Test

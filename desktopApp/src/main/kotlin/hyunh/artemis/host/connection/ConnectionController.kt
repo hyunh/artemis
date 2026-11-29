@@ -46,6 +46,7 @@ class ConnectionController(
     private val hostVersion: String,
     private val settings: ConnectionSettings = ConnectionSettings(),
     private val codec: MessageCodec = ProtobufMessageCodec,
+    private val listener: SessionListener = SessionListener.None,
 ) {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Waiting(null))
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -126,13 +127,14 @@ class ConnectionController(
             abort(ConnectionProblem.ConnectFailed(e.toString()))
         }
 
+        var connected = false
         try {
-            var connected = false
             val end = coroutineScope {
                 val poll = launch { pollDevices() }
                 HostSession(transport, codec, hostVersion, settings.sessionTimings)
-                    .run { app ->
+                    .run(onMessage = { listener.onMessage(it) }) { app ->
                         connected = true
+                        listener.onSessionStarted(device, app)
                         apply(ConnectionEvent.HandshakeSucceeded(device, app))
                     }
                     .also { poll.cancel() }
@@ -141,6 +143,7 @@ class ConnectionController(
             apply(if (connected) ConnectionEvent.SessionEnded(problem) else ConnectionEvent.AttemptFailed(problem))
         } finally {
             transport.close()
+            if (connected) listener.onSessionEnded()
         }
     }
 
