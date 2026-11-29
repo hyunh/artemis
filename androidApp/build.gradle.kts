@@ -25,6 +25,11 @@ dependencies {
 
     implementation(libs.androidx.activity.compose)
 
+    // 네트워크 시나리오. 앱 안에서 로컬 HTTP 서버(MockWebServer)를 띄우고 OkHttp로 요청한다.
+    // 사용자 앱처럼 최신 OkHttp를 쓴다. SDK는 하한 버전으로 컴파일되어 있다.
+    implementation(libs.okhttp.latest)
+    implementation(libs.okhttp.mockwebserver.latest)
+
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
