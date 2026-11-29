@@ -10,7 +10,11 @@ internal data class Settings(
     fun isMasked(headerName: String): Boolean = headerName.lowercase() in maskedHeaders
 
     companion object {
-        const val DEFAULT_MAX_BODY_BYTES: Long = 250_000
+        /**
+         * 바디 상한 기본값(4MiB). 바디 하나에 담을 수 있는 최대치와 같아, 설정하지 않아도 일반적인 API 응답은
+         * 잘리지 않는다. 더 큰 바디(파일 다운로드 등)는 앞부분만 보낸다.
+         */
+        const val DEFAULT_MAX_BODY_BYTES: Long = 4L * 1024 * 1024
 
         /** 기본으로 가리는 헤더. 마스킹은 켜는 옵션이 아니라 기본으로 적용되고 사용자가 해제한다. */
         val DEFAULT_MASKED_HEADERS: Set<String> = setOf("authorization", "cookie", "set-cookie", "proxy-authorization")
