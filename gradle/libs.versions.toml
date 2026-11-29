@@ -13,7 +13,7 @@ ktor = "3.6.2"
 okhttp-min = "4.12.0"
 # 4.x로 컴파일한 SDK가 최신 OkHttp에서도 동작하는지 테스트할 때 쓰는 버전.
 okhttp-latest = "5.5.1"
-material3 = "1.11.0-alpha07"
+material3 = "1.12.0-alpha03"
 protobuf = "4.36.2"
 protobuf-plugin = "0.10.0"
 
