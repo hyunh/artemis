@@ -2,6 +2,7 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.HostSession
+import hyunh.artemis.core.Message
 import hyunh.artemis.core.SessionEnd
 import hyunh.artemis.core.SessionTimings
 import hyunh.artemis.proto.ProtobufMessageCodec
@@ -114,11 +115,15 @@ internal class TestHost(port: Int) : AutoCloseable {
         runBlocking(dispatcher) { withTimeout(timeout) { block() } }
 
     /** Host 세션을 뒤에서 돌린다. */
-    fun startSession(onConnected: suspend (AppInfo) -> Unit = {}): Deferred<SessionEnd> =
-        scope.async { HostSession(transport, ProtobufMessageCodec, "test-host", testTimings).run(onConnected = onConnected) }
+    fun startSession(
+        onMessage: suspend (Message) -> Unit = {},
+        onConnected: suspend (AppInfo) -> Unit = {},
+    ): Deferred<SessionEnd> = scope.async {
+        HostSession(transport, ProtobufMessageCodec, "test-host", testTimings).run(onMessage, onConnected)
+    }
 
     /** Host 세션을 끝까지 돌린다. */
-    fun runSession(onConnected: suspend (AppInfo) -> Unit = {}): SessionEnd = run { startSession(onConnected).await() }
+    fun runSession(onConnected: suspend (AppInfo) -> Unit = {}): SessionEnd = run { startSession(onConnected = onConnected).await() }
 
     /**
      * 코루틴을 모두 끝낸 뒤 executor를 닫는다. 순서를 바꾸면 닫힌 executor로 재개가 거부되고,

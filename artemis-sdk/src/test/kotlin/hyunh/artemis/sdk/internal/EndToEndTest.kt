@@ -64,7 +64,7 @@ class EndToEndTest {
     /** 기기에서 SDK를 탑재한 앱이 떠 있는 상태. */
     private inner class RunningApp : AutoCloseable {
         private val binder = LoopbackBinder()
-        private val server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, RecordingLog(), testTimings)
+        private val server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, RecordingLog(), EventCollector(), testTimings)
 
         init {
             server.start()

@@ -16,7 +16,8 @@ class ArtemisConfig internal constructor() {
 
     /**
      * 요청·응답 바디를 Host로 보낼 때의 상한(바이트). 넘으면 앞부분만 보내고 잘렸다고 표시한다.
-     * 기본 250,000. 음수를 넣으면 0으로 본다(바디를 보내지 않음).
+     * 기본 250,000. 음수를 넣으면 0으로 본다(바디를 보내지 않음). 4MiB(4,194,304)보다 큰 값을 넣어도
+     * 바디 하나는 4MiB까지만 보낸다.
      */
     var maxBodyBytes: Long = base.maxBodyBytes
 

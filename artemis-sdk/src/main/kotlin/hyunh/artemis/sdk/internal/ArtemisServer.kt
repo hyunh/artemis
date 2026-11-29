@@ -2,11 +2,16 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.AppSession
+import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
+import hyunh.artemis.core.SessionEnd
 import hyunh.artemis.core.SessionTimings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.atomic.AtomicReference
@@ -22,6 +27,9 @@ import java.util.concurrent.atomic.AtomicReference
  * 세션은 한 번에 하나만 연다. 세션 중에 온 접속은 먼저 연결된 쪽을 지키기 위해 바로 닫는다.
  * 비정상적으로 남은 세션도 heartbeat 타임아웃 안에 끝나므로, Host가 재접속하면 그 뒤에 연결된다.
  *
+ * 핸드셰이크를 마친 동안에는 세션의 [EventBuffer]를 [EventCollector]에 붙여 이벤트를 받는다. 세션이 끝나면
+ * 떼고 남은 이벤트를 버린다.
+ *
  * 어떤 실패도 앱으로 나가지 않는다. 시작 단계(앱 정보 조회, 바인드)나 `accept()`가 실패하면
  * 기록만 남기고 조용히 비활성화한다. 세션의 실패는 그 세션만 끝낸다.
  */
@@ -30,6 +38,7 @@ internal class ArtemisServer(
     private val appInfo: () -> AppInfo,
     private val codec: MessageCodec,
     private val log: ArtemisLog,
+    private val collector: EventCollector,
     private val timings: SessionTimings = SessionTimings(),
 ) {
     /** 진행 중인 세션의 전송. 비어 있어야 새 세션을 연다. */
@@ -128,7 +137,7 @@ internal class ArtemisServer(
             CoroutineScope(dispatcher + handler).launch {
                 try {
                     transport.start()
-                    val end = AppSession(transport, codec, info, timings).run { log.info("Host와 연결됐다") }
+                    val end = runSession(transport, info)
                     log.info("Host와의 연결이 끝났다: $end")
                 } catch (t: Throwable) {
                     log.warn("세션이 예외로 끝났다", t)
@@ -140,6 +149,32 @@ internal class ArtemisServer(
         } catch (t: Throwable) {
             dispatcher.close()
             throw t
+        }
+    }
+
+    private suspend fun runSession(transport: StreamTransport, info: AppInfo): SessionEnd = coroutineScope {
+        val events = EventBuffer()
+        // 용량이 없는 채널이다. 보내지 못한 이벤트는 상한이 있는 events에 남는다.
+        val outgoing = Channel<Message>()
+        // 세션 스레드에서 돈다. 그래서 직렬화와 전송이 앱의 요청 경로 밖에서 일어난다.
+        val forwarder = launch {
+            try {
+                events.forwardTo(outgoing)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                log.warn("이벤트를 넘기지 못했다", t)
+            }
+        }
+        try {
+            AppSession(transport, codec, info, timings, outgoing).run {
+                collector.attach(events)
+                log.info("Host와 연결됐다")
+            }
+        } finally {
+            collector.detach(events)
+            events.close()
+            forwarder.cancel()
         }
     }
 

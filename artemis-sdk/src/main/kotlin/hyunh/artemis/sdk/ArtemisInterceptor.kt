@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk
 
+import hyunh.artemis.sdk.internal.NetworkCapture
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -14,10 +15,17 @@ import okhttp3.Response
  *
  * `addInterceptor`로 추가한다. 그래야 연결 전에 실패한 요청(DNS 실패 등)도 기록되고, 압축이 풀린
  * 바디를 본다. 대신 OkHttp가 나중에 붙이는 헤더(CookieJar의 `Cookie` 등)는 보이지 않는다.
+ * 다른 application 인터셉터보다 뒤에 추가한다. 그래야 그 인터셉터들이 붙인 헤더(인증 토큰 등)도 보인다.
  *
- * Host와 연결되지 않은 동안에는 아무것도 기록하지 않고 요청을 그대로 통과시킨다.
- * 지금은 수집을 구현하지 않아 늘 그대로 통과시킨다.
+ * Host와 연결되지 않은 동안이나 `network` 설정이 꺼져 있으면 아무것도 기록하지 않고 요청을 그대로
+ * 통과시킨다. 수집할 때도 앱이 보내고 받는 내용은 바꾸지 않는다.
+ *
+ * 수집할 때 알아 둘 점:
+ * - 요청 바디는 보내기 전에 사본을 만들려고 `writeTo`를 한 번 더 부른다. 한 번만 쓸 수 있는 바디는
+ *   `isOneShot()`이 `true`여야 한다.
+ * - 응답은 앱이 바디를 끝까지 읽거나 닫을 때 Host에 끝난 것으로 표시된다.
  */
 class ArtemisInterceptor : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response = chain.proceed(chain.request())
+    override fun intercept(chain: Interceptor.Chain): Response =
+        NetworkCapture.intercept(chain, Artemis.collector, Artemis.settings)
 }

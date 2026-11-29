@@ -1,6 +1,7 @@
 package hyunh.artemis.sdk
 
 import hyunh.artemis.sdk.internal.AndroidLog
+import hyunh.artemis.sdk.internal.EventCollector
 import hyunh.artemis.sdk.internal.SettingsStore
 
 /**
@@ -27,6 +28,8 @@ object Artemis {
     val isEnabled: Boolean = true
 
     internal val settings = SettingsStore()
+
+    internal val collector = EventCollector()
 
     private val configureLock = Any()
 

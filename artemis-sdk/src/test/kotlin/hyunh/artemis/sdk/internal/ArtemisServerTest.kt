@@ -56,7 +56,7 @@ class ArtemisServerTest {
         binder: EndpointBinder = this.binder,
         appInfo: () -> AppInfo = { testAppInfo },
         codec: MessageCodec = ProtobufMessageCodec,
-    ): Thread? = ArtemisServer(binder, appInfo, codec, log, testTimings).also { server = it }.start()
+    ): Thread? = ArtemisServer(binder, appInfo, codec, log, EventCollector(), testTimings).also { server = it }.start()
 
     private fun connectHost() = TestHost(binder.port).also { hosts += it }
 

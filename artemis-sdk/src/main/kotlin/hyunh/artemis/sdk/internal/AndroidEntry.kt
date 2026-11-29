@@ -30,6 +30,7 @@ class ArtemisInitProvider : ContentProvider() {
                 appInfo = { readAppInfo(context) },
                 codec = ProtobufMessageCodec,
                 log = AndroidLog,
+                collector = Artemis.collector,
             ).start()
         }
         return true
