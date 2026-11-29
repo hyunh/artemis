@@ -7,6 +7,7 @@ option java_multiple_files = true;
 
 import "handshake.proto";
 import "heartbeat.proto";
+import "network.proto";
 
 // SDK와 Host가 주고받는 모든 메시지의 최상위 형태.
 // 수신 측은 payload 종류로 라우팅한다. 기능이 늘면 payload에 필드를 추가한다.
@@ -24,5 +25,8 @@ message Envelope {
     AppHello app_hello = 2;
     Ping ping = 3;
     Pong pong = 4;
+    NetworkRequest network_request = 5;
+    NetworkResponse network_response = 6;
+    NetworkFailure network_failure = 7;
   }
 }

@@ -19,6 +19,18 @@ class EnvelopeTest {
             },
             envelope { ping = ping { sequence = 7 } },
             envelope { pong = pong { sequence = 7 } },
+            envelope {
+                networkRequest = networkRequest {
+                    id = 1
+                    startTimeMs = 1_795_000_000_000
+                    method = "GET"
+                    url = "https://example.com"
+                    headers += httpHeader { name = "Authorization"; value = "<masked>"; masked = true }
+                    body = httpBody { data = com.google.protobuf.ByteString.copyFromUtf8("hi"); totalSize = 2 }
+                }
+            },
+            envelope { networkResponse = networkResponse { id = 1; statusCode = 200; durationMs = 5 } },
+            envelope { networkFailure = networkFailure { id = 2; reason = "UnknownHostException"; durationMs = 3 } },
         )
         samples.forEach { assertEquals(it, roundTrip(it)) }
 

@@ -1,9 +1,11 @@
 package hyunh.artemis.core
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -72,9 +74,16 @@ class HostSession(
     /**
      * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
      *
-     * @param onConnected 핸드셰이크가 성공하면 상대 앱 정보와 함께 한 번 불린다
+     * @param onMessage 연결된 뒤 SDK가 보낸 이벤트(네트워크 요청 등)마다 불린다. heartbeat 응답을 읽는
+     *   코루틴에서 불리므로 오래 붙잡으면 Pong이 늦어 끊김으로 판정될 수 있다. 받은 것을 큐에 넘기고 바로
+     *   돌아와야 한다. 여기서 던진 예외는 세션을 [SessionEnd.Failed]로 끝낸다
+     * @param onConnected 핸드셰이크가 성공하면 상대 앱 정보와 함께 한 번 불린다. 마지막 인자라
+     *   `run { app -> … }`처럼 뒤따르는 람다로 넘기면 이 인자가 된다
      */
-    suspend fun run(onConnected: suspend (AppInfo) -> Unit = {}): SessionEnd = guarded {
+    suspend fun run(
+        onMessage: suspend (Message) -> Unit = {},
+        onConnected: suspend (AppInfo) -> Unit = {},
+    ): SessionEnd = guarded {
         try {
             io.send(Message.HostHello(ArtemisProtocol.VERSION, hostVersion))
         } catch (_: PeerClosed) {
@@ -93,17 +102,18 @@ class HostSession(
         }
 
         onConnected(hello.appInfo)
-        heartbeat()
+        heartbeat(onMessage)
     }
 
-    private suspend fun heartbeat(): SessionEnd = coroutineScope {
+    private suspend fun heartbeat(onMessage: suspend (Message) -> Unit): SessionEnd = coroutineScope {
         val pongs = Channel<Long>(Channel.UNLIMITED)
         race(
             {
                 while (true) {
                     when (val message = io.receive() ?: return@race SessionEnd.Closed) {
                         is Message.Pong -> pongs.send(message.sequence)
-                        else -> Unit // Phase 1에서 연결 후 SDK가 보내는 다른 메시지는 없다. 모르는 것은 무시한다.
+                        Message.Unknown -> Unit // 새 버전의 SDK가 보낸, 이쪽이 모르는 이벤트는 무시한다.
+                        else -> onMessage(message)
                     }
                 }
                 @Suppress("UNREACHABLE_CODE")
@@ -129,15 +139,20 @@ class HostSession(
 
 /**
  * SDK 쪽 세션. [AppSession.run]은 [Message.HostHello]를 기다려 [Message.AppHello]로 답한 뒤,
- * Ping에 Pong으로 답하며 연결이 끝날 때까지 돈다.
+ * Ping에 Pong으로 답하고 [outgoing]의 이벤트를 Host로 보내며 연결이 끝날 때까지 돈다.
  *
  * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ *
+ * @param outgoing 연결된 동안 Host로 보낼 이벤트. 핸드셰이크가 끝난 뒤부터 읽고, 세션이 끝나면 더 읽지
+ *   않는다. 채널을 닫는 것도, 버퍼 크기와 넘칠 때의 정책을 정하는 것도 호출한 쪽의 몫이다. 채널이 닫혀도
+ *   세션은 끝나지 않는다
  */
 class AppSession(
     transport: Transport,
     codec: MessageCodec,
     private val appInfo: AppInfo,
     private val timings: SessionTimings = SessionTimings(),
+    private val outgoing: ReceiveChannel<Message>? = null,
 ) {
     private val io = MessageIO(transport, codec)
 
@@ -162,16 +177,29 @@ class AppSession(
         }
 
         onConnected()
-        while (true) {
-            val received = withTimeoutOrNull(timings.idleTimeout) { Received(io.receive()) }
-                ?: return@guarded SessionEnd.HeartbeatTimeout
-            when (val message = received.message ?: return@guarded SessionEnd.Closed) {
-                is Message.Ping -> io.send(Message.Pong(message.sequence))
-                else -> Unit
-            }
-        }
-        @Suppress("UNREACHABLE_CODE")
-        SessionEnd.Closed
+        connected()
+    }
+
+    private suspend fun connected(): SessionEnd = coroutineScope {
+        race(
+            {
+                while (true) {
+                    val received = withTimeoutOrNull(timings.idleTimeout) { Received(io.receive()) }
+                        ?: return@race SessionEnd.HeartbeatTimeout
+                    when (val message = received.message ?: return@race SessionEnd.Closed) {
+                        is Message.Ping -> io.send(Message.Pong(message.sequence))
+                        else -> Unit
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                SessionEnd.Closed
+            },
+            {
+                // 이벤트와 Pong이 같은 스트림으로 나가지만 FrameWriter가 프레임 단위로 직렬화한다.
+                outgoing?.let { channel -> for (event in channel) io.send(event) }
+                awaitCancellation()
+            },
+        )
     }
 }
 

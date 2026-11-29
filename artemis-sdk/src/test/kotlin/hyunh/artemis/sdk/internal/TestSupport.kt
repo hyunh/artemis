@@ -115,7 +115,7 @@ internal class TestHost(port: Int) : AutoCloseable {
 
     /** Host 세션을 뒤에서 돌린다. */
     fun startSession(onConnected: suspend (AppInfo) -> Unit = {}): Deferred<SessionEnd> =
-        scope.async { HostSession(transport, ProtobufMessageCodec, "test-host", testTimings).run(onConnected) }
+        scope.async { HostSession(transport, ProtobufMessageCodec, "test-host", testTimings).run(onConnected = onConnected) }
 
     /** Host 세션을 끝까지 돌린다. */
     fun runSession(onConnected: suspend (AppInfo) -> Unit = {}): SessionEnd = run { startSession(onConnected).await() }

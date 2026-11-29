@@ -3,6 +3,7 @@ package hyunh.artemis.core
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -50,6 +51,42 @@ class SessionTest {
         transports.second.close()
         assertEquals(SessionEnd.Closed, hostEnd.await())
         appEnd.await()
+    }
+
+    @Test
+    fun `FR-NET-07 연결된 동안 SDK가 보낸 이벤트가 순서대로 Host에 전달되고 heartbeat도 계속된다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val outgoing = Channel<Message>(Channel.UNLIMITED)
+        val received = Channel<Message>(Channel.UNLIMITED)
+        val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings, outgoing).run() }
+        val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run(onMessage = { received.send(it) }) }
+
+        (1L..3L).forEach { outgoing.send(TestCodec.networkRequest(it)) }
+        assertEquals((1L..3L).map(TestCodec::networkRequest), List(3) { received.receive() })
+
+        testScheduler.advanceTimeBy(1.minutes)
+        assertFalse(hostEnd.isCompleted, "이벤트를 보낸 뒤에도 heartbeat가 이어져야 한다")
+        outgoing.send(TestCodec.networkRequest(4))
+        assertEquals(TestCodec.networkRequest(4), received.receive())
+
+        hostSide.close()
+        assertEquals(SessionEnd.Closed, appEnd.await())
+        hostEnd.await()
+    }
+
+    @Test
+    fun `FR-CON-07 핸드셰이크 전에 쌓인 이벤트는 AppHello보다 먼저 나가지 않는다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val peer = RawPeer(hostSide)
+        val outgoing = Channel<Message>(Channel.UNLIMITED).apply { trySend(TestCodec.networkRequest(1)) }
+        val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings, outgoing).run() }
+
+        peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
+        assertIs<Message.AppHello>(peer.receive(), "핸드셰이크 응답보다 이벤트가 먼저 나갔다")
+        assertEquals(TestCodec.networkRequest(1), peer.receive())
+
+        peer.close()
+        assertEquals(SessionEnd.Closed, appEnd.await())
     }
 
     @Test
