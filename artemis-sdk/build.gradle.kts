@@ -23,6 +23,9 @@ android {
             it.inputs.file("src/main/AndroidManifest.xml")
                 .withPathSensitivity(PathSensitivity.RELATIVE)
                 .withPropertyName("sdkManifest")
+            // 성능 측정 테스트는 `-Partemis.benchmark=true`일 때만 돈다. 시간 측정은 환경에 따라 흔들려
+            // 검증 명령의 통과·실패 판정에 쓸 수 없기 때문이다.
+            it.systemProperty("artemis.benchmark", providers.gradleProperty("artemis.benchmark").getOrElse("false"))
         }
     }
 }
