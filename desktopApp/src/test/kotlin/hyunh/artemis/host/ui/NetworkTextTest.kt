@@ -2,12 +2,14 @@ package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.HttpBody
+import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
 import hyunh.artemis.host.connection.ConnectionState
 import hyunh.artemis.host.network.BodyContent
 import hyunh.artemis.host.network.CapturedBody
+import hyunh.artemis.host.network.bodyContent
 import hyunh.artemis.host.network.NetworkEntry
 import hyunh.artemis.host.network.Outcome
 import hyunh.artemis.host.network.TextKind
@@ -69,6 +71,21 @@ class NetworkTextTest {
         assertEquals("2.0 KB", notes.first())
         assertEquals(2, notes.size)
         assertContains(notes.last(), "내용을 받지 못했습니다")
+    }
+
+    @Test
+    fun `FR-NET-10 SDK가 크기만 보낸 바이너리 바디는 받지 못했다고 하지 않고 이유를 알린다`() {
+        val headers = listOf(HttpHeader("Content-Type", "image/png"))
+        val sizeOnly = captured(0, totalSize = 1_032, truncated = true)
+
+        val content = bodyContent(sizeOnly, headers)
+        assertEquals(BodyContent.SizeOnly("image/png"), content)
+        val notes = bodyNotes(sizeOnly, content, "image/png")
+        assertEquals("1.0 KB · image/png", notes.first())
+        assertContains(notes.last(), "크기만 받습니다")
+        // 텍스트 형식인데 내용이 없으면 여전히 받지 못한 것이다.
+        assertEquals(BodyContent.NotCaptured, bodyContent(sizeOnly, listOf(HttpHeader("Content-Type", "application/json"))))
+        assertEquals(BodyContent.SizeOnly("multipart/form-data"), bodyContent(sizeOnly, listOf(HttpHeader("Content-Type", "multipart/form-data; boundary=x"))))
     }
 
     @Test

@@ -102,6 +102,7 @@ fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): Lis
         BodyContent.None, BodyContent.Empty -> add("빈 바디")
         BodyContent.NotCaptured ->
             add("내용을 받지 못했습니다. 바디 상한이 0이거나, 앱이 읽지 않았거나, 다시 읽을 수 없는 바디입니다.")
+        is BodyContent.SizeOnly -> add("이미지 같은 바이너리 바디는 내용 없이 크기만 받습니다.")
         BodyContent.Discarded -> add("Host의 메모리 상한 때문에 바디를 버렸습니다.")
         is BodyContent.Binary -> add("텍스트가 아니어서 내용을 표시하지 않습니다.")
         is BodyContent.Text -> when (content.kind) {

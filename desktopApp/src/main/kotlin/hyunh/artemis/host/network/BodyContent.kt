@@ -17,6 +17,9 @@ sealed interface BodyContent {
     /** 바디는 있지만 SDK가 내용을 하나도 보내지 않았다. */
     data object NotCaptured : BodyContent
 
+    /** 이미지 같은 바이너리 형식이라 SDK가 일부러 내용 없이 크기만 보냈다. */
+    data class SizeOnly(val mimeType: String) : BodyContent
+
     /** Host의 메모리 상한 때문에 버렸다. */
     data object Discarded : BodyContent
 
@@ -50,9 +53,16 @@ private fun contentType(headers: List<HttpHeader>): String? =
 fun bodyContent(body: CapturedBody?, headers: List<HttpHeader>): BodyContent {
     if (body == null) return BodyContent.None
     val data = body.data ?: return BodyContent.Discarded
-    if (data.isEmpty()) return if (body.truncated) BodyContent.NotCaptured else BodyContent.Empty
-
     val mime = mimeType(headers)
+    if (data.isEmpty()) {
+        return when {
+            !body.truncated -> BodyContent.Empty
+            // SDK는 바이너리 형식의 바디를 담지 않고 크기만 보낸다. 받지 못한 것과 구분해 이유를 알린다.
+            mime != null && isBinaryType(mime) -> BodyContent.SizeOnly(mime)
+            else -> BodyContent.NotCaptured
+        }
+    }
+
     if (mime != null && isBinaryType(mime)) return BodyContent.Binary(mime)
     // Content-Type이 텍스트여도 압축된 채로 오는 등 내용이 깨져 있을 수 있어 실제 바이트를 확인한다.
     val text = decodeText(data, charsetOf(headers), body.truncated) ?: return BodyContent.Binary(mime)
@@ -78,8 +88,11 @@ private fun notJson(text: String, declaredJson: Boolean) =
 private fun isBinaryType(mime: String): Boolean {
     if (mime.endsWith("+xml") || mime.endsWith("+json")) return false
     val type = mime.substringBefore('/')
-    return type == "image" || type == "audio" || type == "video" || type == "font" || mime in BINARY_TYPES
+    return type in BINARY_TOP_LEVEL_TYPES || mime in BINARY_TYPES || mime.endsWith("+zip")
 }
+
+/** SDK가 내용 없이 크기만 보내는 형식과 맞춘다. */
+private val BINARY_TOP_LEVEL_TYPES = setOf("image", "audio", "video", "font", "multipart")
 
 private val BINARY_TYPES = setOf(
     "application/octet-stream",
@@ -88,6 +101,8 @@ private val BINARY_TYPES = setOf(
     "application/gzip",
     "application/protobuf",
     "application/x-protobuf",
+    "application/vnd.google.protobuf",
+    "application/wasm",
     "application/vnd.android.package-archive",
 )
 
