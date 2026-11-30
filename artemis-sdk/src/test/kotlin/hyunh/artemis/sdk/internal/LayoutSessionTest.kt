@@ -1,0 +1,179 @@
+package hyunh.artemis.sdk.internal
+
+import hyunh.artemis.core.Insets
+import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.Message
+import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.Rect
+import hyunh.artemis.core.Screenshot
+import hyunh.artemis.core.SemanticsAttributes
+import hyunh.artemis.core.ViewAttributes
+import hyunh.artemis.core.Visibility
+import hyunh.artemis.core.WindowCapture
+import hyunh.artemis.proto.ProtobufMessageCodec
+import hyunh.artemis.sdk.internal.layout.CapturedLayout
+import hyunh.artemis.sdk.internal.layout.LayoutCaptureException
+import hyunh.artemis.sdk.internal.layout.LayoutCapturer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Host의 레이아웃 캡처 요청 → SDK 서버 → 캡처 → Host까지 잇는다. 화면 캡처 자체는 가짜로 바꿔 끼운다. */
+class LayoutSessionTest {
+    private val binder = LoopbackBinder()
+    private val log = RecordingLog()
+    private var server: ArtemisServer? = null
+    private val hosts = mutableListOf<TestHost>()
+
+    /** 캡처를 돌린 스레드 이름. */
+    private val captureThreads = Collections.synchronizedSet(mutableSetOf<String>())
+    private val captures = AtomicInteger()
+
+    private val sample = CapturedLayout(
+        density = 3f,
+        windows = listOf(
+            WindowCapture(
+                title = "MainActivity",
+                bounds = Rect(0, 0, 1080, 2400),
+                screenshot = Screenshot(byteArrayOf(1, 2, 3), 1080, 2400, 1f),
+                nodes = listOf(
+                    LayoutNode(
+                        1, LayoutNode.NO_PARENT, NodeKind.View, "DecorView", Rect(0, 0, 1080, 2400),
+                        view = ViewAttributes("DecorView", null, Insets.ZERO, null, Visibility.Visible, 1f, "#FFFFFFFF"),
+                    ),
+                    LayoutNode(
+                        2, 1, NodeKind.Compose, "Button", Rect(10, 10, 100, 60),
+                        semantics = SemanticsAttributes(listOf("확인"), null, "ok", "Button", listOf("OnClick" to "(action)")),
+                    ),
+                ),
+            ),
+            WindowCapture("Dialog", Rect(100, 800, 980, 1600), null, emptyList()),
+        ),
+        notes = listOf("스크린샷이 없는 창: Dialog"),
+    )
+
+    @AfterTest
+    fun tearDown() {
+        server?.close()
+        binder.close()
+        hosts.forEach { it.close() }
+        assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK 스레드가 남았다: ${liveThreadNames("artemis-")}")
+    }
+
+    private fun startServer(capturer: LayoutCapturer) {
+        val recording = LayoutCapturer {
+            captureThreads += Thread.currentThread().name.substringBefore(" @")
+            captures.incrementAndGet()
+            capturer.capture()
+        }
+        server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording)
+            .also { it.start() }
+    }
+
+    private class ConnectedHost(val host: TestHost, val requests: Channel<Message>, val received: Channel<Message>) {
+        fun request(id: Long) = host.run { requests.send(Message.LayoutCaptureRequest(id)) }
+
+        fun next(): Message = host.run { received.receive() }
+    }
+
+    private fun connectHost(): ConnectedHost {
+        val host = TestHost(binder.port).also { hosts += it }
+        val requests = Channel<Message>(Channel.UNLIMITED)
+        val received = Channel<Message>(Channel.UNLIMITED)
+        val connected = CompletableDeferred<Unit>()
+        host.startSession(onMessage = { received.send(it) }, outgoing = requests) { connected.complete(Unit) }
+        host.run { connected.await() }
+        return ConnectedHost(host, requests, received)
+    }
+
+    @Test
+    fun `FR-LAY-01 FR-LAY-05 FR-LAY-08 Host가 요청하면 같은 요청 id로 캡처 결과를 받는다`() {
+        startServer { sample }
+        val connected = connectHost()
+
+        connected.request(41)
+
+        val capture = connected.next() as Message.LayoutCapture
+        assertEquals(41, capture.requestId)
+        assertEquals(sample.windows, capture.windows)
+        assertEquals(sample.notes, capture.notes)
+        assertEquals(3f, capture.density)
+    }
+
+    @Test
+    fun `NFR-REL-01 캡처가 실패하면 세션은 이어지고 Host는 사유를 받는다`() {
+        val attempts = AtomicInteger()
+        startServer {
+            if (attempts.incrementAndGet() == 1) throw LayoutCaptureException("보이는 창이 없다")
+            sample
+        }
+        val connected = connectHost()
+
+        connected.request(1)
+        assertEquals(Message.LayoutCaptureFailed(1, "보이는 창이 없다"), connected.next())
+
+        connected.request(2)
+        assertEquals(2, (connected.next() as Message.LayoutCapture).requestId)
+    }
+
+    @Test
+    fun `NFR-PERF-06 캡처는 세션 전용 스레드에서 돌고 요청을 받기 전에는 그 스레드가 없다`() {
+        startServer { sample }
+        val connected = connectHost()
+        assertTrue(eventually { liveThreadNames("artemis-session").isNotEmpty() })
+        assertEquals(emptyList(), liveThreadNames("artemis-layout"))
+
+        connected.request(1)
+        connected.next()
+
+        assertEquals(setOf("artemis-layout"), captureThreads.toSet())
+    }
+
+    @Test
+    fun `FR-LAY-01 캡처는 요청받은 만큼만 하고 연결이 끝나면 캡처 스레드도 끝난다`() {
+        startServer { sample }
+        val connected = connectHost()
+        connected.request(1)
+        connected.next()
+        connected.host.close()
+
+        assertTrue(eventually { liveThreadNames("artemis-session").isEmpty() && liveThreadNames("artemis-layout").isEmpty() })
+        assertEquals(1, captures.get())
+    }
+
+    @Test
+    fun `NFR-ISO-05 캡처해도 앱과 공유하는 코루틴 스레드를 쓰지 않는다`() {
+        startServer { sample }
+        val connected = connectHost()
+
+        repeat(5) {
+            connected.request(it.toLong())
+            connected.next()
+        }
+
+        val shared = liveThreadNames("DefaultDispatcher") + liveThreadNames("kotlinx.coroutines.DefaultExecutor")
+        assertEquals(emptyList(), shared)
+    }
+
+    @Test
+    fun `NFR-REL-01 캡처 중에 Host가 끊겨도 캡처 스레드가 남지 않는다`() {
+        val started = CompletableDeferred<Unit>()
+        startServer {
+            started.complete(Unit)
+            awaitCancellation()
+        }
+        val connected = connectHost()
+        connected.request(1)
+        connected.host.run { started.await() }
+
+        connected.host.close()
+
+        assertTrue(eventually { liveThreadNames("artemis-layout").isEmpty() }, "남은 스레드: ${liveThreadNames("artemis-")}")
+    }
+}

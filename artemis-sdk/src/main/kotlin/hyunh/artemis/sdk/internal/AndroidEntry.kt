@@ -10,6 +10,7 @@ import android.util.Log
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.Artemis
+import hyunh.artemis.sdk.internal.layout.AndroidLayoutCapturer
 
 /** Host가 `adb forward tcp:0 localabstract:artemis`로 접속하는 소켓 이름. */
 internal const val SOCKET_NAME = "artemis"
@@ -31,6 +32,7 @@ class ArtemisInitProvider : ContentProvider() {
                 codec = ProtobufMessageCodec,
                 log = AndroidLog,
                 collector = Artemis.collector,
+                layout = AndroidLayoutCapturer(AndroidLog, context.packageName),
             ).start()
         }
         return true

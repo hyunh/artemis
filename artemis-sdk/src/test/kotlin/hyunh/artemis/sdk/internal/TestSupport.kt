@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -114,12 +115,17 @@ internal class TestHost(port: Int) : AutoCloseable {
     fun <T> run(timeout: Duration = 5.seconds, block: suspend CoroutineScope.() -> T): T =
         runBlocking(dispatcher) { withTimeout(timeout) { block() } }
 
-    /** Host 세션을 뒤에서 돌린다. */
+    /**
+     * Host 세션을 뒤에서 돌린다.
+     *
+     * @param outgoing SDK로 보낼 요청
+     */
     fun startSession(
         onMessage: suspend (Message) -> Unit = {},
+        outgoing: ReceiveChannel<Message>? = null,
         onConnected: suspend (AppInfo) -> Unit = {},
     ): Deferred<SessionEnd> = scope.async {
-        HostSession(transport, ProtobufMessageCodec, "test-host", testTimings).run(onMessage, onConnected)
+        HostSession(transport, ProtobufMessageCodec, "test-host", testTimings, outgoing).run(onMessage, onConnected)
     }
 
     /** Host 세션을 끝까지 돌린다. */

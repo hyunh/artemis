@@ -26,6 +26,15 @@ android {
             // 성능 측정 테스트는 `-Partemis.benchmark=true`일 때만 돈다. 시간 측정은 환경에 따라 흔들려
             // 검증 명령의 통과·실패 판정에 쓸 수 없기 때문이다.
             it.systemProperty("artemis.benchmark", providers.gradleProperty("artemis.benchmark").getOrElse("false"))
+            // 실기기에 붙는 확인용 테스트는 `-Partemis.device=true`일 때만 돈다. 기기 없이 판정해야 하는
+            // 검증 명령에는 넣지 않는다.
+            val deviceProbe = providers.gradleProperty("artemis.device").getOrElse("false")
+            it.systemProperty("artemis.device", deviceProbe)
+            // 실기기 확인 결과(스크린샷 등)를 남길 곳.
+            it.systemProperty("artemis.device.out", layout.buildDirectory.dir("layout-probe").get().asFile.path)
+            // 기기 상태는 입력으로 잡히지 않으므로, 확인할 때는 이전 결과를 재사용하지 않는다.
+            it.outputs.upToDateWhen { deviceProbe != "true" }
+            it.outputs.doNotCacheIf("실기기 확인") { deviceProbe == "true" }
         }
     }
 }
@@ -43,6 +52,10 @@ dependencies {
     // 인터셉터가 OkHttp 타입을 공개 API로 쓴다. compileOnly라 사용자 앱이 이미 쓰는 OkHttp 버전을 그대로 쓰고,
     // SDK가 사용자 앱의 OkHttp 버전을 끌어올리지 않는다. 컴파일하는 버전이 지원 하한이다.
     compileOnly(libs.okhttp.min)
+
+    // 레이아웃 캡처가 Compose semantics를 읽는다. compileOnly라 Compose가 없는 앱에서는 실행 중에 확인하고
+    // 건너뛰며, 있는 앱에서는 그 앱의 Compose 버전을 그대로 쓴다. 컴파일하는 버전이 지원 하한이다.
+    compileOnly(libs.androidx.compose.ui.min)
 
     // 안드로이드 모듈에서는 kotlin-test가 프레임워크 없는 기본 변형으로 해석되므로
     // kotlin-test-junit을 직접 지정한다. JUnit4는 여기에 딸려 온다.
