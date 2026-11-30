@@ -445,7 +445,7 @@ class ConnectionControllerTest {
     fun `FR-NET-07 Host가 취소한 세션에도 종료를 알리고 연결되지 않은 시도에는 아무것도 알리지 않는다`() = runTest {
         val calls = mutableListOf<String>()
         val listener = object : SessionListener {
-            override fun onSessionStarted(device: Device, app: AppInfo) {
+            override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) {
                 calls += "started ${device.serial}"
             }
 

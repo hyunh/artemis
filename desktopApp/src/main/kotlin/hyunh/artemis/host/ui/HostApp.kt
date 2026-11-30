@@ -1,6 +1,7 @@
 package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,21 +35,41 @@ import androidx.compose.ui.unit.dp
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.ConnectionController
 import hyunh.artemis.host.connection.ConnectionState
+import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkEntry
 import hyunh.artemis.host.network.NetworkStore
+import kotlin.time.Duration
 
 @Composable
-fun HostApp(controller: ConnectionController, network: NetworkStore) {
+fun HostApp(controller: ConnectionController, network: NetworkStore, layout: LayoutStore) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
     val target by controller.target.collectAsState()
     val entries by network.entries.collectAsState()
-    HostScreen(state, devices, target, entries, onSelectDevice = controller::select, onClear = network::clear)
+    val layoutState by layout.state.collectAsState()
+    HostScreen(
+        state = state,
+        devices = devices,
+        target = target,
+        entries = entries,
+        layout = layoutState,
+        captureTimeout = layout.timeout,
+        onSelectDevice = controller::select,
+        onClear = network::clear,
+        onCapture = layout::capture,
+    )
+}
+
+/** 본문에서 오가는 기능 영역. */
+enum class Feature(val label: String) {
+    Network("네트워크"),
+    Layout("레이아웃"),
 }
 
 /**
- * 연결 상태와 기기·앱 정보는 상단 막대에 늘 보인다. 본문은 한 번 연결되기 전에는 연결 안내, 그 뒤에는
- * 네트워크 화면이다.
+ * 연결 상태와 기기·앱 정보는 상단 막대에 늘 보인다. 그 아래 탭으로 기능 영역을 고른다. 네트워크 화면은 한 번
+ * 연결되기 전에는 연결 안내를 보인다.
  */
 @Composable
 fun HostScreen(
@@ -55,17 +77,54 @@ fun HostScreen(
     devices: List<Device>,
     target: Device?,
     entries: List<NetworkEntry>,
+    layout: LayoutState,
+    captureTimeout: Duration,
     onSelectDevice: (String) -> Unit,
     onClear: () -> Unit,
+    onCapture: () -> Unit,
+    initialFeature: Feature = Feature.Network,
 ) {
+    var feature by remember { mutableStateOf(initialFeature) }
     Column(Modifier.fillMaxSize()) {
         StatusBar(state, devices, target, onSelectDevice)
         HorizontalDivider()
-        if (showsNetworkScreen(state, entries.isNotEmpty())) {
-            ProblemBanner(state)
-            NetworkScreen(entries, onClear, Modifier.fillMaxSize())
-        } else {
-            StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+        FeatureTabs(feature, onSelect = { feature = it })
+        HorizontalDivider()
+        when (feature) {
+            Feature.Network -> if (showsNetworkScreen(state, entries.isNotEmpty())) {
+                ProblemBanner(state)
+                NetworkScreen(entries, onClear, Modifier.fillMaxSize())
+            } else {
+                StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+            }
+            Feature.Layout -> {
+                ProblemBanner(state)
+                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureTabs(selected: Feature, onSelect: (Feature) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Feature.entries.forEach { feature ->
+            val active = feature == selected
+            Column(
+                Modifier.clickable { onSelect(feature) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    feature.label,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier.width(32.dp).height(2.dp)
+                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent),
+                )
+            }
         }
     }
 }

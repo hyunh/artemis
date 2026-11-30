@@ -9,7 +9,9 @@ import hyunh.artemis.host.adb.AdbClient
 import hyunh.artemis.host.adb.AdbLocator
 import hyunh.artemis.host.adb.ProcessCommandRunner
 import hyunh.artemis.host.connection.ConnectionController
+import hyunh.artemis.host.connection.SessionListener
 import hyunh.artemis.host.connection.TcpConnector
+import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkStore
 import hyunh.artemis.host.ui.HostApp
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -30,11 +32,12 @@ fun main() {
     val connector = TcpConnector()
     val locator = AdbLocator.system()
     val network = NetworkStore()
+    val layout = LayoutStore()
     val controller = ConnectionController(
         adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner()),
         connector = connector,
         hostVersion = HOST_VERSION,
-        listener = network,
+        listener = SessionListener.of(network, layout),
     )
     // 연결 루프는 스스로 예외를 삼키지만, 만에 하나 새어 나와도 Host가 죽지 않도록 여기서 받는다.
     val scope = CoroutineScope(
@@ -43,6 +46,8 @@ fun main() {
         },
     )
     scope.launch { network.run() }
+    // 스크린샷 해석을 UI 스레드 밖에서 하도록 Default 디스패처에서 돌린다.
+    scope.launch { layout.run() }
     val connection = scope.launch { controller.run() }
 
     // 창을 닫을 때와 프로세스가 신호로 끝날 때 모두, 걸어 둔 adb forward를 지운다.
@@ -65,7 +70,7 @@ fun main() {
             state = rememberWindowState(width = 1200.dp, height = 760.dp),
         ) {
             MaterialTheme {
-                HostApp(controller, network)
+                HostApp(controller, network, layout)
             }
         }
     }

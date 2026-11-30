@@ -3,6 +3,7 @@ package hyunh.artemis.host.network
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.Message
 import hyunh.artemis.host.adb.Device
+import hyunh.artemis.host.connection.RequestSender
 import hyunh.artemis.host.connection.SessionListener
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -31,7 +32,7 @@ class NetworkStore(
     /** 받은 순서(오래된 것이 앞)의 목록. */
     val entries: StateFlow<List<NetworkEntry>> = _entries.asStateFlow()
 
-    override fun onSessionStarted(device: Device, app: AppInfo) = enqueue { sessionStarted(device.serial, app.packageName) }
+    override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) = enqueue { sessionStarted(device.serial, app.packageName) }
 
     override fun onMessage(message: Message) = enqueue { receive(message) }
 

@@ -1,6 +1,7 @@
 package hyunh.artemis.host.connection
 
 import hyunh.artemis.core.HostSession
+import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
 import hyunh.artemis.core.SessionTimings
 import hyunh.artemis.host.adb.Adb
@@ -128,13 +129,15 @@ class ConnectionController(
         }
 
         var connected = false
+        // 세션마다 새로 만들어 세션이 끝나면 닫는다. 끊긴 동안 만든 요청이 다음 세션으로 넘어가지 않는다.
+        val requests = Channel<Message>(REQUEST_CAPACITY)
         try {
             val end = coroutineScope {
                 val poll = launch { pollDevices() }
-                HostSession(transport, codec, hostVersion, settings.sessionTimings)
+                HostSession(transport, codec, hostVersion, settings.sessionTimings, outgoing = requests)
                     .run(onMessage = { listener.onMessage(it) }) { app ->
                         connected = true
-                        listener.onSessionStarted(device, app)
+                        listener.onSessionStarted(device, app) { requests.trySend(it).isSuccess }
                         apply(ConnectionEvent.HandshakeSucceeded(device, app))
                     }
                     .also { poll.cancel() }
@@ -142,6 +145,7 @@ class ConnectionController(
             val problem = end.toProblem()
             apply(if (connected) ConnectionEvent.SessionEnded(problem) else ConnectionEvent.AttemptFailed(problem))
         } finally {
+            requests.close()
             transport.close()
             if (connected) listener.onSessionEnded()
         }
@@ -201,6 +205,9 @@ class ConnectionController(
         }
     }
 }
+
+/** 세션 하나에서 아직 보내지 못한 요청을 쌓아 둘 수. 요청은 사용자가 누를 때만 생기므로 작게 둔다. */
+private const val REQUEST_CAPACITY = 16
 
 private class AttemptAborted(val problem: ConnectionProblem) : Exception()
 
