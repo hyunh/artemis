@@ -75,6 +75,44 @@ class SessionTest {
     }
 
     @Test
+    fun `FR-LAY-01 Host가 보낸 캡처 요청이 순서대로 SDK에 전달되고 heartbeat도 계속된다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val requests = Channel<Message>(Channel.UNLIMITED)
+        val received = Channel<Message>(Channel.UNLIMITED)
+        val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run(onMessage = { received.send(it) }) }
+        val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings, outgoing = requests).run() }
+
+        (1L..2L).forEach { requests.send(Message.LayoutCaptureRequest(it)) }
+        assertEquals(listOf(Message.LayoutCaptureRequest(1), Message.LayoutCaptureRequest(2)), List(2) { received.receive() })
+
+        testScheduler.advanceTimeBy(1.minutes)
+        assertFalse(hostEnd.isCompleted, "요청을 보낸 뒤에도 heartbeat가 이어져야 한다")
+        assertFalse(appEnd.isCompleted)
+        assertTrue(received.isEmpty, "Ping은 SDK의 onMessage로 넘어가지 않는다")
+
+        hostSide.close()
+        assertEquals(SessionEnd.Closed, appEnd.await())
+        hostEnd.await()
+    }
+
+    @Test
+    fun `FR-LAY-01 핸드셰이크 전에 쌓인 요청은 HostHello보다 먼저 나가지 않는다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val peer = RawPeer(appSide)
+        val requests = Channel<Message>(Channel.UNLIMITED).apply { trySend(Message.LayoutCaptureRequest(1)) }
+        val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings, outgoing = requests).run() }
+
+        assertIs<Message.HostHello>(peer.receive(), "핸드셰이크보다 요청이 먼저 나갔다")
+        peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
+        // 연결된 뒤에는 Ping과 요청이 오간다. 요청이 반드시 도착해야 한다.
+        val afterHandshake = List(2) { peer.receive() }
+        assertTrue(Message.LayoutCaptureRequest(1) in afterHandshake, "$afterHandshake")
+
+        peer.close()
+        hostEnd.await()
+    }
+
+    @Test
     fun `FR-CON-07 핸드셰이크 전에 쌓인 이벤트는 AppHello보다 먼저 나가지 않는다`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)

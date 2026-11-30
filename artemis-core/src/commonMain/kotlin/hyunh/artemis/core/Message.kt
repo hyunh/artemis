@@ -55,6 +55,28 @@ sealed interface Message {
      */
     data class NetworkFailure(val id: Long, val reason: String, val durationMs: Long) : Message
 
+    /** Host → SDK. 지금 화면을 캡처해 달라는 요청. 한 번에 하나만 보낸다. */
+    data class LayoutCaptureRequest(val requestId: Long) : Message
+
+    /**
+     * SDK → Host. 캡처 결과.
+     *
+     * @property capturedAtMs 캡처 시각. 기기 시계 기준 epoch 밀리초
+     * @property density 화면 밀도. px를 dp로 바꿀 때 쓴다
+     * @property windows 아래 창부터 위 창 순서
+     * @property notes 사람이 읽을 참고 사항
+     */
+    data class LayoutCapture(
+        val requestId: Long,
+        val capturedAtMs: Long,
+        val density: Float,
+        val windows: List<WindowCapture>,
+        val notes: List<String> = emptyList(),
+    ) : Message
+
+    /** SDK → Host. 캡처하지 못했을 때. */
+    data class LayoutCaptureFailed(val requestId: Long, val reason: String) : Message
+
     /** 이쪽이 모르는 종류의 메시지. 새 버전의 상대가 하위 호환으로 추가한 것이므로 무시한다. */
     data object Unknown : Message
 }

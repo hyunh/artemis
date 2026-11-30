@@ -14,7 +14,8 @@ object TestCodec : MessageCodec {
         is Message.Pong -> "Pong|${message.sequence}"
         // 세션 테스트는 이벤트의 내용을 보지 않고 전달 여부만 본다. 이벤트는 id만 실어 나른다.
         is Message.NetworkRequest -> "NetworkRequest|${message.id}"
-        is Message.NetworkResponse, is Message.NetworkFailure ->
+        is Message.LayoutCaptureRequest -> "LayoutCaptureRequest|${message.requestId}"
+        is Message.NetworkResponse, is Message.NetworkFailure, is Message.LayoutCapture, is Message.LayoutCaptureFailed ->
             throw UnsupportedOperationException("테스트 코덱은 ${message::class.simpleName}을(를) 다루지 않는다")
         Message.Unknown -> "Unknown"
     }.encodeToByteArray()
@@ -27,6 +28,7 @@ object TestCodec : MessageCodec {
             "Ping" -> Message.Ping(parts[1].toLong())
             "Pong" -> Message.Pong(parts[1].toLong())
             "NetworkRequest" -> networkRequest(parts[1].toLong())
+            "LayoutCaptureRequest" -> Message.LayoutCaptureRequest(parts[1].toLong())
             "Garbage" -> throw IllegalArgumentException("해석할 수 없는 메시지")
             else -> Message.Unknown
         }

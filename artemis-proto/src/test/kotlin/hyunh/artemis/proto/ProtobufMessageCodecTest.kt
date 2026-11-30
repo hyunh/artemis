@@ -6,6 +6,15 @@ import hyunh.artemis.core.ArtemisProtocol
 import hyunh.artemis.core.HostSession
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
+import hyunh.artemis.core.Insets
+import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.Rect
+import hyunh.artemis.core.Screenshot
+import hyunh.artemis.core.SemanticsAttributes
+import hyunh.artemis.core.ViewAttributes
+import hyunh.artemis.core.Visibility
+import hyunh.artemis.core.WindowCapture
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.SessionEnd
 import hyunh.artemis.core.inMemoryTransportPair
@@ -44,12 +53,58 @@ class ProtobufMessageCodecTest {
                 durationMs = 42,
             ),
             Message.NetworkFailure(id = 2, reason = "SocketTimeoutException: timeout", durationMs = 10_000),
+            Message.LayoutCaptureRequest(requestId = 3),
+            layoutCapture,
+            Message.LayoutCaptureFailed(requestId = 3, reason = "액티비티가 없다"),
         )
         samples.forEach { assertEquals(it, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(it))) }
 
         // Envelope의 oneof에 payload가 추가되면 도메인 변환도 함께 추가하도록, 모든 종류를 다뤘는지 확인한다.
         val covered = samples.map { Envelope.parseFrom(ProtobufMessageCodec.encode(it)).payloadCase }.toSet()
         assertEquals(Envelope.PayloadCase.entries.toSet() - Envelope.PayloadCase.PAYLOAD_NOT_SET, covered)
+    }
+
+    /** View 하나와 그 안의 Compose 노드 하나, 스크린샷이 있는 창과 없는 창. */
+    private val layoutCapture = Message.LayoutCapture(
+        requestId = 3,
+        capturedAtMs = 1_795_000_000_000,
+        density = 3.5f,
+        windows = listOf(
+            WindowCapture(
+                title = "MainActivity",
+                bounds = Rect(0, 0, 1440, 3120),
+                screenshot = Screenshot(byteArrayOf(-1, -40, -1, -32), width = 720, height = 1560, scale = 0.5f),
+                nodes = listOf(
+                    LayoutNode(
+                        id = 1, parentId = LayoutNode.NO_PARENT, kind = NodeKind.View, name = "FrameLayout", bounds = Rect(0, 0, 1440, 3120),
+                        view = ViewAttributes("android.widget.FrameLayout", "content", Insets(1, 2, 3, 4), Insets(5, 6, 7, 8), Visibility.Visible, 0.5f, "#FFFAFAFA"),
+                    ),
+                    LayoutNode(
+                        id = 2, parentId = 1, kind = NodeKind.Compose, name = "Button", bounds = Rect(56, 183, 659, 273),
+                        semantics = SemanticsAttributes(listOf("OK"), "확인", "ok-button", "Button", listOf("Disabled" to "false")),
+                    ),
+                ),
+            ),
+            WindowCapture(title = "Dialog", bounds = Rect(100, 1000, 1340, 1600), screenshot = null, nodes = emptyList()),
+        ),
+        notes = listOf("다이얼로그는 스크린샷에 없음"),
+    )
+
+    @Test
+    fun `FR-LAY-05 FR-LAY-06 FR-LAY-08 비어 있을 수 있는 값은 왕복 후에도 없음으로 남는다`() {
+        val bare = Message.LayoutCapture(
+            requestId = 1, capturedAtMs = 0, density = 1f,
+            windows = listOf(
+                WindowCapture(
+                    title = "", bounds = Rect(0, 0, 1, 1), screenshot = null,
+                    nodes = listOf(
+                        LayoutNode(1, 0, NodeKind.View, "View", Rect(0, 0, 1, 1), view = ViewAttributes("android.view.View", null, Insets.ZERO, null, Visibility.Gone, 1f, null)),
+                        LayoutNode(2, 1, NodeKind.Compose, "Node", Rect(0, 0, 1, 1), semantics = SemanticsAttributes()),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(bare, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(bare)))
     }
 
     @Test
@@ -73,6 +128,15 @@ class ProtobufMessageCodecTest {
         assertEquals("3a0708011201781802", bytes.joinToString("") { "%02x".format(it) })
         assertEquals(5, Envelope.NETWORK_REQUEST_FIELD_NUMBER)
         assertEquals(6, Envelope.NETWORK_RESPONSE_FIELD_NUMBER)
+    }
+
+    @Test
+    fun `FR-CON-02 레이아웃 메시지의 필드 번호는 바뀌지 않는다`() {
+        // Envelope 필드 8(LayoutCaptureRequest) 안에 request_id=1(필드 1).
+        val bytes = ProtobufMessageCodec.encode(Message.LayoutCaptureRequest(1))
+        assertEquals("42020801", bytes.joinToString("") { "%02x".format(it) })
+        assertEquals(9, Envelope.LAYOUT_CAPTURE_FIELD_NUMBER)
+        assertEquals(10, Envelope.LAYOUT_CAPTURE_FAILED_FIELD_NUMBER)
     }
 
     @Test

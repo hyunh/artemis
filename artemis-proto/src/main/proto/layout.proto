@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+// 레이아웃 캡처. Host가 요청하면 SDK가 그 순간의 창들을 찍고 View·Compose 노드를 모아 돌려준다.
+// 좌표는 모두 화면 기준 픽셀이다. 트리는 중첩하지 않고 평평한 목록 + parent_id로 보낸다
+// (깊은 화면에서 protobuf의 중첩 깊이 제한에 걸리지 않게 하기 위해서다).
+
+// Host → SDK. 지금 화면을 캡처해 달라는 요청. 한 번에 하나만 보낸다.
+message LayoutCaptureRequest {
+  uint64 request_id = 1;
+}
+
+// SDK → Host. 캡처 결과.
+message LayoutCapture {
+  uint64 request_id = 1;
+  // 캡처 시각. 기기 시계 기준 epoch 밀리초.
+  int64 captured_at_ms = 2;
+  // 화면 밀도. px를 dp로 바꿀 때 쓴다.
+  float density = 3;
+  // 아래 창부터 위 창 순서(앱 창, 다이얼로그 …).
+  repeated WindowCapture windows = 4;
+  // 사람이 읽을 참고 사항. 예: 이 기기에서는 다이얼로그가 스크린샷에 없다.
+  repeated string notes = 5;
+}
+
+// SDK → Host. 캡처하지 못했을 때.
+message LayoutCaptureFailed {
+  uint64 request_id = 1;
+  string reason = 2;
+}
+
+message WindowCapture {
+  // 예: 액티비티 클래스 이름, "Dialog".
+  string title = 1;
+  Rect bounds = 2;
+  // 찍지 못했으면 비워 둔다.
+  Screenshot screenshot = 3;
+  // 부모가 자식보다 먼저 나온다.
+  repeated LayoutNode nodes = 4;
+}
+
+message Screenshot {
+  bytes jpeg = 1;
+  int32 width = 2;
+  int32 height = 3;
+  // 화면 픽셀 대비 배율. 절반 해상도로 찍었으면 0.5.
+  float scale = 4;
+}
+
+message LayoutNode {
+  // 이 캡처 안에서 하나. 0은 쓰지 않는다.
+  uint32 id = 1;
+  // 0이면 창의 루트다.
+  uint32 parent_id = 2;
+  NodeKind kind = 3;
+  // View는 클래스 단순 이름, Compose는 역할이나 "Node".
+  string name = 4;
+  Rect bounds = 5;
+  // kind가 VIEW일 때.
+  ViewAttributes view = 6;
+  // kind가 COMPOSE일 때.
+  SemanticsAttributes semantics = 7;
+}
+
+enum NodeKind {
+  NODE_KIND_UNSPECIFIED = 0;
+  NODE_KIND_VIEW = 1;
+  NODE_KIND_COMPOSE = 2;
+}
+
+message ViewAttributes {
+  string class_name = 1;
+  // 리소스 id 이름. 없으면 빈 문자열.
+  string resource_id = 2;
+  Insets padding = 3;
+  // MarginLayoutParams가 아니면 비워 둔다.
+  Insets margin = 4;
+  Visibility visibility = 5;
+  float alpha = 6;
+  // 단색이면 "#AARRGGBB", 그 밖에는 Drawable 클래스 이름. 없으면 빈 문자열.
+  string background = 7;
+}
+
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  VISIBILITY_VISIBLE = 1;
+  VISIBILITY_INVISIBLE = 2;
+  VISIBILITY_GONE = 3;
+}
+
+message SemanticsAttributes {
+  repeated string text = 1;
+  string content_description = 2;
+  string test_tag = 3;
+  string role = 4;
+  // 위에 없는 semantics 속성.
+  repeated Property properties = 5;
+}
+
+message Rect {
+  int32 left = 1;
+  int32 top = 2;
+  int32 right = 3;
+  int32 bottom = 4;
+}
+
+message Insets {
+  int32 left = 1;
+  int32 top = 2;
+  int32 right = 3;
+  int32 bottom = 4;
+}
+
+message Property {
+  string key = 1;
+  string value = 2;
+}

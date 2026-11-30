@@ -59,15 +59,19 @@ sealed interface SessionEnd {
 
 /**
  * Host 쪽 세션. [HostSession.run]은 [Message.HostHello]를 보내고 [Message.AppHello]를 기다린 뒤,
- * 연결이 끝날 때까지 heartbeat를 돌린다.
+ * 연결이 끝날 때까지 heartbeat를 돌리고 [outgoing]의 요청을 SDK로 보낸다.
  *
  * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ *
+ * @param outgoing 연결된 동안 SDK로 보낼 요청(레이아웃 캡처 등). 핸드셰이크가 끝난 뒤부터 읽고, 세션이 끝나면
+ *   더 읽지 않는다. 채널을 닫는 것은 호출한 쪽의 몫이며, 닫혀도 세션은 끝나지 않는다
  */
 class HostSession(
     transport: Transport,
     codec: MessageCodec,
     private val hostVersion: String,
     private val timings: SessionTimings = SessionTimings(),
+    private val outgoing: ReceiveChannel<Message>? = null,
 ) {
     private val io = MessageIO(transport, codec)
 
@@ -133,6 +137,11 @@ class HostSession(
                 @Suppress("UNREACHABLE_CODE")
                 SessionEnd.Closed
             },
+            {
+                // 요청과 Ping이 같은 스트림으로 나가지만 FrameWriter가 프레임 단위로 직렬화한다.
+                outgoing?.let { channel -> for (request in channel) io.send(request) }
+                awaitCancellation()
+            },
         )
     }
 }
@@ -159,9 +168,15 @@ class AppSession(
     /**
      * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
      *
-     * @param onConnected 핸드셰이크가 성공하면 한 번 불린다
+     * @param onMessage 연결된 뒤 Host가 보낸 요청(레이아웃 캡처 등)마다 불린다. Ping은 세션이 직접 답한다.
+     *   heartbeat를 읽는 코루틴에서 불리므로 오래 붙잡으면 Pong이 늦는다. 받은 것을 넘기고 바로 돌아와야 한다.
+     *   여기서 던진 예외는 세션을 [SessionEnd.Failed]로 끝낸다
+     * @param onConnected 핸드셰이크가 성공하면 한 번 불린다. 마지막 인자라 뒤따르는 람다로 넘기면 이 인자가 된다
      */
-    suspend fun run(onConnected: suspend () -> Unit = {}): SessionEnd = guarded {
+    suspend fun run(
+        onMessage: suspend (Message) -> Unit = {},
+        onConnected: suspend () -> Unit = {},
+    ): SessionEnd = guarded {
         val first = withTimeoutOrNull(timings.handshakeTimeout) { Received(io.receiveKnown()) }
             ?: return@guarded SessionEnd.HandshakeTimeout
         val hello = when (val message = first.message) {
@@ -177,10 +192,10 @@ class AppSession(
         }
 
         onConnected()
-        connected()
+        connected(onMessage)
     }
 
-    private suspend fun connected(): SessionEnd = coroutineScope {
+    private suspend fun connected(onMessage: suspend (Message) -> Unit): SessionEnd = coroutineScope {
         race(
             {
                 while (true) {
@@ -188,7 +203,8 @@ class AppSession(
                         ?: return@race SessionEnd.HeartbeatTimeout
                     when (val message = received.message ?: return@race SessionEnd.Closed) {
                         is Message.Ping -> io.send(Message.Pong(message.sequence))
-                        else -> Unit
+                        Message.Unknown -> Unit // 새 버전의 Host가 보낸, 이쪽이 모르는 요청은 무시한다.
+                        else -> onMessage(message)
                     }
                 }
                 @Suppress("UNREACHABLE_CODE")

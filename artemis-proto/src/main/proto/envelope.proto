@@ -7,6 +7,7 @@ option java_multiple_files = true;
 
 import "handshake.proto";
 import "heartbeat.proto";
+import "layout.proto";
 import "network.proto";
 
 // SDK와 Host가 주고받는 모든 메시지의 최상위 형태.
@@ -28,5 +29,8 @@ message Envelope {
     NetworkRequest network_request = 5;
     NetworkResponse network_response = 6;
     NetworkFailure network_failure = 7;
+    LayoutCaptureRequest layout_capture_request = 8;
+    LayoutCapture layout_capture = 9;
+    LayoutCaptureFailed layout_capture_failed = 10;
   }
 }

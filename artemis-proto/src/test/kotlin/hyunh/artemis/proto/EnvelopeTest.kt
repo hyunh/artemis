@@ -31,6 +31,18 @@ class EnvelopeTest {
             },
             envelope { networkResponse = networkResponse { id = 1; statusCode = 200; durationMs = 5 } },
             envelope { networkFailure = networkFailure { id = 2; reason = "UnknownHostException"; durationMs = 3 } },
+            envelope { layoutCaptureRequest = layoutCaptureRequest { requestId = 1 } },
+            envelope {
+                layoutCapture = layoutCapture {
+                    requestId = 1
+                    density = 2f
+                    windows += windowCapture {
+                        title = "MainActivity"
+                        nodes += layoutNode { id = 1; kind = NodeKind.NODE_KIND_VIEW; name = "FrameLayout" }
+                    }
+                }
+            },
+            envelope { layoutCaptureFailed = layoutCaptureFailed { requestId = 1; reason = "no activity" } },
         )
         samples.forEach { assertEquals(it, roundTrip(it)) }
 

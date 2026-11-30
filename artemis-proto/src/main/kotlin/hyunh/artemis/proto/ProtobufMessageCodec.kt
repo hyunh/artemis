@@ -3,8 +3,17 @@ package hyunh.artemis.proto
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
+import hyunh.artemis.core.Insets
+import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
+import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.Rect
+import hyunh.artemis.core.Screenshot
+import hyunh.artemis.core.SemanticsAttributes
+import hyunh.artemis.core.ViewAttributes
+import hyunh.artemis.core.Visibility
+import hyunh.artemis.core.WindowCapture
 
 /** core의 [Message]를 `.proto`의 [Envelope]로 직렬화한다. SDK와 Host가 같은 인스턴스를 쓴다. */
 object ProtobufMessageCodec : MessageCodec {
@@ -49,6 +58,24 @@ object ProtobufMessageCodec : MessageCodec {
                 durationMs = message.durationMs
             }
         }
+        is Message.LayoutCaptureRequest -> envelope {
+            layoutCaptureRequest = layoutCaptureRequest { requestId = message.requestId }
+        }
+        is Message.LayoutCapture -> envelope {
+            layoutCapture = layoutCapture {
+                requestId = message.requestId
+                capturedAtMs = message.capturedAtMs
+                density = message.density
+                windows += message.windows.map { it.toProto() }
+                notes += message.notes
+            }
+        }
+        is Message.LayoutCaptureFailed -> envelope {
+            layoutCaptureFailed = layoutCaptureFailed {
+                requestId = message.requestId
+                reason = message.reason
+            }
+        }
         Message.Unknown -> throw IllegalArgumentException("Message.Unknown은 받은 메시지를 나타낼 뿐 보낼 수 없다")
     }.toByteArray()
 
@@ -82,6 +109,19 @@ object ProtobufMessageCodec : MessageCodec {
             Envelope.PayloadCase.NETWORK_FAILURE -> with(envelope.networkFailure) {
                 Message.NetworkFailure(id = id, reason = reason, durationMs = durationMs)
             }
+            Envelope.PayloadCase.LAYOUT_CAPTURE_REQUEST -> Message.LayoutCaptureRequest(envelope.layoutCaptureRequest.requestId)
+            Envelope.PayloadCase.LAYOUT_CAPTURE -> with(envelope.layoutCapture) {
+                Message.LayoutCapture(
+                    requestId = requestId,
+                    capturedAtMs = capturedAtMs,
+                    density = density,
+                    windows = windowsList.map { it.toDomain() },
+                    notes = notesList,
+                )
+            }
+            Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED -> with(envelope.layoutCaptureFailed) {
+                Message.LayoutCaptureFailed(requestId, reason)
+            }
             // 새 버전의 상대가 추가한 payload. 하위 호환 규칙에 따라 무시할 수 있게 넘긴다.
             Envelope.PayloadCase.PAYLOAD_NOT_SET, null -> Message.Unknown
         }
@@ -111,4 +151,104 @@ object ProtobufMessageCodec : MessageCodec {
     }
 
     private fun hyunh.artemis.proto.HttpBody.toDomain() = HttpBody(data.toByteArray(), totalSize, truncated)
+
+    // --- 레이아웃. proto3의 문자열은 비울 수 없으므로 "없음"은 빈 문자열로 주고받는다.
+
+    private fun WindowCapture.toProto() = windowCapture {
+        title = this@toProto.title
+        bounds = this@toProto.bounds.toProto()
+        this@toProto.screenshot?.let { screenshot = it.toProto() }
+        nodes += this@toProto.nodes.map { it.toProto() }
+    }
+
+    private fun hyunh.artemis.proto.WindowCapture.toDomain() = WindowCapture(
+        title = title,
+        bounds = bounds.toDomain(),
+        screenshot = if (hasScreenshot()) screenshot.toDomain() else null,
+        nodes = nodesList.map { it.toDomain() },
+    )
+
+    private fun Screenshot.toProto() = screenshot {
+        jpeg = com.google.protobuf.ByteString.copyFrom(this@toProto.jpeg)
+        width = this@toProto.width
+        height = this@toProto.height
+        scale = this@toProto.scale
+    }
+
+    private fun hyunh.artemis.proto.Screenshot.toDomain() = Screenshot(jpeg.toByteArray(), width, height, scale)
+
+    private fun LayoutNode.toProto() = layoutNode {
+        id = this@toProto.id
+        parentId = this@toProto.parentId
+        kind = when (this@toProto.kind) {
+            NodeKind.View -> hyunh.artemis.proto.NodeKind.NODE_KIND_VIEW
+            NodeKind.Compose -> hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSE
+        }
+        name = this@toProto.name
+        bounds = this@toProto.bounds.toProto()
+        this@toProto.view?.let { view = it.toProto() }
+        this@toProto.semantics?.let { semantics = it.toProto() }
+    }
+
+    private fun hyunh.artemis.proto.LayoutNode.toDomain() = LayoutNode(
+        id = id,
+        parentId = parentId,
+        kind = if (kind == hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSE) NodeKind.Compose else NodeKind.View,
+        name = name,
+        bounds = bounds.toDomain(),
+        view = if (hasView()) view.toDomain() else null,
+        semantics = if (hasSemantics()) semantics.toDomain() else null,
+    )
+
+    private fun ViewAttributes.toProto() = viewAttributes {
+        className = this@toProto.className
+        resourceId = this@toProto.resourceId.orEmpty()
+        padding = this@toProto.padding.toProto()
+        this@toProto.margin?.let { margin = it.toProto() }
+        visibility = when (this@toProto.visibility) {
+            Visibility.Visible -> hyunh.artemis.proto.Visibility.VISIBILITY_VISIBLE
+            Visibility.Invisible -> hyunh.artemis.proto.Visibility.VISIBILITY_INVISIBLE
+            Visibility.Gone -> hyunh.artemis.proto.Visibility.VISIBILITY_GONE
+        }
+        alpha = this@toProto.alpha
+        background = this@toProto.background.orEmpty()
+    }
+
+    private fun hyunh.artemis.proto.ViewAttributes.toDomain() = ViewAttributes(
+        className = className,
+        resourceId = resourceId.ifEmpty { null },
+        padding = padding.toDomain(),
+        margin = if (hasMargin()) margin.toDomain() else null,
+        visibility = when (visibility) {
+            hyunh.artemis.proto.Visibility.VISIBILITY_INVISIBLE -> Visibility.Invisible
+            hyunh.artemis.proto.Visibility.VISIBILITY_GONE -> Visibility.Gone
+            else -> Visibility.Visible
+        },
+        alpha = alpha,
+        background = background.ifEmpty { null },
+    )
+
+    private fun SemanticsAttributes.toProto() = semanticsAttributes {
+        text += this@toProto.text
+        contentDescription = this@toProto.contentDescription.orEmpty()
+        testTag = this@toProto.testTag.orEmpty()
+        role = this@toProto.role.orEmpty()
+        properties += this@toProto.properties.map { (k, v) -> property { key = k; value = v } }
+    }
+
+    private fun hyunh.artemis.proto.SemanticsAttributes.toDomain() = SemanticsAttributes(
+        text = textList,
+        contentDescription = contentDescription.ifEmpty { null },
+        testTag = testTag.ifEmpty { null },
+        role = role.ifEmpty { null },
+        properties = propertiesList.map { it.key to it.value },
+    )
+
+    private fun Rect.toProto() = rect { left = this@toProto.left; top = this@toProto.top; right = this@toProto.right; bottom = this@toProto.bottom }
+
+    private fun hyunh.artemis.proto.Rect.toDomain() = Rect(left, top, right, bottom)
+
+    private fun Insets.toProto() = insets { left = this@toProto.left; top = this@toProto.top; right = this@toProto.right; bottom = this@toProto.bottom }
+
+    private fun hyunh.artemis.proto.Insets.toDomain() = Insets(left, top, right, bottom)
 }
