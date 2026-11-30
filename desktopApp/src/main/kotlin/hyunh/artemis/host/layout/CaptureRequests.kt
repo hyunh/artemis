@@ -25,6 +25,9 @@ sealed interface CaptureFailure {
 
     /** 앱이 캡처하지 못했다고 답했다. */
     data class Rejected(val reason: String) : CaptureFailure
+
+    /** 받은 캡처를 Host가 해석하지 못했다. */
+    data class Unreadable(val detail: String) : CaptureFailure
 }
 
 /**
@@ -82,12 +85,17 @@ class CaptureRequests {
         if ((status as? CaptureStatus.Pending)?.requestId == requestId) status = CaptureStatus.Failed(CaptureFailure.TimedOut)
     }
 
+    /** [receive]로 받은 캡처를 해석하지 못했다. */
+    fun unreadable(detail: String) {
+        status = CaptureStatus.Failed(CaptureFailure.Unreadable(detail))
+    }
+
     /** 세션이 끝났다. 진행 중인 요청은 응답을 받을 수 없으므로 실패한다. */
     fun sessionEnded() {
         if (status is CaptureStatus.Pending) status = CaptureStatus.Failed(CaptureFailure.Disconnected)
     }
 
-    /** 다른 앱에 연결해 이전 결과를 버린다. 진행 중인 요청은 그대로 둔다. */
+    /** 새 세션이 시작돼 지난 실패를 지운다. 진행 중인 요청은 그대로 둔다. */
     fun reset() {
         if (status is CaptureStatus.Failed) status = CaptureStatus.Idle
     }

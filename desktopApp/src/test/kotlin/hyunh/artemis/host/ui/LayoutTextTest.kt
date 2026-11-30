@@ -11,6 +11,7 @@ import hyunh.artemis.host.layout.CaptureFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class LayoutTextTest {
@@ -109,6 +110,8 @@ class LayoutTextTest {
         assertTrue("백그라운드" in CaptureFailure.Disconnected.toMessage(5.seconds).action)
         assertTrue("연결되어 있지 않아" in CaptureFailure.NotConnected.toMessage(5.seconds).cause)
         assertTrue("화면 없음" in CaptureFailure.Rejected("화면 없음").toMessage(5.seconds).cause)
+        assertTrue("boom" in CaptureFailure.Unreadable("boom").toMessage(5.seconds).cause)
+        assertEquals("앱이 0.5초 안에 캡처를 보내지 않았습니다.", CaptureFailure.TimedOut.toMessage(500.milliseconds).cause)
     }
 
     @Test

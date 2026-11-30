@@ -298,7 +298,7 @@ private fun Properties(snapshot: LayoutSnapshot, selected: NodeRef?, modifier: M
             return@Box
         }
         val window = snapshot.capture.windows.getOrNull(selected.window)?.title.orEmpty()
-        val sections = remember(node, window) { propertySections(node, window, snapshot.capture.density) }
+        val sections = remember(snapshot, node, window) { propertySections(node, window, snapshot.capture.density) }
         val scroll = rememberScrollState()
         SelectionContainer {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

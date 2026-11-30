@@ -95,7 +95,7 @@ fun CaptureFailure.toMessage(timeout: Duration): ProblemMessage = when (this) {
         "SDK를 탑재한 앱을 기기에서 실행해 연결된 뒤 다시 캡처하세요.",
     )
     CaptureFailure.TimedOut -> ProblemMessage(
-        "앱이 ${timeout.inWholeSeconds}초 안에 캡처를 보내지 않았습니다.",
+        "앱이 ${secondsText(timeout)}초 안에 캡처를 보내지 않았습니다.",
         "$FROZEN_HINT 앱의 SDK가 레이아웃 캡처를 지원하지 않는 버전일 수도 있습니다.",
     )
     CaptureFailure.Disconnected -> ProblemMessage(
@@ -106,7 +106,14 @@ fun CaptureFailure.toMessage(timeout: Duration): ProblemMessage = when (this) {
         "앱이 캡처하지 못했습니다: $reason",
         "화면이 다 그려진 뒤 다시 캡처해 보세요.",
     )
+    is CaptureFailure.Unreadable -> ProblemMessage(
+        "받은 캡처를 해석하지 못했습니다: $detail",
+        "다시 캡처해 보세요. 계속되면 앱의 SDK와 Host의 버전을 확인하세요.",
+    )
 }
+
+/** 초 단위. 소수 첫째 자리까지 쓰고, 정수면 소수점을 쓰지 않는다. */
+private fun secondsText(duration: Duration): String = dpText(duration.inWholeMilliseconds / 1000f)
 
 private const val FROZEN_HINT =
     "앱이 백그라운드에 있으면 시스템이 프로세스를 정지시켰을 수 있습니다. 앱을 화면에 띄운 뒤 다시 캡처하세요."

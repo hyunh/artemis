@@ -86,7 +86,7 @@ class LayoutCaptureFlowTest {
     private inner class Fixture(scope: TestScope, app: suspend (Transport) -> Unit, timeout: Duration = 5.seconds) {
         constructor(scope: TestScope, sdk: FakeSdk) : this(scope, sdk.behavior)
 
-        val layout = LayoutStore(timeout = timeout, decoder = { ImageBitmap(1, 1) })
+        val layout = LayoutStore(timeout = timeout, decoder = { _, _ -> ImageBitmap(1, 1) })
         val network = NetworkStore()
         val connector = InMemoryConnector(scope.backgroundScope, app)
         val controller = ConnectionController(

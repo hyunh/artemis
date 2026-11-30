@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
@@ -30,7 +31,7 @@ class LayoutStoreTest {
     private val requests = RequestSender { sent += it; true }
 
     /** JPEG 대신 바이트 수가 0이 아니면 해석한 것으로 친다. */
-    private val decoder = ScreenshotDecoder { bytes -> if (bytes.isEmpty()) null else ImageBitmap(1, 1) }
+    private val decoder = ScreenshotDecoder { bytes, _ -> if (bytes.isEmpty()) null else ImageBitmap(1, 1) }
 
     private fun TestScope.started(): LayoutStore {
         val store = LayoutStore(timeout = 5.seconds, decoder = decoder)
@@ -166,19 +167,41 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `NFR-REL-05 캡처 하나를 처리하다 실패해도 다음 캡처를 받는다`() = runTest {
-        var fail = true
-        val store = LayoutStore(decoder = { if (fail) error("boom") else ImageBitmap(1, 1) })
+    fun `NFR-REL-05 캡처를 해석하다 실패하면 실패로 알리고 직전 캡처는 남기며 다음 캡처를 받는다`() = runTest {
+        var fail = false
+        val store = LayoutStore(decoder = { _, _ -> if (fail) error("boom") else ImageBitmap(1, 1) })
         backgroundScope.launch { store.run() }
         store.onSessionStarted(phone, app, requests)
         val shot = Screenshot(byteArrayOf(1), 1, 1, 1f)
-        repeat(2) {
+        suspend fun captureOnce(title: String) {
             store.capture()
             runCurrent()
-            store.onMessage(capture(store.requestedId(), window("Main", SCREEN, screenshot = shot)))
+            store.onMessage(capture(store.requestedId(), window(title, SCREEN, screenshot = shot)))
             runCurrent()
-            fail = false
         }
-        assertNotNull(store.state.value.snapshot)
+        captureOnce("First")
+        fail = true
+        captureOnce("Broken")
+        val status = assertIs<CaptureStatus.Failed>(store.state.value.status)
+        assertIs<CaptureFailure.Unreadable>(status.failure)
+        assertEquals("First", store.state.value.snapshot?.capture?.windows?.single()?.title)
+
+        fail = false
+        captureOnce("Next")
+        assertEquals(CaptureStatus.Idle, store.state.value.status)
+        assertEquals("Next", store.state.value.snapshot?.capture?.windows?.single()?.title)
+    }
+
+    @Test
+    fun `FR-LAY-01 같은 앱에 다시 연결되면 지난 세션의 실패 안내를 지운다`() = runTest {
+        val store = LayoutStore(decoder = decoder)
+        backgroundScope.launch { store.run() }
+        store.capture()
+        runCurrent()
+        assertEquals(CaptureStatus.Failed(CaptureFailure.NotConnected), store.state.value.status)
+
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        assertEquals(CaptureStatus.Idle, store.state.value.status)
     }
 }

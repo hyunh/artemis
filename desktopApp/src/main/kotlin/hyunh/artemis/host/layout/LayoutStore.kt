@@ -32,8 +32,22 @@ class LayoutSnapshot(
     val notes: List<String>,
 ) {
     companion object {
-        fun of(capture: Message.LayoutCapture, decoder: ScreenshotDecoder): LayoutSnapshot {
-            val images = capture.windows.map { window -> window.screenshot?.let { decoder.decode(it.jpeg) } }
+        /**
+         * 1440×3120 화면 몇 장을 넉넉히 넘는 픽셀 수. 캡처 하나의 모든 창을 합쳐 이만큼(약 256MB)까지만 해석한다.
+         * 손상된 캡처가 창마다 터무니없는 크기를 적어 보내도 Host가 메모리를 다 쓰지 않는다.
+         */
+        const val MAX_TOTAL_PIXELS: Long = 64L * 1024 * 1024
+
+        /** @param maxTotalPixels 모든 창의 스크린샷을 합쳐 해석할 픽셀 수 */
+        fun of(
+            capture: Message.LayoutCapture,
+            decoder: ScreenshotDecoder,
+            maxTotalPixels: Long = MAX_TOTAL_PIXELS,
+        ): LayoutSnapshot {
+            var budget = maxTotalPixels
+            val images = capture.windows.map { window ->
+                window.screenshot?.let { decoder.decode(it.jpeg, budget) }?.also { budget -= it.width.toLong() * it.height }
+            }
             val notes = buildList {
                 addAll(capture.notes)
                 capture.windows.forEachIndexed { index, window ->
@@ -63,7 +77,7 @@ data class LayoutState(val status: CaptureStatus = CaptureStatus.Idle, val snaps
  */
 class LayoutStore(
     val timeout: Duration = DEFAULT_TIMEOUT,
-    private val decoder: ScreenshotDecoder = SkiaScreenshotDecoder(),
+    private val decoder: ScreenshotDecoder = SkiaScreenshotDecoder,
 ) : SessionListener {
     private val queue = Channel<CoroutineScope.() -> Unit>(Channel.UNLIMITED)
     private val requests = CaptureRequests()
@@ -77,11 +91,10 @@ class LayoutStore(
 
     override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) = enqueue {
         sender = requests
+        // 지난 세션의 실패(연결 안 됨, 끊김 등)는 새 세션과 상관없으므로 지운다.
+        this@LayoutStore.requests.reset()
         val next = device.serial to app.packageName
-        if (source != null && source != next) {
-            snapshot = null
-            this@LayoutStore.requests.reset()
-        }
+        if (source != null && source != next) snapshot = null
         source = next
     }
 
@@ -90,7 +103,16 @@ class LayoutStore(
             enqueue {
                 val capture = requests.receive(message)
                 if (requests.status !is CaptureStatus.Pending) stopTimer()
-                if (capture != null) snapshot = LayoutSnapshot.of(capture, decoder)
+                if (capture != null) {
+                    try {
+                        snapshot = LayoutSnapshot.of(capture, decoder)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 해석하지 못한 캡처는 실패로 알린다. 직전 캡처는 그대로 둔다.
+                        requests.unreadable(e.toString())
+                    }
+                }
             }
         }
     }

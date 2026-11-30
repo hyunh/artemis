@@ -67,7 +67,7 @@ class LayoutRenderTest {
 
     @Test
     fun `FR-GUI-01 FR-LAY-03 FR-LAY-04 NFR-REL-05 손상된 캡처도 레이아웃 화면을 그리고 스크린샷을 눌러 고를 수 있다`() {
-        val snapshot = LayoutSnapshot.of(messyCapture(), SkiaScreenshotDecoder())
+        val snapshot = LayoutSnapshot.of(messyCapture(), SkiaScreenshotDecoder)
         ImageComposeScene(width = 1400, height = 900).use { scene ->
             scene.setContent {
                 MaterialTheme {
