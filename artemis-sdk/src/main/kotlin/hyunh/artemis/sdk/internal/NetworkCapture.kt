@@ -10,14 +10,14 @@ import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
+import okio.BufferedSink
 import okio.BufferedSource
 import okio.ForwardingSource
 import okio.Sink
 import okio.Source
 import okio.Timeout
 import okio.buffer
-import java.io.ByteArrayOutputStream
-import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -37,38 +37,55 @@ internal object NetworkCapture {
     const val MAX_CAPTURED_BODY_BYTES: Long = 4L * 1024 * 1024
 
     fun intercept(chain: Interceptor.Chain, collector: EventCollector, settings: SettingsStore): Response {
-        val request = chain.request()
+        val original = chain.request()
         // 연결되지 않았거나 꺼져 있으면 null이고, 요청에는 손대지 않는다.
-        val exchange = quietly { begin(request, collector, settings) } ?: return chain.proceed(request)
+        val exchange = quietly { begin(original, collector, settings) } ?: return chain.proceed(original)
         val response = try {
-            chain.proceed(request)
+            chain.proceed(exchange.outgoing)
         } catch (t: Throwable) {
             quietly { exchange.fail(describe(t)) }
             throw t
         }
-        return quietly { observe(response, exchange, settings.current) } ?: response
+        // 응답을 감싸지 못했으면 원래 응답을 돌려주되, Host의 행이 진행 중으로 남지 않게 바디 없이 끝낸다.
+        return quietly { observe(response, exchange, settings.current) }
+            ?: response.also { quietly { exchange.respond(response.code, emptyList(), body = null) } }
     }
 
-    /** 요청 이벤트를 보내고, 끝 이벤트를 보낼 [Exchange]를 돌려준다. 수집하지 않으면 `null`. */
+    /**
+     * 요청을 관찰할 [Exchange]를 만든다. 수집하지 않으면 `null`.
+     *
+     * 바디가 없거나 담지 않는 바디면 요청 이벤트를 바로 보낸다. 담는 바디는 앱의 바디를 감싸, OkHttp가 실제로
+     * 보낼 때 지나가는 바이트를 복사하고 다 쓴 뒤 요청 이벤트를 보낸다. 앱의 `writeTo`를 따로 부르지 않으므로
+     * 한 번만 쓸 수 있는 바디도 원래대로 한 번만 쓰인다.
+     */
     private fun begin(request: Request, collector: EventCollector, store: SettingsStore): Exchange? {
         val sink = collector.current ?: return null
         val settings = store.current
         if (!settings.network) return null
 
-        val exchange = Exchange(sink, collector.newRequestId(), System.nanoTime())
+        val id = collector.newRequestId()
         val startTimeMs = System.currentTimeMillis()
         val body = request.body
         val declaredSize = body?.let { quietly { it.contentLength() } } ?: HttpBody.UNKNOWN_SIZE
-        sink.offer(
-            Message.NetworkRequest(
-                id = exchange.id,
-                startTimeMs = startTimeMs,
-                method = request.method,
-                url = request.url.toString(),
-                headers = requestHeaders(request, declaredSize).toEvent(settings),
-                body = body?.let { copyRequestBody(it, declaredSize, captureLimit(settings)) },
-            ),
-        )
+        val headers = requestHeaders(request, declaredSize).toEvent(settings)
+        val exchange = Exchange(sink, id, System.nanoTime()) { captured ->
+            Message.NetworkRequest(id, startTimeMs, request.method, request.url.toString(), headers, captured)
+        }
+
+        if (body == null) {
+            exchange.sendRequest(null)
+            return exchange.also { it.outgoing = request }
+        }
+        val notCopied = HttpBody(ByteArray(0), declaredSize, truncated = declaredSize != 0L)
+        val limit = captureLimit(settings, quietly { body.contentType() }?.toString())
+        if (declaredSize == 0L || limit == 0L || quietly { body.isDuplex() } != false) {
+            exchange.sendRequest(if (declaredSize == 0L) HttpBody(ByteArray(0), 0, truncated = false) else notCopied)
+            return exchange.also { it.outgoing = request }
+        }
+
+        val tee = TeeRequestBody(body, BodyCopy(limit, declaredSize), declaredSize, onWritten = exchange::sendRequest)
+        exchange.pendingRequestBody = tee::captured
+        exchange.outgoing = request.newBuilder().method(request.method, tee).build()
         return exchange
     }
 
@@ -89,30 +106,6 @@ internal object NetworkCapture {
         return headers
     }
 
-    /**
-     * 요청 바디를 보내기 전에 [limit]까지 복사한다.
-     *
-     * 한 번만 읽을 수 있는 바디(one-shot, duplex)는 읽지 않는다. 그 밖의 바디는 `writeTo`를 한 번 더 부르게
-     * 되며, 상한에 이르면 거기서 중단해 큰 바디를 끝까지 두 번 읽지 않는다.
-     */
-    private fun copyRequestBody(body: RequestBody, declaredSize: Long, limit: Long): HttpBody {
-        val notCopied = HttpBody(ByteArray(0), declaredSize, truncated = declaredSize != 0L)
-        if (limit == 0L || quietly { body.isDuplex() || body.isOneShot() } != false) return notCopied
-
-        val copy = BodyCopy(limit)
-        val complete = try {
-            val sink = CopyingSink(copy).buffer()
-            body.writeTo(sink)
-            if (sink.isOpen) sink.flush()
-            // writeTo가 중단 예외를 삼키고 정상으로 돌아올 수 있으므로 넘쳤는지 따로 본다.
-            !copy.overflowed
-        } catch (_: Throwable) {
-            false
-        }
-        val data = copy.toByteArray()
-        return HttpBody(data, if (complete) data.size.toLong() else declaredSize, truncated = !complete)
-    }
-
     /** 응답을 받았을 때. 바디가 있으면 앱이 읽는 바이트를 옆에서 복사하는 응답으로 바꿔 돌려준다. */
     private fun observe(response: Response, exchange: Exchange, settings: Settings): Response {
         val status = response.code
@@ -130,9 +123,10 @@ internal object NetworkCapture {
             return response
         }
 
+        val contentType = quietly { body.contentType() }?.toString() ?: response.header("Content-Type")
         val source = TeeSource(
             delegate = body.source(),
-            limit = captureLimit(settings),
+            copy = BodyCopy(captureLimit(settings, contentType), declaredSize),
             declaredSize = declaredSize,
             onEnd = { exchange.respond(status, headers, it) },
             onError = { exchange.fail("HTTP $status 본문 수신 중 ${describe(it)}") },
@@ -140,7 +134,24 @@ internal object NetworkCapture {
         return response.newBuilder().body(TeeResponseBody(body, source.buffer())).build()
     }
 
-    private fun captureLimit(settings: Settings): Long = minOf(settings.maxBodyBytes, MAX_CAPTURED_BODY_BYTES)
+    /**
+     * 바디 하나에서 담을 바이트 수. 이미지·영상·오디오처럼 Host가 내용을 보여줄 수 없는 바디는 담지 않고 크기만
+     * 보낸다. 이런 바디는 크기가 커서, 담으면 앱 스레드에서 큰 사본을 만들 뿐 얻는 것이 없다.
+     */
+    private fun captureLimit(settings: Settings, contentType: String?): Long =
+        if (isBinary(contentType)) 0L else minOf(settings.maxBodyBytes, MAX_CAPTURED_BODY_BYTES)
+
+    private fun isBinary(contentType: String?): Boolean {
+        val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return false
+        val (type, subtype) = mediaType.split('/', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        return type in BINARY_TYPES || mediaType in BINARY_MEDIA_TYPES || subtype.endsWith("+zip")
+    }
+
+    private val BINARY_TYPES = setOf("image", "audio", "video", "font", "multipart")
+    private val BINARY_MEDIA_TYPES = setOf(
+        "application/octet-stream", "application/pdf", "application/zip", "application/gzip",
+        "application/x-protobuf", "application/protobuf", "application/vnd.google.protobuf", "application/wasm",
+    )
 
     private fun Headers.toPairs(): List<Pair<String, String>> = List(size) { name(it) to value(it) }
 
@@ -154,59 +165,152 @@ internal object NetworkCapture {
     }
 }
 
-/** 요청 이벤트를 보낸 뒤의 상태. 끝 이벤트는 하나만 보낸다. */
+/**
+ * 요청 하나의 이벤트. 요청 이벤트와 끝 이벤트를 각각 한 번만, 요청 이벤트를 먼저 보낸다.
+ *
+ * 요청 바디를 다 쓰기 전에 끝나면(연결 실패 등) 그때까지 복사한 바디를 잘린 것으로 담아 요청 이벤트를 먼저 보낸다.
+ */
 private class Exchange(
     private val sink: EventSink,
     val id: Long,
     private val startNanos: Long,
+    private val requestEvent: (HttpBody?) -> Message.NetworkRequest,
 ) {
+    private val requestSent = AtomicBoolean(false)
     private val finished = AtomicBoolean(false)
+
+    /** OkHttp에 넘길 요청. 바디를 복사하려고 감쌌을 수 있다. */
+    lateinit var outgoing: Request
+
+    /** 요청 바디를 다 쓰기 전에 끝날 때 담을 바디. */
+    var pendingRequestBody: () -> HttpBody? = { null }
+
+    fun sendRequest(body: HttpBody?) {
+        if (requestSent.compareAndSet(false, true)) sink.offer(requestEvent(body))
+    }
 
     fun respond(status: Int, headers: List<HttpHeader>, body: HttpBody?) {
         if (finished.compareAndSet(false, true)) {
+            sendRequest(pendingRequestBody())
             sink.offer(Message.NetworkResponse(id, status, headers, body, elapsedMs()))
         }
     }
 
     fun fail(reason: String) {
-        if (finished.compareAndSet(false, true)) sink.offer(Message.NetworkFailure(id, reason, elapsedMs()))
+        if (finished.compareAndSet(false, true)) {
+            sendRequest(pendingRequestBody())
+            sink.offer(Message.NetworkFailure(id, reason, elapsedMs()))
+        }
     }
 
     private fun elapsedMs(): Long = (System.nanoTime() - startNanos) / 1_000_000
 }
 
-/** 지나가는 바이트의 앞 [limit]바이트를 복사해 두고 전체 크기를 센다. */
-private class BodyCopy(private val limit: Long) {
-    private val bytes = ByteArrayOutputStream()
+/**
+ * 지나가는 바이트의 앞 [limit]바이트를 복사해 두고 전체 크기를 센다.
+ *
+ * 크기를 알면 그 크기의 배열 하나에 바로 담는다. 모를 때만 두 배씩 늘린다. 다 담은 배열이 꼭 맞으면 복사 없이
+ * 그대로 내준다. 앱 스레드에서 큰 바디의 사본을 여러 번 만들지 않기 위해서다.
+ */
+private class BodyCopy(private val limit: Long, declaredSize: Long) {
+    private var bytes = ByteArray(
+        if (declaredSize in 0..limit) declaredSize.toInt() else minOf(limit, INITIAL_CAPACITY.toLong()).toInt(),
+    )
+    private var length = 0
 
     var size = 0L
         private set
 
     val overflowed: Boolean get() = size > limit
 
+    // 세그먼트를 공유하지 않고 바이트를 옮겨 담는다. 작은 조각을 공유하면 조각마다 8KB 버퍼가 붙잡힌다.
+    private val into = object : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            System.arraycopy(b, off, bytes, length, len)
+            length += len
+        }
+    }
+
     /** [source]의 [offset]부터 [byteCount]바이트를 본다. [source]는 소비하지 않는다. */
     fun add(source: Buffer, offset: Long, byteCount: Long) {
         size += byteCount
-        val take = minOf(byteCount, limit - bytes.size())
-        // 세그먼트를 공유하지 않고 바이트를 옮겨 담는다. 작은 조각을 공유하면 조각마다 8KB 버퍼가 붙잡힌다.
-        if (take > 0) source.copyTo(bytes, offset, take)
+        val take = minOf(byteCount, limit - length)
+        if (take <= 0) return
+        ensureCapacity(length + take.toInt())
+        source.copyTo(into, offset, take)
     }
 
-    fun toByteArray(): ByteArray = bytes.toByteArray()
+    /** 처음부터 다시 담는다. 같은 바디를 다시 쓸 때(재시도) 쓴다. */
+    fun reset() {
+        length = 0
+        size = 0
+    }
+
+    fun toByteArray(): ByteArray = if (length == bytes.size) bytes else bytes.copyOf(length)
+
+    private fun ensureCapacity(needed: Int) {
+        if (needed <= bytes.size) return
+        bytes = bytes.copyOf(minOf(limit, maxOf(needed.toLong(), bytes.size * 2L)).toInt())
+    }
+
+    private companion object {
+        const val INITIAL_CAPACITY = 8 * 1024
+    }
 }
 
-/** 요청 바디의 `writeTo`를 받아 [copy]에 담는다. 상한을 넘으면 예외로 쓰기를 중단시킨다. */
-private class CopyingSink(private val copy: BodyCopy) : Sink {
-    override fun write(source: Buffer, byteCount: Long) {
-        copy.add(source, 0, byteCount)
-        source.skip(byteCount)
-        if (copy.overflowed) throw IOException("Artemis: 바디 상한에 이르러 사본 만들기를 중단한다")
+/**
+ * 앱의 요청 바디를 감싸, OkHttp가 보낼 때 지나가는 바이트를 [copy]에 담는다. 다 쓰면 [onWritten]을 한 번 부른다.
+ * 크기·형식·한 번만 쓸 수 있는지는 원래 바디를 그대로 따른다.
+ */
+private class TeeRequestBody(
+    private val delegate: RequestBody,
+    private val copy: BodyCopy,
+    private val declaredSize: Long,
+    private val onWritten: (HttpBody) -> Unit,
+) : RequestBody() {
+    @Volatile private var written = false
+
+    override fun contentType() = delegate.contentType()
+
+    override fun contentLength() = delegate.contentLength()
+
+    override fun isOneShot() = delegate.isOneShot()
+
+    override fun isDuplex() = delegate.isDuplex()
+
+    override fun writeTo(sink: BufferedSink) {
+        // 재시도·리디렉션으로 다시 쓰일 때는 이미 담았으면 그대로 넘긴다.
+        if (written) return delegate.writeTo(sink)
+        synchronized(copy) { copy.reset() }
+        val tee = CopyingSink(sink, copy).buffer()
+        delegate.writeTo(tee)
+        tee.emit()
+        written = true
+        quietly { onWritten(captured()) }
     }
 
-    override fun flush() = Unit
+    /** 지금까지 담은 바디. 다 쓰지 못했으면 잘린 것으로 표시한다. */
+    fun captured(): HttpBody = synchronized(copy) {
+        val data = copy.toByteArray()
+        val complete = written && !copy.overflowed
+        HttpBody(data, if (complete) data.size.toLong() else declaredSize, truncated = !complete)
+    }
+}
 
-    override fun timeout(): Timeout = Timeout.NONE
+/** 쓰는 바이트를 [downstream]으로 넘기면서 [copy]에 담는다. 담다가 실패해도 쓰기는 그대로 이어진다. */
+private class CopyingSink(private val downstream: Sink, private val copy: BodyCopy) : Sink {
+    override fun write(source: Buffer, byteCount: Long) {
+        quietly { synchronized(copy) { copy.add(source, 0, byteCount) } }
+        downstream.write(source, byteCount)
+    }
 
+    override fun flush() = downstream.flush()
+
+    override fun timeout(): Timeout = downstream.timeout()
+
+    // 원래 바디가 sink를 닫아도 OkHttp의 sink는 OkHttp가 닫는다. 앞에서 쓴 것만 내보낸다.
     override fun close() = Unit
 }
 
@@ -217,13 +321,13 @@ private class CopyingSink(private val copy: BodyCopy) : Sink {
  */
 private class TeeSource(
     delegate: Source,
-    limit: Long,
+    copy: BodyCopy,
     private val declaredSize: Long,
     private val onEnd: (HttpBody) -> Unit,
     private val onError: (Throwable) -> Unit,
 ) : ForwardingSource(delegate) {
     /** 끝 이벤트를 보내고 나면 `null`. */
-    private var copy: BodyCopy? = BodyCopy(limit)
+    private var copy: BodyCopy? = copy
 
     override fun read(sink: Buffer, byteCount: Long): Long {
         val count = try {

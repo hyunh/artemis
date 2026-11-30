@@ -146,8 +146,9 @@ private fun FilterBar(
 }
 
 /**
- * 한 줄 입력칸. Material의 TextField는 지금 쓰는 material3와 foundation 버전 조합에서 그릴 때
- * `AbstractMethodError`가 나므로 foundation의 [BasicTextField]로 그린다.
+ * 한 줄 입력칸. foundation의 [BasicTextField]로 그린다. 처음에는 material3와 foundation 버전이 맞지 않아
+ * Material의 TextField가 그릴 때 죽었는데, 버전을 맞춘 지금은 Material의 TextField도 그릴 수 있다
+ * (렌더링 테스트가 확인한다). 이 입력칸은 그 전에 만들어졌을 뿐이다.
  */
 @Composable
 private fun InputField(value: String, placeholder: String, onValueChange: (String) -> Unit, modifier: Modifier) {

@@ -534,7 +534,22 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `NFR-REL-01 FR-NET-04 one-shot 요청 바디는 미리 읽지 않고 크기만 알린다`() {
+    fun `NFR-REL-01 one-shot이 아닌 요청 바디도 앱의 writeTo를 한 번만 부른다`() {
+        // 사본을 따로 만들려고 writeTo를 한 번 더 부르면, isOneShot을 구현하지 않은 바디(InputStream 기반,
+        // 업로드 진행률 래퍼 등)는 실제 요청이 빈 바디로 나가거나 진행률이 두 번 오른다.
+        connect()
+        enqueue()
+        val body = CountingBody("payload")
+
+        call(request().post(body).build())
+
+        assertEquals(1, body.writes, "앱의 바디를 Artemis가 따로 읽었다")
+        assertEquals("payload", server.takeRequest().body!!.utf8())
+        assertEquals(HttpBody("payload".encodeToByteArray(), 7, truncated = false), sentRequest.body)
+    }
+
+    @Test
+    fun `NFR-REL-01 FR-NET-02 one-shot 바디도 한 번만 쓰고 보낸 바이트를 그대로 담는다`() {
         connect()
         enqueue()
         val body = CountingBody("only once", oneShot = true)
@@ -543,24 +558,60 @@ class ArtemisInterceptorTest {
 
         assertEquals(1, body.writes)
         assertEquals("only once", server.takeRequest().body!!.utf8())
-        assertEquals(HttpBody(ByteArray(0), HttpBody.UNKNOWN_SIZE, truncated = true), sentRequest.body)
+        assertEquals(HttpBody("only once".encodeToByteArray(), 9, truncated = false), sentRequest.body)
     }
 
     @Test
-    fun `NFR-REL-01 사본을 만들다 바디가 예외를 던져도 요청은 그대로 나간다`() {
+    fun `NFR-REL-01 FR-NET-05 바디를 쓰다 실패하면 앱은 그 예외를 받고 Host에는 잘린 요청과 실패가 간다`() {
         connect()
-        listOf<Throwable>(IOException("파일 읽기 실패"), StackOverflowError()).forEach { failure ->
-            events.clear()
-            enqueue()
-            // 첫 번째 writeTo가 사본 만들기, 두 번째가 실제 전송이다.
-            val body = CountingBody("payload", onWrite = { if (it == 1) throw failure })
+        enqueue()
+        val body = CountingBody("payload", onWrite = { throw IOException("파일 읽기 실패") })
 
-            assertEquals("hello", call(request().post(body).build()))
+        val thrown = assertFailsWith<IOException> { call(request().post(body).build()) }
 
-            assertEquals("payload", server.takeRequest().body!!.utf8())
-            assertTrue(sentRequest.body!!.truncated)
-            assertEquals(200, sentResponse.statusCode)
+        assertEquals("파일 읽기 실패", thrown.message, "앱은 Artemis가 없을 때와 같은 예외를 받는다")
+        assertTrue(sentRequest.body!!.truncated)
+        assertTrue(sentFailure.reason.contains("파일 읽기 실패"), sentFailure.reason)
+        assertEquals(listOf(sentRequest.id, sentFailure.id), events.map { (it as? Message.NetworkRequest)?.id ?: (it as Message.NetworkFailure).id })
+    }
+
+    @Test
+    fun `FR-NET-04 NFR-PERF-01 이미지 같은 바이너리 바디는 담지 않고 크기만 보낸다`() {
+        connect()
+        val image = Random(1).nextBytes(10_000)
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "image/png").body(Buffer().write(image)).build())
+        val upload = Random(2).nextBytes(5_000)
+
+        val received = client.newCall(
+            request().post(upload.toRequestBody("application/octet-stream".toMediaType())).build(),
+        ).execute().use { it.body.bytes() }
+
+        assertContentEquals(image, received, "앱은 바디를 그대로 받는다")
+        assertEquals(HttpBody(ByteArray(0), 10_000, truncated = true), sentResponse.body)
+        assertEquals(HttpBody(ByteArray(0), 5_000, truncated = true), sentRequest.body)
+    }
+
+    @Test
+    fun `FR-NET-03 응답을 감싸지 못해도 Host의 행이 진행 중으로 남지 않는다`() {
+        connect()
+        enqueue("hello")
+        // Artemis 뒤에서 응답 바디를 바꿔, 크기를 물으면 예외를 던지게 한다. Artemis가 응답을 감싸는 데 실패한다.
+        val broken = Interceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val original = response.body
+            response.newBuilder().body(object : okhttp3.ResponseBody() {
+                override fun contentType() = original.contentType()
+                override fun contentLength(): Long = throw IllegalStateException("주입한 실패")
+                override fun source() = original.source()
+            }).build()
         }
+        val client = OkHttpClient.Builder().addInterceptor(ArtemisInterceptor()).addInterceptor(broken).build()
+
+        val text = client.newCall(request().build()).execute().use { it.body.source().readUtf8() }
+
+        assertEquals("hello", text, "앱은 원래 응답을 받는다")
+        assertEquals(200, sentResponse.statusCode)
+        assertNull(sentResponse.body)
     }
 
     @Test
