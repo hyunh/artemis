@@ -61,13 +61,16 @@ internal object ComposeSemantics {
     private fun copy(node: SemanticsNode, budget: NodeBudget): Copied? {
         if (!budget.take()) return null
         // 창 기준(boundsInWindow)은 노드마다 창 변환을 다시 계산해 더 느리다. 화면 좌표로 옮기는 것은 조립할 때 한다.
-        val bounds = node.boundsInRoot
+        // boundsInRoot는 조상의 클리핑을 반영해, 스크롤로 밖에 나간 노드가 크기 0으로 온다. View처럼 실제 위치와
+        // 크기를 보내려고 위치와 크기를 따로 읽는다. 보이는지는 Host가 조상 영역과 견주어 판단한다.
+        val position = node.positionInRoot
+        val size = node.size
         return Copied(
             config = node.config.copy(),
-            left = bounds.left,
-            top = bounds.top,
-            right = bounds.right,
-            bottom = bounds.bottom,
+            left = position.x,
+            top = position.y,
+            right = position.x + size.width,
+            bottom = position.y + size.height,
             children = node.children.mapNotNull { copy(it, budget) },
         )
     }

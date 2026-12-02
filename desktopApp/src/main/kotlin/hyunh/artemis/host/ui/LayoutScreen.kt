@@ -1,10 +1,12 @@
 package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -68,6 +71,15 @@ import kotlin.time.Duration
 private val TREE_WIDTH = 340.dp
 private val PROPERTIES_WIDTH = 340.dp
 private const val MAX_INDENT_LEVELS = 40
+
+/** 이름 칸의 최소 폭. 트리가 깊어도 이름이 이만큼은 보인다. */
+private val TREE_LABEL_WIDTH = 280.dp
+
+/** 트리 행의 들여쓰기. [MAX_INDENT_LEVELS]보다 깊으면 더 들이지 않는다. */
+internal fun indentOf(depth: Int): Dp = 8.dp + 12.dp * depth.coerceIn(0, MAX_INDENT_LEVELS)
+
+/** 가장 깊은 행이 [maxDepth]일 때 트리 내용의 폭. 들여쓰기, 접기 칸, 이름 칸을 더하며 패널 폭보다 좁지 않다. */
+internal fun treeContentWidth(maxDepth: Int): Dp = maxOf(TREE_WIDTH, indentOf(maxDepth) + 20.dp + TREE_LABEL_WIDTH)
 
 private val WINDOW_OUTLINE = Color(0xFF9E9E9E)
 private val HIGHLIGHT = Color(0xFF1E88E5)
@@ -172,22 +184,28 @@ private fun NodeTree(
         val index = currentRows.indexOfFirst { it is TreeRow.Node && it.ref == selected }
         if (index >= 0) listState.animateScrollToItem(index)
     }
+    // 깊은 트리에서도 이름 칸이 줄지 않도록, 가장 깊은 행에 맞춰 내용 폭을 넓히고 가로로 스크롤한다.
+    val contentWidth = remember(rows) { treeContentWidth(rows.maxOfOrNull { (it as? TreeRow.Node)?.depth ?: 0 } ?: 0) }
+    val horizontal = rememberScrollState()
     Box(modifier) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
-                when (row) {
-                    is TreeRow.Window -> Text(
-                        "창 ${row.index + 1} · ${row.title}",
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    is TreeRow.Node -> NodeRow(row, row.ref == selected, onSelect, onToggle)
+        Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
+            LazyColumn(Modifier.width(contentWidth).fillMaxHeight(), state = listState) {
+                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                    when (row) {
+                        is TreeRow.Window -> Text(
+                            "창 ${row.index + 1} · ${row.title}",
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        is TreeRow.Node -> NodeRow(row, row.ref == selected, onSelect, onToggle)
+                    }
                 }
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        HorizontalScrollbar(rememberScrollbarAdapter(horizontal), Modifier.align(Alignment.BottomStart).fillMaxWidth())
     }
 }
 
@@ -204,7 +222,7 @@ private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) ->
         Modifier.fillMaxWidth().background(background).clickable { onSelect(row.ref) }.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.width(8.dp + 12.dp * row.depth.coerceAtMost(MAX_INDENT_LEVELS)))
+        Spacer(Modifier.width(indentOf(row.depth)))
         val toggle = Modifier.width(20.dp)
         if (row.hasChildren) {
             Text(if (row.collapsed) "▸" else "▾", toggle.clickable { onToggle(row.ref) })
@@ -268,8 +286,10 @@ private fun ScreenshotCanvas(
                     dstSize = IntSize(target.width.toPixel().coerceAtLeast(1), target.height.toPixel().coerceAtLeast(1)),
                     filterQuality = FilterQuality.Medium,
                 )
+            } else {
+                // 스크린샷이 있는 창은 기기 화면 그대로 보이도록 테두리를 그리지 않는다. 없는 창만 자리를 테두리로 보인다.
+                outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
             }
-            outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
         }
         selected?.let(snapshot.tree::node)?.let { node ->
             val rect = viewport.toView(node.bounds)

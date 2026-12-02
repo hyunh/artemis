@@ -52,9 +52,53 @@ class LayoutValuesTest {
         // 다이얼로그의 창 제목은 흔히 비어 있거나 패키지명이다.
         assertEquals("Dialog (MainActivity)", windowTitle("MainActivity", false, pkg, pkg, WINDOW_TYPE_APPLICATION))
         assertEquals("Dialog", windowTitle(null, false, "", pkg, WINDOW_TYPE_APPLICATION))
-        assertEquals("PopupWindow:1a2b", windowTitle("MainActivity", false, "PopupWindow:1a2b", pkg, 1000))
-        assertEquals("com.example.MainActivity", windowTitle(null, false, "com.example/com.example.MainActivity", pkg, 1))
         assertEquals("Window", windowTitle(null, false, null, pkg, 2005))
+    }
+
+    @Test
+    fun `FR-LAY-01 창 제목의 클래스 전체 이름과 해시는 읽기 쉽게 다듬는다`() {
+        val pkg = "com.example"
+        // 다이얼로그는 띄운 액티비티의 전체 이름을 제목으로 물려받는다. 액티비티 창과 헷갈리지 않게 Dialog로 나타낸다.
+        assertEquals("Dialog (MainActivity)", windowTitle("MainActivity", false, "com.example.MainActivity", pkg, WINDOW_TYPE_APPLICATION))
+        assertEquals("PopupWindow", windowTitle("MainActivity", false, "PopupWindow:1a2b", pkg, 1000))
+        assertEquals("MainActivity", windowTitle(null, false, "com.example/com.example.MainActivity", pkg, 1))
+        assertEquals("Toast", windowTitle(null, false, "Toast", pkg, 2005))
+        // 점이 있어도 클래스 이름이 아니면 그대로 둔다.
+        assertEquals("v1.2 notes", windowTitle(null, false, "v1.2 notes", pkg, 1000))
+    }
+
+    @Test
+    fun `FR-LAY-02 합성 이미지는 화면 원점부터 가장 먼 창의 끝까지 덮는다`() {
+        val activity = Rect(0, 0, 1440, 3120)
+        val dialog = Rect(37, 1207, 1403, 1871)
+        assertEquals(1440 to 3120, compositeSize(listOf(activity, dialog), 1f))
+        assertEquals(720 to 1560, compositeSize(listOf(activity, dialog), 0.5f))
+        assertEquals(1 to 1, compositeSize(emptyList(), 1f))
+    }
+
+    @Test
+    fun `FR-LAY-02 그림자 여백이 있는 표면은 여백만큼 왼쪽 위로 옮겨 그린다`() {
+        val dialog = Rect(100, 200, 1100, 800)
+        assertEquals(76 to 176, imageOrigin(dialog, 1048, 648, 1f))
+        assertEquals(100 to 200, imageOrigin(dialog, 1000, 600, 1f))
+        // 절반 해상도로 그린 창은 좌표도 절반이다.
+        assertEquals(50 to 100, imageOrigin(dialog, 500, 300, 0.5f))
+    }
+
+    @Test
+    fun `FR-LAY-02 창 영역은 합성 이미지 안으로 잘라 내고 남는 것이 없으면 없다`() {
+        assertEquals(Rect(37, 1207, 1403, 1871), cropRect(Rect(37, 1207, 1403, 1871), 1f, 1440, 3120))
+        assertEquals(Rect(50, 100, 550, 400), cropRect(Rect(100, 200, 1100, 800), 0.5f, 720, 1560))
+        assertEquals(Rect(0, 3000, 1440, 3120), cropRect(Rect(-20, 3000, 1500, 3300), 1f, 1440, 3120))
+        assertNull(cropRect(Rect(1500, 0, 1600, 100), 1f, 1440, 3120))
+    }
+
+    @Test
+    fun `FR-LAY-02 다이얼로그 뒤를 어둡게 하는 정도는 검은색 알파로 바꾼다`() {
+        assertEquals(0, dimAlpha(0f))
+        assertEquals(153, dimAlpha(0.6f))
+        assertEquals(255, dimAlpha(2f))
+        assertEquals(0, dimAlpha(Float.NaN))
     }
 
     @Test

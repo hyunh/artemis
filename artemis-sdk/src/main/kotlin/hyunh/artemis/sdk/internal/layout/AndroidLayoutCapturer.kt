@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -34,7 +35,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * 1. 메인 스레드에 한 번 들어가 창 목록·View 트리·Compose semantics를 값으로 복사하고, 스크린샷 복사(PixelCopy)를
  *    걸어 두고 바로 나온다. 트리와 스크린샷이 같은 시점을 보게 된다
- * 2. 호출한 스레드(메인 스레드가 아니다)에서 PixelCopy 결과를 기다려 JPEG로 인코딩하고, 트리를 노드 목록으로 만든다
+ * 2. 호출한 스레드(메인 스레드가 아니다)에서 PixelCopy 결과를 기다려 창들을 한 장에 합성하고, 창마다 자기 영역을
+ *    JPEG로 인코딩한다. 트리를 노드 목록으로 만든다
  *
  * API 24~25에는 PixelCopy가 없어 창마다 메인 스레드에 한 번씩 더 들어가 절반 해상도로 그린다.
  */
@@ -51,31 +53,40 @@ internal class AndroidLayoutCapturer(
         if (pass.windows.isEmpty()) throw LayoutCaptureException("보이는 창이 없다. 앱이 화면에 떠 있지 않을 수 있다")
 
         var drawNanos = 0L
-        val assembler = TreeAssembler()
         val unsupported = mutableListOf<String>()
         val failed = mutableListOf<String>()
-        val windows = pass.windows.map { window ->
-            // 스크린샷이 실패해도 트리는 보낸다.
-            val screenshot = try {
-                when (val shot = window.shot) {
-                    PendingShot.Unsupported -> null.also { unsupported += window.title }
-                    PendingShot.Failed -> null.also { failed += window.title }
-                    is PendingShot.Copy -> awaitCopy(shot, window.bounds) ?: null.also { failed += window.title }
-                    is PendingShot.Software -> {
-                        val drawStarted = System.nanoTime()
-                        val bitmap = onMainThread { drawHalf(shot.root) }
-                        drawNanos += System.nanoTime() - drawStarted
-                        encode(bitmap, SOFTWARE_SCALE)
+        // 창마다 표면 이미지를 받는다. 스크린샷이 실패해도 트리는 보낸다.
+        val images = ArrayList<Bitmap?>(pass.windows.size)
+        val screenshots: List<Screenshot?>
+        try {
+            for (window in pass.windows) {
+                images += try {
+                    when (val shot = window.shot) {
+                        PendingShot.Unsupported -> null.also { unsupported += window.title }
+                        PendingShot.Failed -> null.also { failed += window.title }
+                        is PendingShot.Copy -> withTimeoutOrNull(COPY_TIMEOUT) { shot.result.await() } ?: null.also { failed += window.title }
+                        is PendingShot.Software -> {
+                            val drawStarted = System.nanoTime()
+                            onMainThread { drawHalf(shot.root) }.also { drawNanos += System.nanoTime() - drawStarted }
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    log.warn("스크린샷을 만들지 못했다: ${window.title}", t)
+                    failed += window.title
+                    null
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                log.warn("스크린샷을 만들지 못했다: ${window.title}", t)
-                failed += window.title
-                null
             }
-            WindowCapture(window.title, window.bounds, screenshot, assembler.assemble(window.root))
+            val scale = if (pass.windows.any { it.shot is PendingShot.Software }) SOFTWARE_SCALE else 1f
+            screenshots = composite(pass.windows, images, scale, failed)
+        } finally {
+            images.forEach { it?.recycle() }
+        }
+
+        val assembler = TreeAssembler()
+        val windows = pass.windows.mapIndexed { index, window ->
+            WindowCapture(window.title, window.bounds, screenshots[index], assembler.assemble(window.root))
         }
 
         val nodeCount = windows.sumOf { it.nodes.size }
@@ -103,7 +114,8 @@ internal class AndroidLayoutCapturer(
             val params = root.layoutParams as? WindowManager.LayoutParams
             val title = windowTitle(activity?.javaClass?.simpleName, isActivityWindow, params?.title?.toString(), packageName, windowType(root))
             val tree = snapshotter.snapshot(root) ?: return@mapNotNull null
-            PendingWindow(title, tree.bounds, tree, startScreenshot(root, activity, isActivityWindow))
+            val dimAmount = params?.takeIf { it.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0 }?.dimAmount ?: 0f
+            PendingWindow(title, tree.bounds, tree, startScreenshot(root, activity, isActivityWindow), dimAmount)
         }
         budget.note()?.let(notes::add)
         val density = roots.firstOrNull()?.resources?.displayMetrics?.density ?: Resources.getSystem().displayMetrics.density
@@ -164,21 +176,97 @@ internal class AndroidLayoutCapturer(
         return bitmap
     }
 
-    /** PixelCopy 결과를 기다려 인코딩한다. 실패하면 `null`. */
-    private suspend fun awaitCopy(shot: PendingShot.Copy, bounds: Rect): Screenshot? {
-        val bitmap = withTimeoutOrNull(COPY_TIMEOUT) { shot.result.await() } ?: return null
-        val cropped = surfaceInset(bitmap.width, bitmap.height, bounds.width, bounds.height)?.let { (dx, dy) ->
-            Bitmap.createBitmap(bitmap, dx, dy, bounds.width, bounds.height).also { bitmap.recycle() }
-        } ?: bitmap
-        return encode(cropped, 1f)
+    /**
+     * 창 표면 이미지([images], 창과 같은 순서)를 화면 크기의 한 장에 아래 창부터 합성하고, 창마다 자기 영역을 잘라
+     * 인코딩한다. 메인 스레드 밖에서 돈다. [images]는 부르는 쪽이 정리한다.
+     *
+     * 위 창의 투명·반투명한 부분과 그림자, 다이얼로그 뒤를 어둡게 하는 효과가 아래 창과 섞이므로 잘라 낸 이미지는 그
+     * 영역에 실제로 보이는 모습이다. 이미지가 없는 창은 스크린샷도 없다. 합성이 실패하면 모든 창이 스크린샷 없이 간다.
+     */
+    private fun composite(windows: List<PendingWindow>, images: List<Bitmap?>, scale: Float, failed: MutableList<String>): List<Screenshot?> {
+        if (images.all { it == null }) return windows.map { null }
+        singleWindow(windows, images, scale, failed)?.let { return it }
+        val (width, height) = compositeSize(windows.map { it.bounds }, scale)
+        var screen: Bitmap? = null
+        return try {
+            val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { screen = it }
+            val canvas = Canvas(target)
+            canvas.drawColor(Color.BLACK)
+            windows.forEachIndexed { index, window ->
+                val image = images[index] ?: return@forEachIndexed
+                val dim = dimAlpha(window.dimAmount)
+                if (dim > 0) canvas.drawColor(Color.argb(dim, 0, 0, 0))
+                val (x, y) = imageOrigin(window.bounds, image.width, image.height, scale)
+                drawImage(canvas, image, x, y)
+            }
+            // 같은 영역은 한 번만 인코딩한다. 화면 전체를 덮는 창(바텀시트 등)은 액티비티 창과 영역이 같다.
+            val encoded = HashMap<Rect, Screenshot>()
+            windows.mapIndexed { index, window ->
+                if (images[index] == null) return@mapIndexed null
+                try {
+                    val area = checkNotNull(cropRect(window.bounds, scale, width, height)) { "창이 화면 밖에 있다" }
+                    encoded.getOrPut(area) {
+                        if (area.width == width && area.height == height) {
+                            encode(target, scale, recycle = false)
+                        } else {
+                            encode(Bitmap.createBitmap(target, area.left, area.top, area.width, area.height), scale)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    log.warn("스크린샷을 만들지 못했다: ${window.title}", t)
+                    failed += window.title
+                    null
+                }
+            }
+        } catch (t: Throwable) {
+            log.warn("스크린샷을 합성하지 못했다", t)
+            windows.forEachIndexed { index, window -> if (images[index] != null) failed += window.title }
+            windows.map { null }
+        } finally {
+            screen?.recycle()
+        }
     }
 
-    private fun encode(bitmap: Bitmap, scale: Float): Screenshot = try {
+    /**
+     * 찍힌 창이 하나뿐이고 표면이 창과 크기가 같으면 합성할 것이 없으므로 그 이미지를 그대로 인코딩한다. 일반적인 화면
+     * (창 하나)에서 합성 비용을 들이지 않는다. 해당하지 않으면 `null`.
+     */
+    private fun singleWindow(windows: List<PendingWindow>, images: List<Bitmap?>, scale: Float, failed: MutableList<String>): List<Screenshot?>? {
+        val index = images.indexOfFirst { it != null }.takeIf { images.count { it != null } == 1 } ?: return null
+        val image = images[index] ?: return null
+        val bounds = windows[index].bounds
+        if (imageOrigin(bounds, image.width, image.height, scale) != (bounds.left * scale).roundToInt() to (bounds.top * scale).roundToInt()) return null
+        val shot = try {
+            encode(image, scale, recycle = false)
+        } catch (t: Throwable) {
+            log.warn("스크린샷을 만들지 못했다: ${windows[index].title}", t)
+            failed += windows[index].title
+            null
+        }
+        return windows.indices.map { if (it == index) shot else null }
+    }
+
+    /** 소프트웨어 Canvas는 하드웨어 비트맵을 그리지 못하므로, 그런 이미지는 복사해 그린다. */
+    private fun drawImage(canvas: Canvas, image: Bitmap, x: Int, y: Int) {
+        val drawable = if (Build.VERSION.SDK_INT >= 26 && image.config == Bitmap.Config.HARDWARE) {
+            image.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            image
+        }
+        try {
+            canvas.drawBitmap(drawable, x.toFloat(), y.toFloat(), null)
+        } finally {
+            if (drawable !== image) drawable.recycle()
+        }
+    }
+
+    /** JPEG로 인코딩한다. [recycle]이면 끝난 뒤 [bitmap]을 정리한다. */
+    private fun encode(bitmap: Bitmap, scale: Float, recycle: Boolean = true): Screenshot = try {
         val out = ByteArrayOutputStream()
         check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) { "JPEG로 인코딩하지 못했다" }
         Screenshot(out.toByteArray(), bitmap.width, bitmap.height, scale)
     } finally {
-        bitmap.recycle()
+        if (recycle) bitmap.recycle()
     }
 
     /**
@@ -200,7 +288,8 @@ internal class AndroidLayoutCapturer(
 
     private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>, val mainNanos: Long)
 
-    private class PendingWindow(val title: String, val bounds: Rect, val root: RawView, val shot: PendingShot)
+    /** @property dimAmount 이 창이 뒤를 어둡게 하는 정도(0~1). 어둡게 하지 않으면 0 */
+    private class PendingWindow(val title: String, val bounds: Rect, val root: RawView, val shot: PendingShot, val dimAmount: Float)
 
     private sealed interface PendingShot {
         class Copy(val result: CompletableDeferred<Bitmap?>) : PendingShot
