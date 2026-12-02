@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  View 시스템만으로 된 레이아웃 시나리오 화면. Compose를 쓰지 않는다.
+  속성이 서로 다른 View, 겹친 요소, 아주 작은 요소, 스크롤로 밖에 나간 요소, 별도 창을 띄우는 버튼을 담는다.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/view_scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    tools:ignore="HardcodedText,PxUsage">
+
+    <LinearLayout
+        android:id="@+id/view_content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/view_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="View screen"
+            android:textAppearance="@android:style/TextAppearance.Material.Headline" />
+
+        <!-- 속성 표본: id 유무, padding, margin, visibility 3종, alpha, background -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Attributes"
+            android:textAppearance="@android:style/TextAppearance.Material.Title" />
+
+        <TextView
+            android:id="@+id/attr_padded"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="24dp"
+            android:background="#FFE0F2F1"
+            android:paddingStart="12dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="8dp"
+            android:text="id, padding 12/4/20/8dp, margin 8/8/24/0dp, solid background" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/sample_rounded_background"
+            android:padding="8dp"
+            android:text="No id, shape drawable background" />
+
+        <TextView
+            android:id="@+id/attr_alpha"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:alpha="0.5"
+            android:background="#FF3F51B5"
+            android:padding="8dp"
+            android:text="alpha 0.5"
+            android:textColor="#FFFFFFFF" />
+
+        <TextView
+            android:id="@+id/attr_invisible"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="INVISIBLE (takes space, not drawn)"
+            android:visibility="invisible" />
+
+        <TextView
+            android:id="@+id/attr_gone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="GONE (takes no space)"
+            android:visibility="gone" />
+
+        <!-- 겹친 요소와 아주 작은 요소 -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Overlap and tiny"
+            android:textAppearance="@android:style/TextAppearance.Material.Title" />
+
+        <FrameLayout
+            android:id="@+id/overlap_frame"
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:layout_marginTop="8dp"
+            android:background="#FFF5F5F5">
+
+            <View
+                android:id="@+id/overlap_back"
+                android:layout_width="160dp"
+                android:layout_height="80dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="16dp"
+                android:background="#FF90CAF9" />
+
+            <View
+                android:id="@+id/overlap_front"
+                android:layout_width="160dp"
+                android:layout_height="80dp"
+                android:layout_marginStart="96dp"
+                android:layout_marginTop="32dp"
+                android:alpha="0.8"
+                android:background="#FFF48FB1" />
+
+            <View
+                android:id="@+id/tiny"
+                android:layout_width="2px"
+                android:layout_height="2px"
+                android:layout_gravity="end|bottom"
+                android:layout_marginEnd="24dp"
+                android:layout_marginBottom="24dp"
+                android:background="#FFD32F2F" />
+        </FrameLayout>
+
+        <!-- 스크롤로 밖에 나간 요소. 가로 목록은 오른쪽이, 세로 목록은 위아래가 잘린다. -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Scrolled out"
+            android:textAppearance="@android:style/TextAppearance.Material.Title" />
+
+        <HorizontalScrollView
+            android:id="@+id/scroll_horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <LinearLayout
+                android:id="@+id/scroll_horizontal_items"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <ScrollView
+            android:id="@+id/scroll_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:layout_marginTop="8dp"
+            android:background="#FFF5F5F5"
+            android:nestedScrollingEnabled="true"
+            tools:ignore="NestedScrolling">
+
+            <LinearLayout
+                android:id="@+id/scroll_vertical_items"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+
+        <!-- 별도 창 -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Separate windows"
+            android:textAppearance="@android:style/TextAppearance.Material.Title" />
+
+        <Button
+            android:id="@+id/show_dialog"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Show AlertDialog" />
+
+        <Button
+            android:id="@+id/show_popup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Show PopupWindow" />
+    </LinearLayout>
+</ScrollView>

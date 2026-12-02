@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 레이아웃 시나리오 화면에서 코드로 만든 View에 붙이는 id. -->
+    <item name="embedded_container" type="id" />
+    <item name="embedded_text" type="id" />
+    <item name="embedded_compose" type="id" />
+    <item name="deep_view_leaf" type="id" />
+</resources>

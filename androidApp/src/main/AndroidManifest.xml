@@ -22,6 +22,20 @@
             </intent-filter>
         </activity>
 
+        <!-- 레이아웃 시나리오 화면. 메인 화면의 Layout 영역에서 띄운다. -->
+        <activity
+            android:exported="false"
+            android:name=".layout.ViewLayoutActivity" />
+        <activity
+            android:exported="false"
+            android:name=".layout.ComposeLayoutActivity" />
+        <activity
+            android:exported="false"
+            android:name=".layout.MixedLayoutActivity" />
+        <activity
+            android:exported="false"
+            android:name=".layout.HeavyLayoutActivity" />
+
         <!-- 관측 대상이 아닌 프로세스도 정상 동작하는지 확인하기 위한 별도 프로세스 -->
         <service
             android:exported="false"

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import hyunh.artemis.layout.LayoutSection
 import hyunh.artemis.network.NetworkSection
 import hyunh.artemis.sdk.Artemis
 
@@ -127,6 +128,12 @@ fun SampleApp(appInfo: AppInfo, onTerminateProcess: () -> Unit) {
 
         Section("Network") {
             NetworkSection()
+        }
+
+        HorizontalDivider()
+
+        Section("Layout") {
+            LayoutSection()
         }
     }
 }
