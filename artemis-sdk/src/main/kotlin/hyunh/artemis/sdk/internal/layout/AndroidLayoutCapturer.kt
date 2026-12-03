@@ -28,13 +28,16 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * 실제 화면을 캡처한다.
  *
- * 1. 메인 스레드에 한 번 들어가 창 목록·View 트리·Compose semantics를 값으로 복사하고, 스크린샷 복사(PixelCopy)를
- *    걸어 두고 바로 나온다. 트리와 스크린샷이 같은 시점을 보게 된다
+ * 1. 메인 스레드에서 창 목록·View 트리·Compose semantics를 값으로 복사하고, 트리를 다 읽은 뒤 스크린샷 복사(PixelCopy)를
+ *    걸어 둔다. 한 번에 [MAIN_SLICE]보다 오래 붙잡지 않도록 노드 단위로 조각을 나눠 메인 스레드에 여러 번 들어간다.
+ *    노드가 많지 않으면 한 조각에 끝나 트리와 스크린샷이 같은 시점을 본다. 조각 사이에 화면이 다시 그려졌으면
+ *    트리의 일부가 서로 다른 순간의 값일 수 있어 참고 사항으로 알린다
  * 2. 호출한 스레드(메인 스레드가 아니다)에서 PixelCopy 결과를 기다려 창들을 한 장에 합성하고, 창마다 자기 영역을
  *    JPEG로 인코딩한다. 트리를 노드 목록으로 만든다
  *
@@ -49,7 +52,7 @@ internal class AndroidLayoutCapturer(
 
     override suspend fun capture(): CapturedLayout {
         val started = System.nanoTime()
-        val pass = onMainThread { snapshot() }
+        val (pass, mainTime) = snapshotInSlices()
         if (pass.windows.isEmpty()) throw LayoutCaptureException("보이는 창이 없다. 앱이 화면에 떠 있지 않을 수 있다")
 
         var drawNanos = 0L
@@ -91,35 +94,61 @@ internal class AndroidLayoutCapturer(
 
         val nodeCount = windows.sumOf { it.nodes.size }
         log.info(
-            "레이아웃 캡처: 창 ${windows.size}개, 노드 ${nodeCount}개, 메인 스레드 ${pass.mainNanos.ms()}ms" +
+            "레이아웃 캡처: 창 ${windows.size}개, 노드 ${nodeCount}개, 메인 스레드 ${mainTime.totalNanos.ms()}ms" +
+                " (조각 ${mainTime.slices}개, 가장 긴 조각 ${mainTime.longestNanos.ms()}ms)" +
                 (if (drawNanos > 0) " + 그리기 ${drawNanos.ms()}ms" else "") +
                 ", 전체 ${(System.nanoTime() - started).ms()}ms",
         )
         return CapturedLayout(pass.density, windows, pass.notes + screenshotNotes(sdkInt, unsupported, failed))
     }
 
-    /** 메인 스레드에서 돈다. 값을 복사하고 스크린샷을 걸어 두기만 한다. */
-    private fun snapshot(): MainPass {
-        val started = System.nanoTime()
-        val roots = windowRoots().filter {
-            it.isAttachedToWindow && it.visibility == View.VISIBLE && it.windowVisibility == View.VISIBLE &&
-                it.width > 0 && it.height > 0
-        }
+    /** [snapshot]을 조각으로 나눠, 조각마다 메인 스레드에 따로 들어가 한다. */
+    private suspend fun snapshotInSlices(): Pair<MainPass, MainTime> {
+        val work = SlicedWork(MAIN_SLICE.inWholeNanoseconds) { snapshot(this) }
+        var total = 0L
+        var longest = 0L
+        var slices = 0
+        do {
+            val (done, nanos) = onMainThread {
+                val sliceStarted = System.nanoTime()
+                work.step() to System.nanoTime() - sliceStarted
+            }
+            total += nanos
+            longest = max(longest, nanos)
+            slices++
+        } while (!done)
+        return work.result() to MainTime(total, longest, slices)
+    }
+
+    /** 메인 스레드에서 돈다. 값을 복사하고 스크린샷을 걸어 두기만 한다. [checkpoint]에서 멈췄다가 다음 조각에 이어 한다. */
+    private suspend fun snapshot(checkpoint: Checkpoint): MainPass {
+        val roots = bottomToTop(
+            windowRoots().filter {
+                it.isAttachedToWindow && it.visibility == View.VISIBLE && it.windowVisibility == View.VISIBLE &&
+                    it.width > 0 && it.height > 0
+            },
+            ::windowType,
+        )
+        // 창이 마지막으로 그려진 프레임의 시각. 끝날 때 달라졌으면 조각 사이에 화면이 다시 그려진 것이다.
+        val drawnAt = roots.map { it.drawingTime }
         val budget = NodeBudget()
         val notes = LinkedHashSet<String>()
-        val snapshotter = ViewSnapshotter(budget, notes)
-        val windows = bottomToTop(roots, ::windowType).mapNotNull { root ->
+        val snapshotter = ViewSnapshotter(budget, notes, checkpoint)
+        val trees = roots.mapNotNull { root -> snapshotter.snapshot(root)?.let { root to it } }
+
+        // 여기부터는 한 조각 안에서 끝난다. 스크린샷을 트리를 다 읽은 뒤에 걸어, 창들이 같은 순간에 찍힌다.
+        val windows = trees.map { (root, tree) ->
             val activity = activityOf(root)
             val isActivityWindow = activity != null && activity.window?.decorView === root
             val params = root.layoutParams as? WindowManager.LayoutParams
             val title = windowTitle(activity?.javaClass?.simpleName, isActivityWindow, params?.title?.toString(), packageName, windowType(root))
-            val tree = snapshotter.snapshot(root) ?: return@mapNotNull null
             val dimAmount = params?.takeIf { it.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0 }?.dimAmount ?: 0f
             PendingWindow(title, tree.bounds, tree, startScreenshot(root, activity, isActivityWindow), dimAmount)
         }
         budget.note()?.let(notes::add)
+        if (roots.indices.any { roots[it].drawingTime != drawnAt[it] }) notes += REDRAWN_NOTE
         val density = roots.firstOrNull()?.resources?.displayMetrics?.density ?: Resources.getSystem().displayMetrics.density
-        return MainPass(windows, density, notes.toList(), System.nanoTime() - started)
+        return MainPass(windows, density, notes.toList())
     }
 
     private fun windowType(root: View): Int = (root.layoutParams as? WindowManager.LayoutParams)?.type ?: 0
@@ -286,7 +315,10 @@ internal class AndroidLayoutCapturer(
 
     private fun Long.ms(): String = "%.1f".format(this / 1_000_000.0)
 
-    private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>, val mainNanos: Long)
+    private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>)
+
+    /** 메인 스레드를 쓴 시간. 조각들의 합계, 가장 긴 조각, 조각 수. */
+    private class MainTime(val totalNanos: Long, val longestNanos: Long, val slices: Int)
 
     /** @property dimAmount 이 창이 뒤를 어둡게 하는 정도(0~1). 어둡게 하지 않으면 0 */
     private class PendingWindow(val title: String, val bounds: Rect, val root: RawView, val shot: PendingShot, val dimAmount: Float)
@@ -303,6 +335,15 @@ internal class AndroidLayoutCapturer(
 
     private companion object {
         val MAIN_TIMEOUT: Duration = 2.seconds
+
+        /**
+         * 메인 스레드를 한 번에 쓰는 시간. 노드 하나를 읽는 중에는 멈추지 않으므로 조금 넘을 수 있어, 한 프레임(16ms)의
+         * 절반으로 둔다.
+         */
+        val MAIN_SLICE: Duration = 8.milliseconds
+
+        const val REDRAWN_NOTE = "캡처하는 동안 화면이 다시 그려졌다. 노드가 많아 메인 스레드를 나눠 쓰는 사이에 바뀐 것이라, " +
+            "트리의 일부는 서로 다른 순간의 값일 수 있다"
         val COPY_TIMEOUT: Duration = 2.seconds
         const val JPEG_QUALITY = 80
     }

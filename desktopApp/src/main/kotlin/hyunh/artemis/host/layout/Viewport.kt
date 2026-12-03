@@ -74,6 +74,22 @@ fun contentArea(windows: List<WindowCapture>): ScreenArea? = windows
     .flatMap { window -> listOfNotNull(ScreenArea.of(window.bounds), window.screenshot?.let(window::screenshotArea)) }
     .reduceOrNull(ScreenArea::union)
 
+/**
+ * 하이라이트로 그릴 패널 영역. 축소해 보이면 아주 작은 노드(2×2px 등)의 하이라이트가 점보다 작아 보이지 않으므로,
+ * [minSize]보다 짧은 변은 가운데를 지킨 채 [minSize]로 늘린다. 그보다 긴 변은 그대로 둔다.
+ */
+fun highlightArea(rect: ViewRect, minSize: Float): ViewRect {
+    val (left, right) = widened(rect.left, rect.right, minSize)
+    val (top, bottom) = widened(rect.top, rect.bottom, minSize)
+    return ViewRect(left, top, right, bottom)
+}
+
+private fun widened(start: Float, end: Float, minSize: Float): Pair<Float, Float> {
+    if (end - start >= minSize) return start to end
+    val center = (start + end) / 2f
+    return center - minSize / 2f to center + minSize / 2f
+}
+
 private fun toPixel(value: Float): Int = when {
     value.isNaN() -> 0
     value >= Int.MAX_VALUE.toFloat() -> Int.MAX_VALUE

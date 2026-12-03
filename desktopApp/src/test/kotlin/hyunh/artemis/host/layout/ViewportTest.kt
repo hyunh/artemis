@@ -7,6 +7,7 @@ import hyunh.artemis.core.Screenshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.ui.geometry.Rect as ViewRect
 
 class ViewportTest {
     private fun shot(width: Int, height: Int, scale: Float) = Screenshot(ByteArray(0), width, height, scale)
@@ -60,5 +61,16 @@ class ViewportTest {
         assertEquals(1f, Viewport.fit(ScreenArea(5f, 5f, 5f, 5f), Size(800f, 600f)).scale)
         assertEquals(1f, Viewport.fit(ScreenArea.of(SCREEN), Size.Zero).scale)
         assertEquals(null, contentArea(emptyList()))
+    }
+
+    @Test
+    fun `FR-LAY-03 아주 작은 노드의 하이라이트는 가운데를 지키며 최소 크기로 늘린다`() {
+        // 2×2px 노드를 0.25배로 보이면 0.5px이다.
+        val tiny = Viewport(0.25f, 0f, 0f).toView(Rect(400, 800, 402, 802))
+        assertEquals(ViewRect(96.25f, 196.25f, 104.25f, 204.25f), highlightArea(tiny, 8f))
+        // 한쪽 변만 짧으면 그 변만 늘린다.
+        assertEquals(ViewRect(10f, 16f, 110f, 24f), highlightArea(ViewRect(10f, 19f, 110f, 21f), 8f))
+        // 충분히 크면 그대로다.
+        assertEquals(ViewRect(0f, 0f, 50f, 50f), highlightArea(ViewRect(0f, 0f, 50f, 50f), 8f))
     }
 }

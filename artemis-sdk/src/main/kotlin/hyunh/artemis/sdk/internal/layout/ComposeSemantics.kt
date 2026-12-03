@@ -39,11 +39,11 @@ internal object ComposeSemantics {
 
     /**
      * [view]의 semantics 루트들. 메인 스레드에서 부른다. 노드마다 [budget]을 하나씩 쓰고, 다 쓰면 그 아래는 빠진다.
-     * 좌표는 Compose 루트(=[view]) 기준이다.
+     * 노드를 읽기 전마다 [checkpoint]를 불러, 거기서 멈췄다 이어 할 수 있다. 좌표는 Compose 루트(=[view]) 기준이다.
      */
-    fun snapshot(view: View, budget: NodeBudget): List<RawSemantics> {
+    suspend fun snapshot(view: View, budget: NodeBudget, checkpoint: Checkpoint): List<RawSemantics> {
         val owner = (view as ViewRootForTest).semanticsOwner
-        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget)?.toRaw())
+        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget, checkpoint)?.toRaw())
     }
 
     /** 메인 스레드에서 떠 온 노드 하나. 설정은 사본이다. */
@@ -58,7 +58,8 @@ internal object ComposeSemantics {
         fun toRaw(): RawSemantics = RawSemantics(left, top, right, bottom, { attributesOf(this) }, children.map { it.toRaw() })
     }
 
-    private fun copy(node: SemanticsNode, budget: NodeBudget): Copied? {
+    private suspend fun copy(node: SemanticsNode, budget: NodeBudget, checkpoint: Checkpoint): Copied? {
+        checkpoint.checkpoint()
         if (!budget.take()) return null
         // 창 기준(boundsInWindow)은 노드마다 창 변환을 다시 계산해 더 느리다. 화면 좌표로 옮기는 것은 조립할 때 한다.
         // boundsInRoot는 조상의 클리핑을 반영해, 스크롤로 밖에 나간 노드가 크기 0으로 온다. View처럼 실제 위치와
@@ -71,7 +72,7 @@ internal object ComposeSemantics {
             top = position.y,
             right = position.x + size.width,
             bottom = position.y + size.height,
-            children = node.children.mapNotNull { copy(it, budget) },
+            children = node.children.mapNotNull { copy(it, budget, checkpoint) },
         )
     }
 

@@ -63,6 +63,7 @@ import hyunh.artemis.host.layout.PointPick
 import hyunh.artemis.host.layout.TreeRow
 import hyunh.artemis.host.layout.Viewport
 import hyunh.artemis.host.layout.contentArea
+import hyunh.artemis.host.layout.highlightArea
 import hyunh.artemis.host.layout.nodesAt
 import hyunh.artemis.host.layout.screenshotArea
 import kotlin.math.roundToInt
@@ -83,6 +84,9 @@ internal fun treeContentWidth(maxDepth: Int): Dp = maxOf(TREE_WIDTH, indentOf(ma
 
 private val WINDOW_OUTLINE = Color(0xFF9E9E9E)
 private val HIGHLIGHT = Color(0xFF1E88E5)
+
+/** 하이라이트의 최소 한 변. 아주 작은 노드도 고른 것이 보인다. */
+private val HIGHLIGHT_MIN_SIZE = 8.dp
 
 /** 캡처 막대, 노드 트리, 스크린샷, 속성 패널. */
 @Composable
@@ -292,7 +296,7 @@ private fun ScreenshotCanvas(
             }
         }
         selected?.let(snapshot.tree::node)?.let { node ->
-            val rect = viewport.toView(node.bounds)
+            val rect = highlightArea(viewport.toView(node.bounds), HIGHLIGHT_MIN_SIZE.toPx())
             drawRect(HIGHLIGHT.copy(alpha = 0.25f), rect.topLeft, rect.size)
             outline(rect, HIGHLIGHT, 2f)
         }

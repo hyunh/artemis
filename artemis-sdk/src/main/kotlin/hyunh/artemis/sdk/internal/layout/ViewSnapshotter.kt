@@ -12,13 +12,19 @@ import hyunh.artemis.core.ViewAttributes
  * View 트리를 값으로 복사한다. 메인 스레드에서 부르고, 값을 읽기만 한다. 가공은 메인 스레드 밖의 [TreeAssembler]가 한다.
  *
  * @param notes 캡처의 참고 사항을 더할 곳
+ * @param checkpoint 노드를 하나 읽기 전마다 부른다. 메인 스레드를 오래 붙잡지 않도록 여기서 멈췄다 이어 할 수 있다
  */
-internal class ViewSnapshotter(private val budget: NodeBudget, private val notes: MutableCollection<String>) {
+internal class ViewSnapshotter(
+    private val budget: NodeBudget,
+    private val notes: MutableCollection<String>,
+    private val checkpoint: Checkpoint,
+) {
     private val composeAvailable = ComposeSupport.available
     private val onScreen = IntArray(2)
 
     /** [view]와 그 자손. 노드 수 상한에 닿았으면 `null`. */
-    fun snapshot(view: View): RawView? {
+    suspend fun snapshot(view: View): RawView? {
+        checkpoint.checkpoint()
         if (!budget.take()) return null
         view.getLocationOnScreen(onScreen)
         val left = onScreen[0]
@@ -42,7 +48,7 @@ internal class ViewSnapshotter(private val budget: NodeBudget, private val notes
         var semantics = emptyList<RawSemantics>()
         if (role == ViewRole.ComposeRoot) {
             try {
-                semantics = ComposeSemantics.snapshot(view, budget)
+                semantics = ComposeSemantics.snapshot(view, budget, checkpoint)
             } catch (t: Throwable) {
                 // 지원 하한과 다른 Compose 버전에서 API가 달라진 경우 등. View 트리는 그대로 보낸다.
                 role = ViewRole.Plain
