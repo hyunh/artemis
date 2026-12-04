@@ -30,6 +30,8 @@ const val ARTEMIS_SOCKET_NAME = "artemis"
 data class ConnectionSettings(
     /** 시도가 실패하거나 연결을 잃은 뒤 다음 시도까지 기다리는 시간. */
     val retryInterval: Duration = 1.seconds,
+    /** 앱이 응답하지 않는 시도가 이어질 때 늘려 가는 대기 시간의 상한. [retryDelay] 참조. */
+    val maxUnresponsiveRetryInterval: Duration = 8.seconds,
     /** 연결된 동안 기기 목록을 다시 읽는 주기. */
     val devicePollInterval: Duration = 2.seconds,
     val sessionTimings: SessionTimings = SessionTimings(),
@@ -86,27 +88,29 @@ class ConnectionController(
 
     private suspend fun connectLoop() {
         val forwarding = Forwarding()
+        var unresponsiveInARow = 0
         try {
             while (true) {
                 apply(ConnectionEvent.AttemptStarted)
-                try {
+                val problem = try {
                     attempt(forwarding)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: AttemptAborted) {
-                    apply(ConnectionEvent.AttemptFailed(e.problem))
+                    e.problem.also { apply(ConnectionEvent.AttemptFailed(it)) }
                 } catch (e: Exception) {
-                    apply(ConnectionEvent.AttemptFailed(ConnectionProblem.Unexpected(e.toString())))
+                    ConnectionProblem.Unexpected(e.toString()).also { apply(ConnectionEvent.AttemptFailed(it)) }
                 }
-                delay(settings.retryInterval)
+                unresponsiveInARow = if (problem == ConnectionProblem.HandshakeTimeout) unresponsiveInARow + 1 else 0
+                delay(settings.retryDelay(unresponsiveInARow))
             }
         } finally {
             withContext(NonCancellable) { forwarding.release() }
         }
     }
 
-    /** 연결 시도 하나. 연결됐다면 세션이 끝날 때 돌아온다. */
-    private suspend fun attempt(forwarding: Forwarding) {
+    /** 연결 시도 하나. 연결됐다면 세션이 끝날 때 돌아온다. 끝난 이유를 상태에 반영하고 돌려준다. */
+    private suspend fun attempt(forwarding: Forwarding): ConnectionProblem {
         val devices = adbCall { adb.devices() }
         _devices.value = devices
         val device = chooseTarget(devices)
@@ -144,6 +148,7 @@ class ConnectionController(
             }
             val problem = end.toProblem()
             apply(if (connected) ConnectionEvent.SessionEnded(problem) else ConnectionEvent.AttemptFailed(problem))
+            return problem
         } finally {
             requests.close()
             transport.close()
@@ -205,6 +210,23 @@ class ConnectionController(
         }
     }
 }
+
+/**
+ * 다음 시도까지 기다릴 시간. [unresponsiveInARow]는 앱이 핸드셰이크에 응답하지 않은 시도가 연달아 몇 번인지다.
+ *
+ * 앱이 응답하지 않는 흔한 이유는 Android가 백그라운드로 간 앱 프로세스를 정지시킨 것이다. 정지된 앱의 소켓도
+ * 커널이 접속을 대기열에 받아 두므로, 같은 간격으로 계속 시도하면 앱이 풀릴 때 처리할 접속이 쌓인다. 그래서 이때는
+ * 간격을 두 배씩 [ConnectionSettings.maxUnresponsiveRetryInterval]까지 늘린다. 앱이 실행 중이 아닌 경우 등 다른
+ * 실패는 앱이 뜨자마자 붙도록 [ConnectionSettings.retryInterval]을 그대로 쓴다.
+ */
+internal fun ConnectionSettings.retryDelay(unresponsiveInARow: Int): Duration {
+    if (unresponsiveInARow <= 1) return retryInterval
+    val doubled = retryInterval * (1L shl (unresponsiveInARow - 1).coerceAtMost(MAX_DOUBLINGS)).toDouble()
+    return minOf(doubled, maxOf(retryInterval, maxUnresponsiveRetryInterval))
+}
+
+/** 두 배로 늘리는 횟수의 상한. 넘침을 막는다. 상한 시간에는 그 전에 닿는다. */
+private const val MAX_DOUBLINGS = 20
 
 /** 세션 하나에서 아직 보내지 못한 요청을 쌓아 둘 수. 요청은 사용자가 누를 때만 생기므로 작게 둔다. */
 private const val REQUEST_CAPACITY = 16

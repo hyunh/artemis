@@ -26,6 +26,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
@@ -181,6 +182,39 @@ class ConnectionControllerTest {
         advance(settings.retryInterval)
         assertEquals(ConnectionState.Connected(phone, restarted), f.state)
         assertEquals(1, f.adb.forwards.size, "같은 기기면 포워드를 다시 걸지 않는다")
+    }
+
+    @Test
+    fun `FR-CON-05 NFR-REL-03 응답하지 않는 앱에는 재시도 간격을 늘리고 응답하면 다시 연결한다`() = runTest {
+        // 백그라운드에서 정지된 앱처럼 접속은 받지만 아무 응답도 하지 않는다.
+        val starts = mutableListOf<Long>()
+        val frozen: suspend (Transport) -> Unit = {
+            starts += currentTime
+            RawApp(it).drain()
+        }
+        val f = Fixture(this, listOf(phone)).apply { connector.app = frozen }
+        runCurrent()
+
+        advance(50.seconds)
+        assertEquals(ConnectionState.Waiting(ConnectionProblem.HandshakeTimeout), f.state)
+        // 시도마다 핸드셰이크를 5초 기다린 뒤, 1·2·4·8·8초를 쉰다.
+        val handshake = timings.handshakeTimeout.inWholeMilliseconds
+        val waits = listOf(1_000L, 2_000L, 4_000L, 8_000L, 8_000L)
+        assertEquals(waits.runningFold(0L) { at, wait -> at + handshake + wait }, starts.take(6))
+
+        // 앱이 다시 응답하면 늘어난 간격(상한 8초) 안에 연결된다.
+        f.connector.app = runningApp
+        advance(timings.handshakeTimeout + settings.maxUnresponsiveRetryInterval)
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+    }
+
+    @Test
+    fun `FR-CON-05 응답하지 않는 시도가 이어질 때만 재시도 간격을 두 배씩 상한까지 늘린다`() {
+        val delays = (0..6).map { settings.retryDelay(it) }
+        assertEquals(listOf(1, 1, 2, 4, 8, 8, 8).map { it.seconds }, delays)
+        assertEquals(8.seconds, settings.retryDelay(10_000), "넘치지 않는다")
+        // 상한이 기본 간격보다 짧으면 기본 간격을 쓴다.
+        assertEquals(3.seconds, ConnectionSettings(retryInterval = 3.seconds, maxUnresponsiveRetryInterval = 1.seconds).retryDelay(5))
     }
 
     @Test

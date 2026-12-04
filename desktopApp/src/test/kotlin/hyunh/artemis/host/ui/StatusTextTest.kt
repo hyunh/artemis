@@ -35,6 +35,14 @@ class StatusTextTest {
     )
 
     @Test
+    fun `NFR-USE-02 앱이 응답하지 않으면 백그라운드에서 정지되었을 가능성과 조치를 먼저 알려준다`() {
+        for (problem in listOf(ConnectionProblem.HandshakeTimeout, ConnectionProblem.HeartbeatTimeout)) {
+            val action = problem.toMessage().action
+            assertTrue(action.startsWith("앱이 백그라운드에 있으면") && "화면에 띄우세요" in action, "$problem: $action")
+        }
+    }
+
+    @Test
     fun `NFR-USE-02 연결 실패 원인마다 원인과 다음 조치를 알려준다`() {
         allProblems.forEach { problem ->
             val message = problem.toMessage()

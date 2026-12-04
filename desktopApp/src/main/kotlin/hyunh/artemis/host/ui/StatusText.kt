@@ -61,11 +61,11 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
     )
     ConnectionProblem.HandshakeTimeout -> ProblemMessage(
         "앱이 연결 요청에 응답하지 않았습니다.",
-        "앱이 멈췄거나 디버거 중단점에 걸려 있는지 확인하세요. 자동으로 다시 시도합니다.",
+        "$BACKGROUND_FROZEN 그렇지 않다면 앱이 멈췄거나 디버거 중단점에 걸려 있는지 확인하세요. 자동으로 다시 시도합니다.",
     )
     ConnectionProblem.HeartbeatTimeout -> ProblemMessage(
         "앱이 응답을 멈췄습니다.",
-        "앱이 멈췄거나 디버거 중단점에 걸려 있는지 확인하세요. 앱이 다시 응답하면 자동으로 연결합니다.",
+        "$BACKGROUND_FROZEN 그렇지 않다면 앱이 멈췄거나 디버거 중단점에 걸려 있는지 확인하세요. 앱이 다시 응답하면 자동으로 연결합니다.",
     )
     ConnectionProblem.ConnectionClosed -> ProblemMessage(
         "앱과의 연결이 끊겼습니다.",
@@ -80,6 +80,12 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
         "자동으로 다시 시도합니다. 계속되면 이 메시지와 함께 이슈를 남겨 주세요.",
     )
 }
+
+/**
+ * 앱이 응답하지 않을 때 가장 흔한 원인. Android 12부터는 백그라운드로 간 앱 프로세스를 시스템이 수 초 안에 정지시킨다.
+ * 앱은 살아 있고 연결도 정상이라 사용자가 원인을 짐작하기 어렵다.
+ */
+private const val BACKGROUND_FROZEN = "앱이 백그라운드에 있으면 Android가 앱을 일시 정지시켜 응답하지 못합니다. 앱을 화면에 띄우세요."
 
 /** 연결 상태 이름. 요구사항이 정한 네 가지 중 하나다. */
 val ConnectionState.label: String
