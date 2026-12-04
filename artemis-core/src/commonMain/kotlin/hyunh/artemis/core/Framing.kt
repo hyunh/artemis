@@ -2,8 +2,8 @@ package hyunh.artemis.core
 
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readByte
-import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeByte
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,6 +27,9 @@ object Framing {
 /** 길이 varint가 차지할 수 있는 최대 바이트 수 (32비트 길이). */
 private const val MAX_LENGTH_VARINT_BYTES = 5
 
+/** 프레임 중간에 스트림이 끝났다. [FrameReader] 안에서만 쓴다. */
+private class EndOfStream : Exception()
+
 /** 원인 사슬을 따라갈 최대 깊이. 순환하는 원인에 갇히지 않게 한다. */
 private const val MAX_CAUSE_DEPTH = 8
 
@@ -39,10 +42,16 @@ class ClosedLocally : Exception("이쪽이 연결을 닫았다")
 /** 스트림이 프레임 형식을 어겼다. 이 연결은 더 읽을 수 없다. */
 class FramingException(message: String) : Exception(message)
 
-/** [channel]에서 프레임을 하나씩 읽는다. */
+/**
+ * [channel]에서 프레임을 하나씩 읽는다.
+ *
+ * @param onProgress 바이트를 받을 때마다 불린다. 큰 프레임은 본문이 다 올 때까지 여러 번 불린다. 상대가 살아 있는지
+ *   메시지 단위가 아니라 바이트 단위로 판단할 때 쓴다. 읽는 코루틴에서 바로 불리므로 가벼워야 한다
+ */
 class FrameReader(
     private val channel: ByteReadChannel,
     private val maxFrameSize: Int = Framing.MAX_FRAME_SIZE,
+    private val onProgress: () -> Unit = {},
 ) {
     /**
      * 다음 프레임의 본문을 돌려준다. 프레임 경계에서 스트림이 끝나면 `null`이다. 이쪽이 연결을 닫았으면
@@ -53,12 +62,19 @@ class FrameReader(
     suspend fun read(): ByteArray? {
         val length = readLength() ?: return null
         val body = ByteArray(length)
+        var offset = 0
         try {
-            channel.readFully(body)
+            // 한 번에 다 읽지 않고 들어오는 만큼씩 읽어, 큰 프레임을 받는 동안에도 진행을 알린다.
+            while (offset < length) {
+                val count = channel.readAvailable(body, offset, length - offset)
+                if (count < 0) throw EndOfStream()
+                offset += count
+                if (count > 0) onProgress()
+            }
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             if (closedByThisSide()) return null
-            throw FramingException("프레임 본문을 읽는 중 스트림이 끝났다 (기대 ${length}바이트)")
+            throw FramingException("프레임 본문을 읽는 중 스트림이 끝났다 (기대 ${length}바이트, 받은 ${offset}바이트)")
         }
         return body
     }
@@ -80,6 +96,7 @@ class FrameReader(
                 if (index == 0 || closedByThisSide()) return null
                 throw FramingException("프레임 길이를 읽는 중 스트림이 끝났다")
             }
+            onProgress()
             result = result or ((byte and 0x7f).toLong() shl shift)
             if (byte and 0x80 == 0) {
                 if (result > maxFrameSize) throw FramingException("프레임이 너무 크다: ${result}바이트 (상한 ${maxFrameSize})")

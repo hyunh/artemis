@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -37,6 +38,25 @@ class FramingTest {
         channel.close()
         val prefix = ByteArray(2).also { channel.readFully(it) }
         assertContentEquals(byteArrayOf(0xac.toByte(), 0x02), prefix)
+    }
+
+    @Test
+    fun `FR-CON-10 큰 프레임은 본문이 들어오는 만큼 진행을 알린다`() = runTest {
+        val channel = ByteChannel()
+        var progress = 0
+        val reader = FrameReader(channel, onProgress = { progress++ })
+        val read = async { reader.read() }
+        // 길이 300(2바이트 varint)과 본문을 세 번에 나눠 보낸다.
+        channel.writeFully(byteArrayOf(0xac.toByte(), 0x02))
+        channel.flush()
+        runCurrent()
+        repeat(3) {
+            channel.writeFully(ByteArray(100) { 7 })
+            channel.flush()
+            runCurrent()
+        }
+        assertContentEquals(ByteArray(300) { 7 }, read.await())
+        assertEquals(2 + 3, progress, "길이 바이트마다, 본문 조각마다 알린다")
     }
 
     @Test

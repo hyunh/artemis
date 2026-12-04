@@ -21,7 +21,11 @@ data class SessionTimings(
     val handshakeTimeout: Duration = 5.seconds,
     /** Host가 Ping을 보내는 주기. */
     val pingInterval: Duration = 2.seconds,
-    /** Host가 Ping 하나에 대한 Pong을 기다리는 시간. 넘기면 끊김으로 판정한다. */
+    /**
+     * Host가 Ping 하나에 대한 Pong을 기다리는 시간. 이 시간 동안 SDK에게서 아무 바이트도 오지 않으면 끊김으로 판정한다.
+     * 바이트가 오는 동안에는 기다림을 연장한다. Pong은 앞서 보낸 큰 이벤트 뒤에 줄을 서므로, 느린 연결에서는 그
+     * 이벤트를 다 받을 때까지 늦을 수 있기 때문이다.
+     */
     val pongTimeout: Duration = 5.seconds,
     /** SDK가 Host로부터 아무 메시지도 받지 못한 채 기다리는 시간. 넘기면 Host가 사라진 것으로 본다. */
     val idleTimeout: Duration = 10.seconds,
@@ -73,7 +77,9 @@ class HostSession(
     private val timings: SessionTimings = SessionTimings(),
     private val outgoing: ReceiveChannel<Message>? = null,
 ) {
-    private val io = MessageIO(transport, codec)
+    /** SDK에게서 바이트가 들어왔다는 신호. 쌓지 않고 하나만 남긴다. */
+    private val activity = Channel<Unit>(Channel.CONFLATED)
+    private val io = MessageIO(transport, codec) { activity.trySend(Unit) }
 
     /**
      * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
@@ -128,10 +134,17 @@ class HostSession(
                 while (true) {
                     sequence++
                     io.send(Message.Ping(sequence))
-                    withTimeoutOrNull(timings.pongTimeout) {
-                        // 이전 Ping에 대한 늦은 Pong은 건너뛴다.
-                        while (pongs.receive() != sequence) continue
-                    } ?: return@race SessionEnd.HeartbeatTimeout
+                    // Pong을 기다린다. 그사이 바이트가 들어오면(큰 이벤트를 받는 중) 상대가 살아 있으므로 다시 기다린다.
+                    // 이전 Ping에 대한 늦은 Pong도 들어온 것이므로 다시 기다린다.
+                    while (true) {
+                        val answered = withTimeoutOrNull(timings.pongTimeout) {
+                            select<Boolean> {
+                                pongs.onReceive { it == sequence }
+                                activity.onReceive { false }
+                            }
+                        } ?: return@race SessionEnd.HeartbeatTimeout
+                        if (answered) break
+                    }
                     delay(timings.pingInterval)
                 }
                 @Suppress("UNREACHABLE_CODE")
@@ -222,9 +235,13 @@ class AppSession(
 /** `withTimeoutOrNull`의 시간 초과(null)와 스트림 끝(null 메시지)을 구분하기 위한 상자. */
 private class Received(val message: Message?)
 
-/** 프레임과 코덱을 묶어 메시지 단위로 주고받는다. */
-private class MessageIO(transport: Transport, private val codec: MessageCodec) {
-    private val reader = FrameReader(transport.input)
+/**
+ * 프레임과 코덱을 묶어 메시지 단위로 주고받는다.
+ *
+ * @param onProgress 상대에게서 바이트를 받을 때마다 불린다([FrameReader] 참조)
+ */
+private class MessageIO(transport: Transport, private val codec: MessageCodec, onProgress: () -> Unit = {}) {
+    private val reader = FrameReader(transport.input, onProgress = onProgress)
     private val writer = FrameWriter(transport.output)
 
     /** 다음 메시지. 스트림이 프레임 경계에서 끝나면 `null`. */

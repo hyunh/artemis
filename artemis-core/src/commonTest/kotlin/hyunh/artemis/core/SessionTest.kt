@@ -1,10 +1,12 @@
 package hyunh.artemis.core
 
+import io.ktor.utils.io.writeByte
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -201,6 +203,64 @@ class SessionTest {
         val start = testScheduler.currentTime
         assertEquals(SessionEnd.HeartbeatTimeout, hostEnd.await())
         assertEquals(timings.pongTimeout.inWholeMilliseconds, testScheduler.currentTime - start)
+    }
+
+    /** [peer]가 [body]를 한 프레임으로, [chunk]바이트씩 [every]마다 나눠 보낸다. 느린 연결을 흉내낸다. */
+    private suspend fun Transport.sendSlowly(body: ByteArray, chunk: Int, every: kotlin.time.Duration, upTo: Int = body.size) {
+        var length = body.size
+        while (length >= 0x80) {
+            output.writeByte(((length and 0x7f) or 0x80).toByte())
+            length = length ushr 7
+        }
+        output.writeByte(length.toByte())
+        var offset = 0
+        while (offset < upTo) {
+            val count = minOf(chunk, upTo - offset)
+            output.writeFully(body, offset, offset + count)
+            output.flush()
+            offset += count
+            delay(every)
+        }
+    }
+
+    @Test
+    fun `FR-CON-10 큰 이벤트를 느리게 받는 동안에는 Pong이 늦어도 끊김으로 판정하지 않는다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val received = Channel<Message>(Channel.UNLIMITED)
+        val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run(onMessage = { received.send(it) }) }
+        val peer = RawPeer(appSide)
+        assertIs<Message.HostHello>(peer.receive())
+        peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
+        val ping = assertIs<Message.Ping>(peer.receive())
+
+        // 큰 이벤트가 Pong보다 먼저 줄을 섰다. 다 보내는 데 Pong 대기 시간의 두 배가 넘게 걸린다.
+        val event = ("NetworkRequest|7|" + "x".repeat(12 * 1024)).encodeToByteArray()
+        appSide.sendSlowly(event, chunk = 1024, every = 1.seconds)
+        assertTrue(testScheduler.currentTime > timings.pongTimeout.inWholeMilliseconds * 2)
+        peer.send(Message.Pong(ping.sequence))
+
+        assertEquals(TestCodec.networkRequest(7), received.receive())
+        assertIs<Message.Ping>(peer.receive(), "연결이 이어져 다음 Ping이 온다")
+        assertTrue(hostEnd.isActive)
+        peer.close()
+        assertEquals(SessionEnd.Closed, hostEnd.await())
+    }
+
+    @Test
+    fun `FR-CON-10 큰 이벤트를 받다가 바이트가 끊기면 그때부터 Pong 대기 시간 뒤 끊김으로 판정한다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
+        val peer = RawPeer(appSide)
+        assertIs<Message.HostHello>(peer.receive())
+        peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
+        assertIs<Message.Ping>(peer.receive())
+
+        val event = ("NetworkRequest|7|" + "x".repeat(12 * 1024)).encodeToByteArray()
+        appSide.sendSlowly(event, chunk = 1024, every = 1.seconds, upTo = 8 * 1024)
+        // 마지막 조각은 1초 전에 왔다.
+        val lastByte = testScheduler.currentTime - 1_000
+        assertEquals(SessionEnd.HeartbeatTimeout, hostEnd.await())
+        assertEquals(lastByte + timings.pongTimeout.inWholeMilliseconds, testScheduler.currentTime)
     }
 
     @Test
