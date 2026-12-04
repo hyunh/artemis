@@ -72,6 +72,7 @@ class EndToEndTest {
             override suspend fun devices() = listOf(device)
             override suspend fun forward(serial: String, socketName: String) = forward.port
             override suspend fun removeForward(serial: String, port: Int) = Unit
+            override suspend fun removeForwards(serial: String, socketName: String) = Unit
         },
         connector = connector,
         hostVersion = "0.1.0",

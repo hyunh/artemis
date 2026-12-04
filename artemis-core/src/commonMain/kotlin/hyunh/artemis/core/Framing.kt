@@ -27,6 +27,15 @@ object Framing {
 /** 길이 varint가 차지할 수 있는 최대 바이트 수 (32비트 길이). */
 private const val MAX_LENGTH_VARINT_BYTES = 5
 
+/** 원인 사슬을 따라갈 최대 깊이. 순환하는 원인에 갇히지 않게 한다. */
+private const val MAX_CAUSE_DEPTH = 8
+
+/**
+ * 이쪽이 연결을 닫았다는 표시. [Transport.close]는 읽기 채널을 이 원인으로 취소한다. [FrameReader]는 이 원인으로 끝난
+ * 읽기를 프레임 중간이어도 오류가 아니라 스트림의 끝으로 본다. 상대가 프레임을 덜 보내고 떠난 것이 아니기 때문이다.
+ */
+class ClosedLocally : Exception("이쪽이 연결을 닫았다")
+
 /** 스트림이 프레임 형식을 어겼다. 이 연결은 더 읽을 수 없다. */
 class FramingException(message: String) : Exception(message)
 
@@ -36,9 +45,10 @@ class FrameReader(
     private val maxFrameSize: Int = Framing.MAX_FRAME_SIZE,
 ) {
     /**
-     * 다음 프레임의 본문을 돌려준다. 프레임 경계에서 스트림이 끝나면 `null`이다.
+     * 다음 프레임의 본문을 돌려준다. 프레임 경계에서 스트림이 끝나면 `null`이다. 이쪽이 연결을 닫았으면
+     * ([ClosedLocally]) 프레임 중간이어도 `null`이다.
      *
-     * @throws FramingException 프레임 중간에 스트림이 끝났거나 길이가 잘못됐을 때
+     * @throws FramingException 상대가 프레임 중간에 스트림을 끝냈거나 길이가 잘못됐을 때
      */
     suspend fun read(): ByteArray? {
         val length = readLength() ?: return null
@@ -47,10 +57,15 @@ class FrameReader(
             channel.readFully(body)
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
+            if (closedByThisSide()) return null
             throw FramingException("프레임 본문을 읽는 중 스트림이 끝났다 (기대 ${length}바이트)")
         }
         return body
     }
+
+    /** 이쪽이 연결을 닫아 채널이 [ClosedLocally]로 취소됐는지. 채널은 원인을 감싸 돌려주므로 원인 사슬을 본다. */
+    private fun closedByThisSide(): Boolean =
+        generateSequence(channel.closedCause) { it.cause }.take(MAX_CAUSE_DEPTH).any { it is ClosedLocally }
 
     private suspend fun readLength(): Int? {
         var result = 0L
@@ -62,7 +77,7 @@ class FrameReader(
                 // 상대가 채널을 취소하면 읽기가 CancellationException 계열로 실패할 수 있다.
                 // 이 코루틴이 실제로 취소된 경우만 전파하고, 나머지는 스트림의 끝으로 본다.
                 currentCoroutineContext().ensureActive()
-                if (index == 0) return null
+                if (index == 0 || closedByThisSide()) return null
                 throw FramingException("프레임 길이를 읽는 중 스트림이 끝났다")
             }
             result = result or ((byte and 0x7f).toLong() shl shift)

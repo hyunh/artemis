@@ -1,5 +1,6 @@
 package hyunh.artemis.core
 
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -256,6 +257,23 @@ class SessionTest {
 
         peer.close()
         assertEquals(SessionEnd.Closed, appEnd.await())
+    }
+
+    @Test
+    fun `FR-CON-04 큰 메시지를 받는 도중 이쪽이 연결을 닫으면 프로토콜 오류가 아니라 닫힘으로 끝난다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val host = HostSession(hostSide, TestCodec, "0.1.0", timings)
+        val app = RawPeer(appSide)
+        val hostEnd = async { host.run() }
+        assertIs<Message.HostHello>(app.receive())
+        app.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
+        // 길이 1000짜리 프레임의 앞부분만 보낸다. Host는 본문을 마저 기다린다.
+        appSide.output.writeFully(byteArrayOf(0xe8.toByte(), 0x07, 1, 2, 3))
+        appSide.output.flush()
+        testScheduler.runCurrent()
+
+        hostSide.close()
+        assertEquals(SessionEnd.Closed, hostEnd.await())
     }
 
     @Test

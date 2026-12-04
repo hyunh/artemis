@@ -192,7 +192,19 @@ class ConnectionController(
         suspend fun portFor(target: String): Int {
             if (serial == target) return port
             release()
-            port = adbCall { adb.forward(target, ARTEMIS_SOCKET_NAME) }
+            port = try {
+                adbCall { adb.forward(target, ARTEMIS_SOCKET_NAME) }
+            } catch (e: CancellationException) {
+                // adb 서버가 포워드를 만든 뒤에 취소됐을 수 있다. 포트를 받지 못해 하나만 지울 수 없으므로, 이 기기의
+                // Artemis 포워드를 찾아 모두 지운다. 이 Host가 이 기기에 건 다른 포워드는 위에서 이미 지웠다.
+                withContext(NonCancellable) {
+                    try {
+                        adb.removeForwards(target, ARTEMIS_SOCKET_NAME)
+                    } catch (_: Exception) {
+                    }
+                }
+                throw e
+            }
             serial = target
             return port
         }

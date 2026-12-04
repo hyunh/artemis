@@ -82,6 +82,35 @@ class AdbClientTest {
     }
 
     @Test
+    fun `FR-CON-01 포트를 모르는 포워드는 목록에서 그 기기의 그 소켓으로 가는 것만 찾아 지운다`() = runTest {
+        val list = """
+            R58M123 tcp:55065 localabstract:artemis
+            R58M123 tcp:9222 localabstract:chrome_devtools_remote
+            emulator-5554 tcp:55066 localabstract:artemis
+            R58M123 tcp:55067 localabstract:artemis
+            R58M123 localabstract:foo tcp:1234
+
+        """.trimIndent()
+        val commands = mutableListOf<List<String>>()
+        val runner = CommandRunner { command ->
+            commands += command
+            CommandResult(0, if ("--list" in command) list else "", "")
+        }
+
+        client(runner).removeForwards("R58M123", "artemis")
+
+        val adb = adbPath.toString()
+        assertEquals(
+            listOf(
+                listOf(adb, "forward", "--list"),
+                listOf(adb, "-s", "R58M123", "forward", "--remove", "tcp:55065"),
+                listOf(adb, "-s", "R58M123", "forward", "--remove", "tcp:55067"),
+            ),
+            commands,
+        )
+    }
+
+    @Test
     fun `NFR-USE-02 adb가 실패하면 adb가 남긴 메시지를 담아 알린다`() = runTest {
         val runner = FakeRunner(CommandResult(1, "", "error: device 'xyz' not found\n"))
         val e = assertFailsWith<AdbException.CommandFailed> { client(runner).forward("xyz", "artemis") }

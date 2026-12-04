@@ -21,6 +21,7 @@ import hyunh.artemis.proto.ProtobufMessageCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -54,6 +55,9 @@ class ConnectionControllerTest {
     private class FakeAdb(var devices: List<Device>) : Adb {
         var devicesFailure: Exception? = null
 
+        /** 참이면 forward가 포워드를 만든 뒤 포트를 돌려주지 않고 멈춘다. 그 사이에 취소되는 경우를 흉내낸다. */
+        var hangAfterForward = false
+
         /** 지금 걸려 있는 포워드: 포트 → serial. */
         val forwards = mutableMapOf<Int, String>()
         private var nextPort = 50000
@@ -65,7 +69,14 @@ class ConnectionControllerTest {
 
         override suspend fun forward(serial: String, socketName: String): Int {
             check(socketName == ARTEMIS_SOCKET_NAME)
-            return nextPort++.also { forwards[it] = serial }
+            val port = nextPort++.also { forwards[it] = serial }
+            if (hangAfterForward) awaitCancellation()
+            return port
+        }
+
+        override suspend fun removeForwards(serial: String, socketName: String) {
+            check(socketName == ARTEMIS_SOCKET_NAME)
+            forwards.values.removeAll { it == serial }
         }
 
         override suspend fun removeForward(serial: String, port: Int) {
@@ -215,6 +226,23 @@ class ConnectionControllerTest {
         assertEquals(8.seconds, settings.retryDelay(10_000), "넘치지 않는다")
         // 상한이 기본 간격보다 짧으면 기본 간격을 쓴다.
         assertEquals(3.seconds, ConnectionSettings(retryInterval = 3.seconds, maxUnresponsiveRetryInterval = 1.seconds).retryDelay(5))
+    }
+
+    @Test
+    fun `FR-CON-01 포워드를 거는 도중 취소되면 만들어졌을 수 있는 포워드를 찾아 지운다`() = runTest {
+        val f = Fixture(this, listOf(phone, tablet)).apply {
+            adb.hangAfterForward = true
+            controller.select(phone.serial)
+        }
+        runCurrent()
+        assertEquals(mapOf(50000 to phone.serial), f.adb.forwards, "포워드는 만들어졌지만 Host는 포트를 받지 못했다")
+
+        // 기기를 바꾸면 진행 중인 시도가 취소된다.
+        f.adb.hangAfterForward = false
+        f.controller.select(tablet.serial)
+        advance(settings.retryInterval)
+        assertEquals(mapOf(50001 to tablet.serial), f.adb.forwards)
+        assertEquals(ConnectionState.Connected(tablet, appInfo), f.state)
     }
 
     @Test

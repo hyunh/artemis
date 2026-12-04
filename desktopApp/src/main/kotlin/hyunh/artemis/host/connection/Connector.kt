@@ -1,5 +1,6 @@
 package hyunh.artemis.host.connection
 
+import hyunh.artemis.core.ClosedLocally
 import hyunh.artemis.core.Transport
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.Socket
@@ -29,5 +30,8 @@ private class SocketTransport(private val socket: Socket) : Transport {
     override val input = socket.openReadChannel()
     override val output = socket.openWriteChannel(autoFlush = false)
 
-    override fun close() = socket.close()
+    override fun close() {
+        input.cancel(ClosedLocally())
+        socket.close()
+    }
 }

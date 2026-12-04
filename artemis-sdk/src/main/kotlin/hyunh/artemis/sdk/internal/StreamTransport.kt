@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk.internal
 
+import hyunh.artemis.core.ClosedLocally
 import hyunh.artemis.core.Transport
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
@@ -57,7 +58,7 @@ internal class StreamTransport(
         }
         // 소켓을 닫아 블록된 read()(와 막힌 write())를 깨운다. 그다음 채널을 취소해 세션 쪽 읽기·쓰기를 끝낸다.
         connection.close()
-        inbound.cancel(null)
+        inbound.cancel(ClosedLocally())
         outbound.cancel(null)
     }
 

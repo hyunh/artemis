@@ -47,6 +47,14 @@ interface Adb {
 
     /** @throws AdbException */
     suspend fun removeForward(serial: String, port: Int)
+
+    /**
+     * [serial] 기기의 abstract 소켓 [socketName]으로 가는 포워드를 모두 지운다. 포트를 모르는 포워드(만들다 취소되어
+     * 포트를 받지 못한 것)를 치울 때 쓴다. 다른 기기나 다른 소켓으로 가는 포워드는 건드리지 않는다.
+     *
+     * @throws AdbException
+     */
+    suspend fun removeForwards(serial: String, socketName: String)
 }
 
 /**
@@ -71,6 +79,13 @@ class AdbClient(
         adb("-s", serial, "forward", "--remove", "tcp:$port")
     }
 
+    override suspend fun removeForwards(serial: String, socketName: String) {
+        val remote = "localabstract:$socketName"
+        parseForwards(adb("forward", "--list"))
+            .filter { it.serial == serial && it.remote == remote }
+            .forEach { removeForward(serial, it.port) }
+    }
+
     private suspend fun adb(vararg args: String): String {
         val path = locate() ?: throw AdbException.NotFound()
         val result = try {
@@ -84,6 +99,24 @@ class AdbClient(
         }
         return result.stdout
     }
+}
+
+/** `adb forward --list`의 한 줄. PC 쪽이 TCP 포트인 것만 담는다. */
+internal data class Forward(val serial: String, val port: Int, val remote: String)
+
+/**
+ * `adb forward --list`의 출력을 해석한다. 한 줄이 `<serial> tcp:<port> <기기 쪽>`이다. 해석할 수 없는 줄은 건너뛴다.
+ *
+ * ```
+ * R58M123 tcp:55065 localabstract:artemis
+ * emulator-5554 tcp:9222 localabstract:chrome_devtools_remote
+ * ```
+ */
+internal fun parseForwards(output: String): List<Forward> = output.lines().mapNotNull { line ->
+    val tokens = line.trim().split(Regex("\\s+"))
+    if (tokens.size != 3) return@mapNotNull null
+    val port = tokens[1].removePrefix("tcp:").takeIf { tokens[1].startsWith("tcp:") }?.toIntOrNull() ?: return@mapNotNull null
+    Forward(tokens[0], port, tokens[2])
 }
 
 /**

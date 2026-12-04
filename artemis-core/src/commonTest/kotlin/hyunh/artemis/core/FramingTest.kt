@@ -3,10 +3,15 @@ package hyunh.artemis.core
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readFully
+import io.ktor.utils.io.writeByte
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class FramingTest {
@@ -32,6 +37,37 @@ class FramingTest {
         channel.close()
         val prefix = ByteArray(2).also { channel.readFully(it) }
         assertContentEquals(byteArrayOf(0xac.toByte(), 0x02), prefix)
+    }
+
+    @Test
+    fun `FR-CON-04 이쪽이 채널을 닫으면 프레임 중간이어도 스트림의 끝이다`() = runTest {
+        // 길이 1000을 약속하고 일부만 온 상태에서 이쪽이 연결을 닫는다.
+        val channel = ByteChannel()
+        channel.writeFully(byteArrayOf(0xe8.toByte(), 0x07, 1, 2, 3))
+        channel.flush()
+        val reader = FrameReader(channel)
+        val read = async { reader.read() }
+        runCurrent()
+        channel.cancel(ClosedLocally())
+        assertNull(read.await())
+
+        // 길이 varint 중간이어도 같다.
+        val half = ByteChannel()
+        half.writeByte(0xe8.toByte())
+        half.flush()
+        val readHalf = async { FrameReader(half).read() }
+        runCurrent()
+        half.cancel(ClosedLocally())
+        assertNull(readHalf.await())
+
+        // 다른 원인으로 취소된 것은 이쪽이 닫은 것으로 보지 않는다.
+        val other = ByteChannel()
+        other.writeFully(byteArrayOf(5, 1))
+        other.flush()
+        val readOther = async { runCatching { FrameReader(other).read() } }
+        runCurrent()
+        other.cancel(IllegalStateException("peer reset"))
+        assertIs<FramingException>(readOther.await().exceptionOrNull())
     }
 
     @Test

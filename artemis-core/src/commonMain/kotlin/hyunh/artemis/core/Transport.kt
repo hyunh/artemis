@@ -14,7 +14,10 @@ interface Transport {
     val input: ByteReadChannel
     val output: ByteWriteChannel
 
-    /** 양방향을 모두 닫는다. 여러 번 불러도 된다. */
+    /**
+     * 양방향을 모두 닫는다. 여러 번 불러도 된다. 구현은 [input]을 [ClosedLocally]로 취소해, 읽던 세션이 이쪽이
+     * 닫은 것을 알게 한다.
+     */
     fun close()
 }
 
@@ -35,6 +38,6 @@ private class InMemoryTransport(
     override fun close() {
         // output을 닫으면 상대는 남은 바이트를 읽은 뒤 EOF를 본다. input을 취소하면 상대의 쓰기가 실패한다.
         output.close()
-        input.cancel(null)
+        input.cancel(ClosedLocally())
     }
 }

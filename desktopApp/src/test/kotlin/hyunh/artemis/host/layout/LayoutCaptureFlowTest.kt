@@ -53,6 +53,7 @@ class LayoutCaptureFlowTest {
         override suspend fun devices() = listOf(device)
         override suspend fun forward(serial: String, socketName: String) = 50000
         override suspend fun removeForward(serial: String, port: Int) = Unit
+        override suspend fun removeForwards(serial: String, socketName: String) = Unit
     }
 
     private class InMemoryConnector(private val scope: CoroutineScope, var app: suspend (Transport) -> Unit) : Connector {
