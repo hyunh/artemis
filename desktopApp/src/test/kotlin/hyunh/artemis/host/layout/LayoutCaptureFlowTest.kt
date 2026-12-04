@@ -51,6 +51,7 @@ class LayoutCaptureFlowTest {
 
     private class OneDeviceAdb(private val device: Device) : Adb {
         override suspend fun devices() = listOf(device)
+        override suspend fun listeningSockets(serial: String) = listOf("artemis_com.example.app_0")
         override suspend fun forward(serial: String, socketName: String) = 50000
         override suspend fun removeForward(serial: String, port: Int) = Unit
         override suspend fun removeForwards(serial: String, socketName: String) = Unit

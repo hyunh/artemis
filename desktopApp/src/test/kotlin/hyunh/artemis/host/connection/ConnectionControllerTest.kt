@@ -7,6 +7,7 @@ import hyunh.artemis.core.FrameReader
 import hyunh.artemis.core.FrameWriter
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.SessionTimings
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.core.Transport
 import hyunh.artemis.core.inMemoryTransportPair
 import hyunh.artemis.host.adb.Adb
@@ -55,6 +56,12 @@ class ConnectionControllerTest {
     private class FakeAdb(var devices: List<Device>) : Adb {
         var devicesFailure: Exception? = null
 
+        /** 기기마다 listen 중인 소켓. 기본은 모든 기기에서 [APP] 하나다. */
+        var sockets: (String) -> List<String> = { listOf(APP.value, "chrome_devtools_remote") }
+
+        /** 지금 걸려 있는 포워드의 기기 쪽 소켓: 포트 → 소켓 이름. */
+        val forwardedSockets = mutableMapOf<Int, String>()
+
         /** 참이면 forward가 포워드를 만든 뒤 포트를 돌려주지 않고 멈춘다. 그 사이에 취소되는 경우를 흉내낸다. */
         var hangAfterForward = false
 
@@ -67,16 +74,20 @@ class ConnectionControllerTest {
             return devices
         }
 
+        override suspend fun listeningSockets(serial: String): List<String> = sockets(serial)
+
         override suspend fun forward(serial: String, socketName: String): Int {
-            check(socketName == ARTEMIS_SOCKET_NAME)
-            val port = nextPort++.also { forwards[it] = serial }
+            check(SocketName.parse(socketName) != null) { "Artemis 소켓이 아닌 곳에 포워드를 걸었다: $socketName" }
+            val port = nextPort++.also {
+                forwards[it] = serial
+                forwardedSockets[it] = socketName
+            }
             if (hangAfterForward) awaitCancellation()
             return port
         }
 
         override suspend fun removeForwards(serial: String, socketName: String) {
-            check(socketName == ARTEMIS_SOCKET_NAME)
-            forwards.values.removeAll { it == serial }
+            forwards.entries.removeAll { (port, forwarded) -> forwarded == serial && forwardedSockets[port] == socketName }
         }
 
         override suspend fun removeForward(serial: String, port: Int) {
@@ -144,6 +155,76 @@ class ConnectionControllerTest {
     private fun TestScope.advance(duration: Duration) {
         advanceTimeBy(duration)
         runCurrent()
+    }
+
+    @Test
+    fun `FR-CON-06 SDK를 탑재한 앱이 하나면 그 앱의 소켓으로 연결한다`() = runTest {
+        val f = start()
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+        assertEquals(listOf(APP), f.controller.apps.value, "Artemis가 아닌 소켓은 목록에 없다")
+        assertEquals(APP, f.controller.targetApp.value)
+        assertEquals(mapOf(50000 to APP.value), f.adb.forwardedSockets)
+    }
+
+    @Test
+    fun `FR-CON-06 같은 앱이 여러 사용자 공간에서 실행 중이면 사용자가 고를 때까지 기다리고 고른 앱에 연결한다`() = runTest {
+        val dual = SocketName(APP.packageName, 95)
+        val f = Fixture(this, listOf(phone)).apply { adb.sockets = { listOf(dual.value, APP.value) } }
+        runCurrent()
+        assertEquals(ConnectionState.Waiting(ConnectionProblem.AppSelectionRequired), f.state)
+        assertEquals(listOf(APP, dual), f.controller.apps.value, "사용자 ID 순서다")
+        assertEquals(null, f.controller.targetApp.value)
+        assertEquals(emptyList(), f.connector.ports, "고르기 전에는 접속하지 않는다")
+
+        f.controller.selectApp(dual)
+        runCurrent()
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+        assertEquals(dual, f.controller.targetApp.value)
+        assertEquals(listOf(dual.value), f.adb.forwardedSockets.values.toList())
+    }
+
+    @Test
+    fun `FR-CON-06 연결 중 다른 앱을 고르면 이전 포워드를 지우고 새 앱에 연결한다`() = runTest {
+        val other = SocketName("com.example.other", 0)
+        val f = Fixture(this, listOf(phone)).apply { adb.sockets = { listOf(APP.value, other.value) } }
+        f.controller.selectApp(APP)
+        runCurrent()
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+
+        f.controller.selectApp(other)
+        runCurrent()
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+        assertEquals(other, f.controller.targetApp.value)
+        assertEquals(mapOf(50001 to other.value), f.adb.forwardedSockets.filterKeys { it in f.adb.forwards })
+    }
+
+    @Test
+    fun `FR-CON-06 고른 앱이 사라지면 그 앱을 기다린다`() = runTest {
+        val dual = SocketName(APP.packageName, 95)
+        val f = Fixture(this, listOf(phone)).apply {
+            adb.sockets = { listOf(APP.value, dual.value) }
+            controller.selectApp(dual)
+        }
+        runCurrent()
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+
+        f.adb.sockets = { listOf(APP.value) }
+        f.connector.lastAppSide!!.close()
+        advance(settings.retryInterval)
+        assertEquals(ConnectionState.Reconnecting(phone, appInfo, ConnectionProblem.SelectedAppMissing(dual)), f.state)
+    }
+
+    @Test
+    fun `FR-CON-09 SDK 소켓이 하나도 없으면 접속하지 않고 앱 미실행으로 판정한다`() = runTest {
+        val f = Fixture(this, listOf(phone)).apply { adb.sockets = { listOf("chrome_devtools_remote") } }
+        runCurrent()
+        assertEquals(ConnectionState.Waiting(ConnectionProblem.AppNotRunning), f.state)
+        assertEquals(emptyList(), f.connector.ports)
+        assertEquals(emptyMap(), f.adb.forwards)
+
+        f.adb.sockets = { listOf(APP.value) }
+        advance(settings.retryInterval)
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
     }
 
     @Test
@@ -533,5 +614,10 @@ class ConnectionControllerTest {
         assertEquals(1, f.adb.forwards.size)
         f.job.cancelAndJoin()
         assertEquals(emptyMap(), f.adb.forwards)
+    }
+
+    private companion object {
+        /** 기기에서 SDK가 연 소켓. */
+        val APP = SocketName("com.example.app", 0)
     }
 }

@@ -2,6 +2,7 @@ package hyunh.artemis.host.connection
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.SessionEnd
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
 
 /**
@@ -47,8 +48,14 @@ sealed interface ConnectionProblem {
     /** 포워드한 포트로 TCP 접속을 하지 못했다. */
     data class ConnectFailed(val detail: String) : ConnectionProblem
 
-    /** 접속은 됐지만 핸드셰이크 전에 끊겼다. 기기에서 SDK가 소켓을 열고 있지 않다. */
+    /** 기기에서 SDK가 소켓을 열고 있지 않다. 소켓이 없거나, 접속은 됐지만 핸드셰이크 전에 끊겼다. */
     data object AppNotRunning : ConnectionProblem
+
+    /** SDK를 탑재한 앱이 여럿(다른 사용자 공간의 같은 앱 포함)이라 사용자가 골라야 한다. */
+    data object AppSelectionRequired : ConnectionProblem
+
+    /** 사용자가 고른 앱이 지금 기기에서 실행 중이 아니다. */
+    data class SelectedAppMissing(val app: SocketName) : ConnectionProblem
 
     data class VersionMismatch(val hostVersion: Int, val appVersion: Int) : ConnectionProblem
 

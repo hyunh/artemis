@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk.internal
 
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Adb
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
@@ -70,6 +71,7 @@ class EndToEndTest {
     private val controller = ConnectionController(
         adb = object : Adb {
             override suspend fun devices() = listOf(device)
+            override suspend fun listeningSockets(serial: String) = listOf(SocketName(testAppInfo.packageName, 0).value)
             override suspend fun forward(serial: String, socketName: String) = forward.port
             override suspend fun removeForward(serial: String, port: Int) = Unit
             override suspend fun removeForwards(serial: String, socketName: String) = Unit
@@ -280,7 +282,7 @@ class EndToEndTest {
 }
 
 /**
- * `adb forward tcp:<port> localabstract:artemis`를 흉내 낸다.
+ * `adb forward tcp:<port> localabstract:<소켓 이름>`을 흉내 낸다.
  *
  * PC 쪽 포트는 늘 열려 있다. 접속이 오면 [devicePort]가 있을 때 그쪽으로 바이트를 넘기고,
  * 없으면(앱이 실행 중이 아니면) 받자마자 닫는다.

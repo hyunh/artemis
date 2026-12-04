@@ -2,6 +2,7 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.SocketName
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import org.junit.Assume.assumeTrue
@@ -32,11 +33,19 @@ class LayoutCaptureDeviceProbe {
         port?.let { runCatching { adb("forward", "--remove", "tcp:$it") } }
     }
 
+    /** 주 사용자(0)에서 SDK가 연 소켓. 듀얼 앱 등 다른 사용자 공간의 앱은 고르지 않는다. */
+    private fun appSocket(): String = adb("shell", "cat", "/proc/net/unix").lineSequence()
+        .mapNotNull { line -> line.trim().substringAfterLast(' ').takeIf { it.startsWith("@") }?.removePrefix("@") }
+        .mapNotNull(SocketName::parse)
+        .firstOrNull { it.userId == 0 }
+        ?.value
+        ?: error("기기의 주 사용자에서 SDK를 붙인 앱이 실행 중이 아니다")
+
     @Test
     fun `실기기에서 레이아웃을 캡처한다`() {
         assumeTrue(System.getProperty("artemis.device") == "true")
         val out = File(System.getProperty("artemis.device.out")).apply { deleteRecursively(); mkdirs() }
-        val localPort = adb("forward", "tcp:0", "localabstract:artemis").trim().toInt().also { port = it }
+        val localPort = adb("forward", "tcp:0", "localabstract:${appSocket()}").trim().toInt().also { port = it }
 
         TestHost(localPort).use { host ->
             val requests = Channel<Message>(Channel.UNLIMITED)

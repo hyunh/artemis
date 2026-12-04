@@ -82,6 +82,27 @@ class AdbClientTest {
     }
 
     @Test
+    fun `FR-CON-06 기기의 unix 소켓 목록에서 listen 중인 abstract 소켓만 읽는다`() = runTest {
+        val output = """
+            Num       RefCount Protocol Flags    Type St Inode Path
+            0000000000000000: 00000002 00000000 00010000 0001 01 8926025 @artemis_com.example.app_0
+            0000000000000000: 00000003 00000000 00000000 0001 03 8926100 @artemis_com.example.app_0
+            0000000000000000: 00000002 00000000 00010000 0001 01 8926030 @artemis_com.example.app_95
+            0000000000000000: 00000002 00000000 00010000 0001 01 13000 /dev/socket/zygote
+            0000000000000000: 00000002 00000000 00010000 0001 01 13001 @chrome_devtools_remote
+            0000000000000000: 00000002 00000000 00010000 0001 01 13002
+            0000000000000000: 00000002 00000000 00000000 0002 01 13003 @not_listening
+
+        """.trimIndent()
+        val runner = FakeRunner(CommandResult(0, output, ""))
+
+        val sockets = client(runner).listeningSockets("R58M123")
+
+        assertEquals(listOf(adbPath.toString(), "-s", "R58M123", "shell", "cat", "/proc/net/unix"), runner.commands.single())
+        assertEquals(listOf("artemis_com.example.app_0", "artemis_com.example.app_95", "chrome_devtools_remote"), sockets)
+    }
+
+    @Test
     fun `FR-CON-01 포트를 모르는 포워드는 목록에서 그 기기의 그 소켓으로 가는 것만 찾아 지운다`() = runTest {
         val list = """
             R58M123 tcp:55065 localabstract:artemis

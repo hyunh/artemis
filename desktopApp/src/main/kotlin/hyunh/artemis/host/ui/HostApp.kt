@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.ConnectionController
 import hyunh.artemis.host.connection.ConnectionState
@@ -46,16 +47,21 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
     val target by controller.target.collectAsState()
+    val apps by controller.apps.collectAsState()
+    val targetApp by controller.targetApp.collectAsState()
     val entries by network.entries.collectAsState()
     val layoutState by layout.state.collectAsState()
     HostScreen(
         state = state,
         devices = devices,
         target = target,
+        apps = apps,
+        targetApp = targetApp,
         entries = entries,
         layout = layoutState,
         captureTimeout = layout.timeout,
         onSelectDevice = controller::select,
+        onSelectApp = controller::selectApp,
         onClear = network::clear,
         onCapture = layout::capture,
     )
@@ -83,10 +89,13 @@ fun HostScreen(
     onClear: () -> Unit,
     onCapture: () -> Unit,
     initialFeature: Feature = Feature.Network,
+    apps: List<SocketName> = emptyList(),
+    targetApp: SocketName? = null,
+    onSelectApp: (SocketName) -> Unit = {},
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
     Column(Modifier.fillMaxSize()) {
-        StatusBar(state, devices, target, onSelectDevice)
+        StatusBar(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
         HorizontalDivider()
         FeatureTabs(feature, onSelect = { feature = it })
         HorizontalDivider()
@@ -135,6 +144,9 @@ private fun StatusBar(
     devices: List<Device>,
     target: Device?,
     onSelectDevice: (String) -> Unit,
+    apps: List<SocketName>,
+    targetApp: SocketName?,
+    onSelectApp: (SocketName) -> Unit,
 ) {
     Surface(tonalElevation = 2.dp) {
         Row(
@@ -144,7 +156,7 @@ private fun StatusBar(
         ) {
             StatusIndicator(state)
             DeviceSelector(devices, target, onSelectDevice)
-            AppSummary(state)
+            AppSelector(state, apps, targetApp, onSelectApp)
         }
     }
 }
@@ -192,17 +204,43 @@ private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevic
     }
 }
 
+/**
+ * 대상 앱과 그 정보. 기기에 SDK를 탑재한 앱이 있으면 목록에서 고를 수 있다. 목록은 소켓 이름에서 읽은 패키지명과
+ * 사용자 ID이고, 버전은 연결해야 알 수 있어 연결됐거나 마지막으로 연결됐던 앱의 것을 뒤에 붙인다.
+ */
 @Composable
-private fun AppSummary(state: ConnectionState) {
+private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetApp: SocketName?, onSelectApp: (SocketName) -> Unit) {
     val app = state.app
     val dimmed = state !is ConnectionState.Connected
+    val dimColor = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("앱", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = app?.let { "${it.packageName} · ${it.versionText} · SDK ${it.sdkVersion}" } ?: "—",
-            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-        )
+        if (showsAppPicker(apps)) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                TextButton(onClick = { expanded = true }) { Text("${targetApp?.label ?: "앱 선택"} ▾") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    apps.forEach { candidate ->
+                        DropdownMenuItem(
+                            text = { Text(candidate.label) },
+                            onClick = {
+                                expanded = false
+                                onSelectApp(candidate)
+                            },
+                        )
+                    }
+                }
+            }
+            app?.takeIf { it.packageName == targetApp?.packageName }?.let {
+                Text("${it.versionText} · SDK ${it.sdkVersion}", color = dimColor)
+            }
+        } else {
+            Text(
+                text = app?.let { "${it.packageName} · ${it.versionText} · SDK ${it.sdkVersion}" } ?: "—",
+                color = dimColor,
+            )
+        }
     }
 }
 

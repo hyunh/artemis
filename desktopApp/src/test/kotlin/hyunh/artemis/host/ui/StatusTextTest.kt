@@ -1,6 +1,7 @@
 package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
@@ -8,6 +9,7 @@ import hyunh.artemis.host.connection.ConnectionState
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -26,6 +28,8 @@ class StatusTextTest {
         ConnectionProblem.SelectedDeviceMissing("R58M123"),
         ConnectionProblem.ConnectFailed("Connection refused"),
         ConnectionProblem.AppNotRunning,
+        ConnectionProblem.AppSelectionRequired,
+        ConnectionProblem.SelectedAppMissing(SocketName("com.example.app", 95)),
         ConnectionProblem.VersionMismatch(1, 2),
         ConnectionProblem.HandshakeTimeout,
         ConnectionProblem.HeartbeatTimeout,
@@ -33,6 +37,15 @@ class StatusTextTest {
         ConnectionProblem.ProtocolError("bad frame"),
         ConnectionProblem.Unexpected("boom"),
     )
+
+    @Test
+    fun `FR-CON-06 앱 목록은 같은 앱의 사용자 공간을 구분해 보이고 앱이 하나라도 있으면 고를 수 있다`() {
+        assertEquals("com.example.app · 사용자 95", SocketName("com.example.app", 95).label)
+        assertFalse(showsAppPicker(emptyList()))
+        assertTrue(showsAppPicker(listOf(SocketName("com.example.app", 0))))
+        val missing = ConnectionProblem.SelectedAppMissing(SocketName("com.example.app", 95)).toMessage()
+        assertTrue("사용자 95" in missing.cause, missing.cause)
+    }
 
     @Test
     fun `NFR-USE-02 앱이 응답하지 않으면 백그라운드에서 정지되었을 가능성과 조치를 먼저 알려준다`() {

@@ -4,6 +4,7 @@ import hyunh.artemis.core.HostSession
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
 import hyunh.artemis.core.SessionTimings
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Adb
 import hyunh.artemis.host.adb.AdbException
 import hyunh.artemis.host.adb.Device
@@ -23,9 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-
-/** SDK가 기기에서 여는 abstract 소켓의 이름. SDK와 약속한 고정값이다. */
-const val ARTEMIS_SOCKET_NAME = "artemis"
 
 data class ConnectionSettings(
     /** 시도가 실패하거나 연결을 잃은 뒤 다음 시도까지 기다리는 시간. */
@@ -64,13 +62,36 @@ class ConnectionController(
     /** 지금 연결하려는(또는 연결된) 기기. 정할 수 없으면 `null`. */
     val target: StateFlow<Device?> = _target.asStateFlow()
 
+    private val _apps = MutableStateFlow<List<SocketName>>(emptyList())
+
+    /** 대상 기기에서 Artemis SDK가 소켓을 열고 있는 앱들. 같은 앱이라도 사용자 공간이 다르면 따로 있다. 앱 선택에 쓴다. */
+    val apps: StateFlow<List<SocketName>> = _apps.asStateFlow()
+
+    private val _targetApp = MutableStateFlow<SocketName?>(null)
+
+    /** 지금 연결하려는(또는 연결된) 앱. 정할 수 없으면 `null`. */
+    val targetApp: StateFlow<SocketName?> = _targetApp.asStateFlow()
+
     private val selectedSerial = MutableStateFlow<String?>(null)
+    private val selectedApp = MutableStateFlow<SocketName?>(null)
     private val retarget = Channel<Unit>(Channel.CONFLATED)
 
-    /** 대상 기기를 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 새 기기로 다시 시작한다. */
+    /**
+     * 대상 기기를 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 새 기기로 다시 시작한다. 고른 앱은 이전 기기의
+     * 것이므로 잊는다.
+     */
     fun select(serial: String) {
         selectedSerial.value = serial
-        if (_target.value?.serial != serial) retarget.trySend(Unit)
+        if (_target.value?.serial != serial) {
+            selectedApp.value = null
+            retarget.trySend(Unit)
+        }
+    }
+
+    /** 대상 앱을 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 그 앱으로 다시 시작한다. */
+    fun selectApp(app: SocketName) {
+        selectedApp.value = app
+        if (_targetApp.value != app) retarget.trySend(Unit)
     }
 
     /** 취소될 때까지 돈다. 취소되면 걸어 둔 포트 포워드를 지운 뒤 끝난다. */
@@ -80,6 +101,7 @@ class ConnectionController(
             retarget.receive()
             loop.cancelAndJoin()
             _target.value = null
+            _targetApp.value = null
             apply(ConnectionEvent.TargetChanged)
         }
     }
@@ -121,7 +143,12 @@ class ConnectionController(
             else -> abort(ConnectionProblem.DeviceUnavailable(device))
         }
 
-        val port = forwarding.portFor(device.serial)
+        val apps = adbCall { adb.listeningSockets(device.serial) }.mapNotNull(SocketName::parse).sortedWith(APP_ORDER)
+        _apps.value = apps
+        val app = chooseApp(apps)
+        _targetApp.value = app
+
+        val port = forwarding.portFor(device.serial, app.value)
         val transport = try {
             connector.connect(port)
         } catch (e: CancellationException) {
@@ -137,7 +164,7 @@ class ConnectionController(
         val requests = Channel<Message>(REQUEST_CAPACITY)
         try {
             val end = coroutineScope {
-                val poll = launch { pollDevices() }
+                val poll = launch { pollDevices(device) }
                 HostSession(transport, codec, hostVersion, settings.sessionTimings, outgoing = requests)
                     .run(onMessage = { listener.onMessage(it) }) { app ->
                         connected = true
@@ -168,15 +195,39 @@ class ConnectionController(
 
     private fun noTarget(problem: ConnectionProblem): Nothing {
         _target.value = null
+        _targetApp.value = null
         abort(problem)
     }
 
-    /** 연결된 동안 새로 꽂힌 기기도 선택 목록에 보이도록 목록을 갱신한다. 실패는 다음 주기에 다시 본다. */
-    private suspend fun pollDevices() {
+    /**
+     * 대상 앱을 정한다. 고른 앱이 있으면 그것, 없으면 하나뿐인 앱이다. 여러 개면 사용자가 고르기를 기다린다. 앱이 하나도
+     * 없으면 SDK를 탑재한 앱이 실행 중이 아니다.
+     */
+    private fun chooseApp(apps: List<SocketName>): SocketName {
+        selectedApp.value?.let { selected ->
+            return apps.find { it == selected } ?: noApp(ConnectionProblem.SelectedAppMissing(selected))
+        }
+        return when (apps.size) {
+            0 -> noApp(ConnectionProblem.AppNotRunning)
+            1 -> apps.single()
+            else -> noApp(ConnectionProblem.AppSelectionRequired)
+        }
+    }
+
+    private fun noApp(problem: ConnectionProblem): Nothing {
+        _targetApp.value = null
+        abort(problem)
+    }
+
+    /**
+     * 연결된 동안 새로 꽂힌 기기와 새로 뜬 앱도 선택 목록에 보이도록 목록을 갱신한다. 실패는 다음 주기에 다시 본다.
+     */
+    private suspend fun pollDevices(device: Device) {
         while (true) {
             delay(settings.devicePollInterval)
             try {
                 _devices.value = adb.devices()
+                _apps.value = adb.listeningSockets(device.serial).mapNotNull(SocketName::parse).sortedWith(APP_ORDER)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -184,28 +235,30 @@ class ConnectionController(
         }
     }
 
-    /** 지금 걸어 둔 포트 포워드. 같은 기기면 시도마다 재사용한다. */
+    /** 지금 걸어 둔 포트 포워드. 같은 기기의 같은 앱 소켓이면 시도마다 재사용한다. */
     private inner class Forwarding {
         private var serial: String? = null
+        private var socket: String? = null
         private var port: Int = 0
 
-        suspend fun portFor(target: String): Int {
-            if (serial == target) return port
+        suspend fun portFor(target: String, socketName: String): Int {
+            if (serial == target && socket == socketName) return port
             release()
             port = try {
-                adbCall { adb.forward(target, ARTEMIS_SOCKET_NAME) }
+                adbCall { adb.forward(target, socketName) }
             } catch (e: CancellationException) {
                 // adb 서버가 포워드를 만든 뒤에 취소됐을 수 있다. 포트를 받지 못해 하나만 지울 수 없으므로, 이 기기의
-                // Artemis 포워드를 찾아 모두 지운다. 이 Host가 이 기기에 건 다른 포워드는 위에서 이미 지웠다.
+                // 이 소켓으로 가는 포워드를 찾아 모두 지운다. 이 Host가 이 기기에 건 다른 포워드는 위에서 이미 지웠다.
                 withContext(NonCancellable) {
                     try {
-                        adb.removeForwards(target, ARTEMIS_SOCKET_NAME)
+                        adb.removeForwards(target, socketName)
                     } catch (_: Exception) {
                     }
                 }
                 throw e
             }
             serial = target
+            socket = socketName
             return port
         }
 
@@ -239,6 +292,9 @@ internal fun ConnectionSettings.retryDelay(unresponsiveInARow: Int): Duration {
 
 /** 두 배로 늘리는 횟수의 상한. 넘침을 막는다. 상한 시간에는 그 전에 닿는다. */
 private const val MAX_DOUBLINGS = 20
+
+/** 앱 목록의 순서. 패키지명, 그다음 사용자 ID 순이라 같은 앱의 사용자 공간들이 나란히 온다. */
+private val APP_ORDER = compareBy<SocketName>({ it.packageName }, { it.userId })
 
 /** 세션 하나에서 아직 보내지 못한 요청을 쌓아 둘 수. 요청은 사용자가 누를 때만 생기므로 작게 둔다. */
 private const val REQUEST_CAPACITY = 16

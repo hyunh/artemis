@@ -39,6 +39,13 @@ interface Adb {
     suspend fun devices(): List<Device>
 
     /**
+     * [serial] 기기에서 접속을 기다리고 있는 abstract 소켓의 이름들(앞의 `@` 없이).
+     *
+     * @throws AdbException
+     */
+    suspend fun listeningSockets(serial: String): List<String>
+
+    /**
      * PC의 빈 TCP 포트를 기기의 abstract 소켓 [socketName]에 잇고 그 포트를 돌려준다.
      *
      * @throws AdbException
@@ -68,6 +75,9 @@ class AdbClient(
     private val runner: CommandRunner,
 ) : Adb {
     override suspend fun devices(): List<Device> = parseDevices(adb("devices", "-l"))
+
+    override suspend fun listeningSockets(serial: String): List<String> =
+        parseListeningSockets(adb("-s", serial, "shell", "cat", "/proc/net/unix"))
 
     override suspend fun forward(serial: String, socketName: String): Int {
         val output = adb("-s", serial, "forward", "tcp:0", "localabstract:$socketName")
@@ -100,6 +110,33 @@ class AdbClient(
         return result.stdout
     }
 }
+
+/**
+ * 기기의 `/proc/net/unix`에서 접속을 기다리는(listen) abstract 소켓의 이름을 읽는다. Chrome DevTools가 기기의 브라우저를
+ * 찾는 방식과 같다.
+ *
+ * ```
+ * Num       RefCount Protocol Flags    Type St Inode Path
+ * 0000000000000000: 00000002 00000000 00010000 0001 01 8926025 @artemis_com.example.app_0
+ * 0000000000000000: 00000003 00000000 00000000 0001 03 8926100 @artemis_com.example.app_0
+ * ```
+ *
+ * `Flags`의 `__SO_ACCEPTCON`(0x10000)이 켜진 줄이 listen 중인 소켓이다. 같은 이름의 접속된 소켓(둘째 줄)은 뺀다.
+ * abstract 이름은 `@`로 시작한다. 경로가 없거나 해석할 수 없는 줄은 건너뛴다.
+ */
+internal fun parseListeningSockets(output: String): List<String> = output.lineSequence()
+    .mapNotNull { line ->
+        val tokens = line.trim().split(Regex("\\s+"))
+        if (tokens.size < 8 || !tokens[0].endsWith(":")) return@mapNotNull null
+        val flags = tokens[3].toLongOrNull(16) ?: return@mapNotNull null
+        val path = tokens[7]
+        path.removePrefix("@").takeIf { flags and SO_ACCEPTCON != 0L && path.startsWith("@") && path.length > 1 }
+    }
+    .distinct()
+    .toList()
+
+/** `/proc/net/unix`의 `Flags`에서 listen 중임을 뜻하는 비트. */
+private const val SO_ACCEPTCON = 0x10000L
 
 /** `adb forward --list`의 한 줄. PC 쪽이 TCP 포트인 것만 담는다. */
 internal data class Forward(val serial: String, val port: Int, val remote: String)

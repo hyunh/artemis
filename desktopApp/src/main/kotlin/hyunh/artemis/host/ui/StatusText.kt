@@ -1,6 +1,7 @@
 package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.AdbLocator
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
@@ -50,6 +51,14 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
     ConnectionProblem.AppNotRunning -> ProblemMessage(
         "기기에서 Artemis SDK를 탑재한 앱이 실행 중이 아닙니다.",
         "SDK를 연동한 앱의 디버그 빌드를 기기에서 실행하세요. 앱이 뜨면 자동으로 연결합니다.",
+    )
+    ConnectionProblem.AppSelectionRequired -> ProblemMessage(
+        "기기에서 Artemis SDK를 탑재한 앱이 여러 개 실행 중입니다.",
+        "상단의 앱 목록에서 연결할 앱을 고르세요. 같은 앱이 여러 사용자 공간(듀얼 앱, 업무 프로필)에서 실행 중일 수 있습니다.",
+    )
+    is ConnectionProblem.SelectedAppMissing -> ProblemMessage(
+        "고른 앱(${app.label})이 기기에서 실행 중이 아닙니다.",
+        "그 앱을 기기에서 실행하거나, 상단의 앱 목록에서 다른 앱을 고르세요.",
     )
     is ConnectionProblem.VersionMismatch -> ProblemMessage(
         "Host와 앱 SDK의 프로토콜 버전이 달라 연결하지 않았습니다. (Host: $hostVersion, 앱 SDK: $appVersion)",
@@ -121,6 +130,15 @@ val DeviceState.label: String
         DeviceState.NoPermissions -> "USB 권한 없음"
         DeviceState.Unknown -> "알 수 없음"
     }
+
+/** 앱 목록 항목 표기. 같은 앱의 사용자 공간을 구분하도록 사용자 ID를 붙인다. 예: `com.example.app · 사용자 95` */
+val SocketName.label: String get() = "$packageName · 사용자 $userId"
+
+/**
+ * 앱 선택 메뉴를 보여줄지. 앱이 하나라도 있으면 보여준다. 기기 선택과 같은 이유로, 고른 앱이 사라져 하나만 남았을 때도
+ * 남은 앱을 고를 수 있어야 한다.
+ */
+fun showsAppPicker(apps: List<SocketName>): Boolean = apps.isNotEmpty()
 
 /** 앱 버전 표기. 예: `2.3.4 (20304)` */
 val AppInfo.versionText: String get() = "$versionName ($versionCode)"

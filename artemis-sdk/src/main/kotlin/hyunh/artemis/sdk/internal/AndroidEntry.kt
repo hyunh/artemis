@@ -6,14 +6,13 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.SocketName
 import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.Artemis
 import hyunh.artemis.sdk.internal.layout.AndroidLayoutCapturer
-
-/** Host가 `adb forward tcp:0 localabstract:artemis`로 접속하는 소켓 이름. */
-internal const val SOCKET_NAME = "artemis"
 
 /**
  * 앱 시작 시 SDK를 띄우는 provider. 사용자 앱이 직접 쓰는 클래스가 아니다.
@@ -27,7 +26,8 @@ class ArtemisInitProvider : ContentProvider() {
         runSafely(AndroidLog, "Artemis 시작") {
             val context = checkNotNull(context).let { it.applicationContext ?: it }
             ArtemisServer(
-                binder = LocalSocketBinder(SOCKET_NAME),
+                // Host가 `adb forward tcp:0 localabstract:<이름>`으로 접속한다. 사용자 공간마다 이름이 다르다.
+                binder = LocalSocketBinder(SocketName.forUid(context.packageName, Process.myUid()).value),
                 appInfo = { readAppInfo(context) },
                 codec = ProtobufMessageCodec,
                 log = AndroidLog,
