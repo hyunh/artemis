@@ -3,6 +3,7 @@ package hyunh.artemis.sdk.internal
 /** SDK 동작 설정의 불변 스냅샷. 수집 경로는 매번 [SettingsStore.current]를 읽는다. */
 internal data class Settings(
     val network: Boolean = true,
+    val layout: Boolean = true,
     val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,
     /** 소문자로 정규화한 헤더 이름. */
     val maskedHeaders: Set<String> = DEFAULT_MASKED_HEADERS,

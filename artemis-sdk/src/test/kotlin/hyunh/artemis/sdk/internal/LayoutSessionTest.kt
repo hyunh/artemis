@@ -14,6 +14,7 @@ import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.internal.layout.CapturedLayout
 import hyunh.artemis.sdk.internal.layout.LayoutCaptureException
 import hyunh.artemis.sdk.internal.layout.LayoutCapturer
+import hyunh.artemis.sdk.internal.layout.LayoutRequests
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -66,13 +67,13 @@ class LayoutSessionTest {
         assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK 스레드가 남았다: ${liveThreadNames("artemis-")}")
     }
 
-    private fun startServer(capturer: LayoutCapturer) {
+    private fun startServer(settings: SettingsStore = SettingsStore(), capturer: LayoutCapturer) {
         val recording = LayoutCapturer {
             captureThreads += Thread.currentThread().name.substringBefore(" @")
             captures.incrementAndGet()
             capturer.capture()
         }
-        server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording)
+        server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording, settings)
             .also { it.start() }
     }
 
@@ -104,6 +105,21 @@ class LayoutSessionTest {
         assertEquals(sample.windows, capture.windows)
         assertEquals(sample.notes, capture.notes)
         assertEquals(3f, capture.density)
+    }
+
+    @Test
+    fun `FR-SDK-03 앱 설정에서 레이아웃을 끄면 연결된 Host가 캡처 대신 꺼져 있다는 사유를 받는다`() {
+        val settings = SettingsStore().apply { current = Settings(layout = false) }
+        startServer(settings) { sample }
+        val connected = connectHost()
+
+        connected.request(1)
+        assertEquals(Message.LayoutCaptureFailed(1, LayoutRequests.DISABLED), connected.next())
+        assertEquals(0, captures.get(), "화면을 읽지 않는다")
+
+        settings.current = Settings(layout = true)
+        connected.request(2)
+        assertEquals(2, (connected.next() as Message.LayoutCapture).requestId)
     }
 
     @Test

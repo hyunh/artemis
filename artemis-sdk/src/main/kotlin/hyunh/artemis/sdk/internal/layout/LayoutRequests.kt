@@ -57,6 +57,8 @@ internal class LayoutRequests(
     private val workContext: CoroutineContext = EmptyCoroutineContext,
     private val timeout: Duration = CAPTURE_TIMEOUT,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 캡처를 허용하는지. 요청이 올 때마다 본다. 꺼져 있으면 캡처하지 않고 [DISABLED]로 답한다. */
+    private val enabled: () -> Boolean = { true },
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -67,7 +69,9 @@ internal class LayoutRequests(
     fun submit(message: Message) {
         if (message !is Message.LayoutCaptureRequest) return
         try {
-            if (busy.compareAndSet(false, true)) {
+            if (!enabled()) {
+                sink.offer(Message.LayoutCaptureFailed(message.requestId, DISABLED))
+            } else if (busy.compareAndSet(false, true)) {
                 pending.trySend(message.requestId)
             } else {
                 sink.offer(Message.LayoutCaptureFailed(message.requestId, BUSY))
@@ -116,5 +120,7 @@ internal class LayoutRequests(
         val CAPTURE_TIMEOUT: Duration = 10.seconds
 
         const val BUSY = "이전 캡처가 아직 끝나지 않았다"
+
+        const val DISABLED = "앱 설정(Artemis.configure)에서 레이아웃 캡처를 껐다"
     }
 }

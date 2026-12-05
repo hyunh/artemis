@@ -33,6 +33,7 @@ class ArtemisInitProvider : ContentProvider() {
                 log = AndroidLog,
                 collector = Artemis.collector,
                 layout = AndroidLayoutCapturer(AndroidLog, context.packageName),
+                settings = Artemis.settings,
             ).start()
         }
         return true

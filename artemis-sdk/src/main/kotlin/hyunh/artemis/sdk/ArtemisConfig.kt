@@ -15,6 +15,12 @@ class ArtemisConfig internal constructor() {
     var network: Boolean = base.network
 
     /**
+     * 레이아웃 캡처 허용 여부. 기본 `true`. 끄면 Host가 캡처를 요청해도 화면을 읽지 않고, 꺼져 있다는 사유로 답한다.
+     * 화면에 민감한 정보가 보이는 동안 잠시 막을 때 쓴다.
+     */
+    var layout: Boolean = base.layout
+
+    /**
      * 요청·응답 바디를 Host로 보낼 때의 상한(바이트). 넘으면 앞부분만 보내고 잘렸다고 표시한다.
      *
      * 기본값은 4MiB(4,194,304)이고, 그보다 큰 값을 넣어도 바디 하나는 4MiB까지만 보낸다. 음수는 0으로 보며,
@@ -41,6 +47,7 @@ class ArtemisConfig internal constructor() {
 
     internal fun toSettings(): Settings = Settings(
         network = network,
+        layout = layout,
         maxBodyBytes = maxBodyBytes.coerceAtLeast(0),
         maskedHeaders = maskedHeaders.toSet(),
     )

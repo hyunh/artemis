@@ -47,6 +47,8 @@ internal class ArtemisServer(
     private val collector: EventCollector,
     private val timings: SessionTimings = SessionTimings(),
     private val layout: LayoutCapturer = LayoutCapturer.Unsupported,
+    /** 사용자 설정. 레이아웃 캡처를 허용하는지 요청마다 본다. */
+    private val settings: SettingsStore = SettingsStore(),
 ) {
     /** 진행 중인 세션의 전송. 비어 있어야 새 세션을 연다. */
     private val session = AtomicReference<StreamTransport?>(null)
@@ -195,7 +197,7 @@ internal class ArtemisServer(
                 log.warn("이벤트를 넘기지 못했다", t)
             }
         }
-        val layoutRequests = LayoutRequests(layout, events, log, layoutDispatcher)
+        val layoutRequests = LayoutRequests(layout, events, log, layoutDispatcher, enabled = { settings.current.layout })
         val layoutWorker = launch {
             try {
                 layoutRequests.run()

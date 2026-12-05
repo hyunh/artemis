@@ -36,6 +36,17 @@ class ArtemisConfigTest {
     }
 
     @Test
+    fun `FR-SDK-03 네트워크와 레이아웃을 따로 켜고 끈다`() {
+        assertTrue(current.network && current.layout, "기본은 둘 다 켜져 있다")
+        Artemis.configure { layout = false }
+        assertFalse(current.layout)
+        assertTrue(current.network, "레이아웃을 꺼도 네트워크는 그대로다")
+        Artemis.configure { network = false; layout = true }
+        assertTrue(current.layout)
+        assertFalse(current.network)
+    }
+
+    @Test
     fun `FR-SDK-03 설정은 누적되고 다시 부르면 이전 설정 위에 바뀐다`() {
         Artemis.configure { maxBodyBytes = 1_000 }
         Artemis.configure { network = false }

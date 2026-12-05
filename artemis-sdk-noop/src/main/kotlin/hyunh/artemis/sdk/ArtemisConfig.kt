@@ -4,6 +4,8 @@ package hyunh.artemis.sdk
 class ArtemisConfig internal constructor() {
     var network: Boolean = true
 
+    var layout: Boolean = true
+
     var maxBodyBytes: Long = 4L * 1024 * 1024
 
     fun maskHeader(name: String) = Unit

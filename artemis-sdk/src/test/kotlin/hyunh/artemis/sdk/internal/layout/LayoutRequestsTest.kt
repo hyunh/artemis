@@ -72,6 +72,24 @@ class LayoutRequestsTest {
     }
 
     @Test
+    fun `FR-SDK-03 레이아웃 캡처를 끄면 화면을 읽지 않고 꺼져 있다고 답하며 다시 켜면 캡처한다`() = runIsolated {
+        var enabled = false
+        var captures = 0
+        val requests = LayoutRequests({ captures++; CapturedLayout(1f, listOf(window)) }, sink, log, enabled = { enabled })
+        val worker = launch { requests.run() }
+
+        requests.submit(Message.LayoutCaptureRequest(1))
+        assertEquals(Message.LayoutCaptureFailed(1, LayoutRequests.DISABLED), sent.receive())
+        assertEquals(0, captures)
+
+        enabled = true
+        requests.submit(Message.LayoutCaptureRequest(2))
+        assertEquals(2, (sent.receive() as Message.LayoutCapture).requestId)
+        assertEquals(1, captures)
+        worker.cancelAndJoin()
+    }
+
+    @Test
     fun `FR-LAY-01 레이아웃 요청이 아닌 메시지는 무시한다`() = runIsolated {
         val requests = LayoutRequests({ error("불리면 안 된다") }, sink, log)
         val worker = launch { requests.run() }
