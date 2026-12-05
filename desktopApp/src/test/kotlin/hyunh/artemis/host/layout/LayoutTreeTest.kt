@@ -22,7 +22,7 @@ class LayoutTreeTest {
         }
 
     @Test
-    fun `FR-LAY-05 FR-LAY-07 평평한 노드 목록으로 창마다 루트가 있는 트리를 만든다`() {
+    fun `FR-LAY-05 FR-LAY-08 평평한 노드 목록으로 창마다 루트가 있는 트리를 만든다`() {
         val tree = LayoutTree(
             listOf(
                 window("Main", SCREEN, view(1, 0, box), view(2, 1, box), view(3, 2, box), view(4, 1, box)),

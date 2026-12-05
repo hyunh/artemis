@@ -95,7 +95,7 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `FR-LAY-05 FR-LAY-07 트리 행 이름에 id나 testTag나 글자를 덧붙인다`() {
+    fun `FR-LAY-05 FR-LAY-08 트리 행 이름에 id나 testTag나 글자를 덧붙인다`() {
         assertEquals("MaterialButton #submit", nodeLabel(button))
         assertEquals("Button [confirm]", nodeLabel(text))
         assertEquals("Button \"확인\"", nodeLabel(text.copy(semantics = text.semantics!!.copy(testTag = null))))
