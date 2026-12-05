@@ -50,6 +50,13 @@ abstract class RequirementTraceTask : DefaultTask() {
     @get:Input
     abstract val manuallyVerified: SetProperty<String>
 
+    /**
+     * 테스트가 없어도 되는 강제 대상 요구사항 중, 구현을 미루기로 결정한 것. 구현하지 않았으므로 수동 확인 목록에
+     * 넣지 않는다. 테스트가 생기면 이 목록에서 빼야 한다.
+     */
+    @get:Input
+    abstract val deferred: SetProperty<String>
+
     /** 테스트가 반드시 있어야 하는 기능 요구사항의 우선순위. 해당 Phase를 마치면 더한다. */
     @get:Input
     abstract val enforcedPriorities: SetProperty<String>
@@ -96,7 +103,11 @@ abstract class RequirementTraceTask : DefaultTask() {
         }
         val manual = manuallyVerified.get()
         val staleManual = manual.filter { it !in enforced || it in tested }
-        val untestedEnforced = enforced.filter { it !in tested && it !in manual }
+        val postponed = deferred.get()
+        val staleDeferred = postponed.filter { it !in enforced || it in tested }
+        val overlap = manual.intersect(postponed)
+        val untestedEnforced = enforced.filter { it !in tested && it !in manual && it !in postponed }
+        if (postponed.isNotEmpty()) logger.lifecycle("  구현을 미룬 요구사항(강제 제외): ${postponed.sorted().joinToString(" ")}")
 
         val failures = buildList {
             if (unknown.isNotEmpty()) {
@@ -109,6 +120,13 @@ abstract class RequirementTraceTask : DefaultTask() {
             if (staleManual.isNotEmpty()) {
                 // 테스트가 생겼거나 P1이 아니게 된 항목은 예외 목록에서 빼야 한다. 남겨 두면 예외가 조용히 늘어난다.
                 add("수동 확인 목록에 필요 없는 항목이 있다(테스트가 있거나 강제 대상이 아님): ${staleManual.joinToString(" ")}")
+            }
+            if (staleDeferred.isNotEmpty()) {
+                // 구현해서 테스트가 생긴 항목을 남겨 두면, 나중에 테스트가 사라져도 잡지 못한다.
+                add("미룬 요구사항 목록에 필요 없는 항목이 있다(테스트가 있거나 강제 대상이 아님): ${staleDeferred.joinToString(" ")}")
+            }
+            if (overlap.isNotEmpty()) {
+                add("수동 확인 목록과 미룬 요구사항 목록에 함께 있다. 둘 중 하나여야 한다: ${overlap.sorted().joinToString(" ")}")
             }
         }
         if (failures.isNotEmpty()) throw GradleException(failures.joinToString("\n"))
@@ -123,8 +141,10 @@ val requirementTrace by tasks.registering(RequirementTraceTask::class) {
         include("*/src/test/**/*.kt", "*/src/*Test/**/*.kt")
     })
     manuallyVerified.set(emptySet())
-    // Phase 1(P1)·Phase 2(P2)를 마쳤다. Phase 3을 마치면 P3을 더한다.
-    enforcedPriorities.set(setOf("P1", "P2"))
+    // Phase 3에서 구현을 미루기로 결정한 것: Composition 트리(FR-LAY-07), recomposition 정보(FR-LAY-09).
+    deferred.set(setOf("FR-LAY-07", "FR-LAY-09"))
+    // Phase 1(P1)·Phase 2(P2)·Phase 3(P3)을 마쳤다.
+    enforcedPriorities.set(setOf("P1", "P2", "P3"))
 }
 
 tasks.named("check") { dependsOn(requirementTrace) }
