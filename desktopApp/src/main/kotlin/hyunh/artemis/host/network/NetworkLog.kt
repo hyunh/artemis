@@ -15,7 +15,8 @@ const val MAX_TOTAL_BODY_BYTES = 256L * 1024 * 1024
  * - 행이 [maxEntries]를 넘으면 오래된 행부터 버린다
  * - 바디 합계가 [maxBodyBytes]를 넘으면 오래된 행의 바디만 버리고 행과 헤더는 남긴다
  * - 짝짓기는 같은 세션 안에서만 한다
- * - 다른 기기나 다른 앱에 연결되면 이전 앱의 행을 비운다. 같은 앱에 다시 연결되면 남긴다
+ * - 다른 기기나 다른 앱에 연결되면 이전 앱의 행을 비운다. 같은 패키지라도 사용자 공간이 다르면 다른 앱이다.
+ *   같은 앱에 다시 연결되면 남긴다
  *
  * 스레드에 안전하지 않다. 한 코루틴에서만 다룬다.
  */
@@ -23,7 +24,7 @@ class NetworkLog(
     private val maxEntries: Int = MAX_ENTRIES,
     private val maxBodyBytes: Long = MAX_TOTAL_BODY_BYTES,
 ) {
-    private data class Source(val serial: String, val packageName: String)
+    private data class Source(val serial: String, val packageName: String, val userId: Int)
 
     /** 순번 → 행. 넣은 순서를 유지하며, 행을 갱신해도 자리는 바뀌지 않는다. */
     private val entries = LinkedHashMap<Long, NetworkEntry>()
@@ -40,9 +41,9 @@ class NetworkLog(
     /** 지금 목록의 복사본. 받은 순서다. */
     fun snapshot(): List<NetworkEntry> = ArrayList(entries.values)
 
-    fun sessionStarted(serial: String, packageName: String) {
+    fun sessionStarted(serial: String, packageName: String, userId: Int = 0) {
         interruptPending()
-        val next = Source(serial, packageName)
+        val next = Source(serial, packageName, userId)
         if (source != null && source != next) clear()
         source = next
     }

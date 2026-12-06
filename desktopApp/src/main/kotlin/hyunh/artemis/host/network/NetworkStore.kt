@@ -32,7 +32,8 @@ class NetworkStore(
     /** 받은 순서(오래된 것이 앞)의 목록. */
     val entries: StateFlow<List<NetworkEntry>> = _entries.asStateFlow()
 
-    override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) = enqueue { sessionStarted(device.serial, app.packageName) }
+    override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) =
+        enqueue { sessionStarted(device.serial, app.packageName, userId) }
 
     override fun onMessage(message: Message) = enqueue { receive(message) }
 

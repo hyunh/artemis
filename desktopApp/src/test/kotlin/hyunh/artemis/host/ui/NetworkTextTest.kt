@@ -101,10 +101,9 @@ class NetworkTextTest {
             listOf("2.0 KB · text/plain", "잘림: 전체 2.0 KB 중 앞 3 B만 받았습니다."),
             bodyNotes(captured(3, totalSize = 2_048, truncated = true), text, "text/plain"),
         )
-        assertEquals(
-            "잘림: 앞 3 B만 받았습니다.",
-            bodyNotes(captured(3, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true), text, null)[1],
-        )
+        // 길이를 모르면 잘렸다고 단정하지 않는다. 앱이 EOF 전에 닫았을 뿐 다 받았을 수도 있다.
+        val unknown = bodyNotes(captured(3, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true), text, null)[1]
+        assertTrue(unknown.startsWith("앞 3 B까지 받았습니다.") && "모릅니다" in unknown && "잘림" !in unknown, unknown)
         assertEquals(listOf("3 B"), bodyNotes(captured(3), text, null))
     }
 

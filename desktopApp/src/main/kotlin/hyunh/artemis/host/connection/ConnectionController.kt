@@ -145,10 +145,10 @@ class ConnectionController(
 
         val apps = adbCall { adb.listeningSockets(device.serial) }.mapNotNull(SocketName::parse).sortedWith(APP_ORDER)
         _apps.value = apps
-        val app = chooseApp(apps)
-        _targetApp.value = app
+        val socket = chooseApp(apps)
+        _targetApp.value = socket
 
-        val port = forwarding.portFor(device.serial, app.value)
+        val port = forwarding.portFor(device.serial, socket.value)
         val transport = try {
             connector.connect(port)
         } catch (e: CancellationException) {
@@ -168,7 +168,7 @@ class ConnectionController(
                 HostSession(transport, codec, hostVersion, settings.sessionTimings, outgoing = requests)
                     .run(onMessage = { listener.onMessage(it) }) { app ->
                         connected = true
-                        listener.onSessionStarted(device, app) { requests.trySend(it).isSuccess }
+                        listener.onSessionStarted(device, app, requests = { requests.trySend(it).isSuccess }, userId = socket.userId)
                         apply(ConnectionEvent.HandshakeSucceeded(device, app))
                     }
                     .also { poll.cancel() }
