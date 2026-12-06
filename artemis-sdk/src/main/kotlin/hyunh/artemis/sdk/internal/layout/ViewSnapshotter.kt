@@ -48,7 +48,9 @@ internal class ViewSnapshotter(
         var semantics = emptyList<RawSemantics>()
         if (role == ViewRole.ComposeRoot) {
             try {
-                semantics = ComposeSemantics.snapshot(view, budget, checkpoint)
+                var detached = 0
+                semantics = ComposeSemantics.snapshot(view, budget, checkpoint) { detached++ }
+                if (detached > 0) notes += "캡처하는 동안 화면에서 사라진 Compose 노드 ${detached}개를 뺐다"
             } catch (t: Throwable) {
                 // 지원 하한과 다른 Compose 버전에서 API가 달라진 경우 등. View 트리는 그대로 보낸다.
                 role = ViewRole.Plain

@@ -2,6 +2,9 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.Rect
+import hyunh.artemis.core.Screenshot
+import hyunh.artemis.core.WindowCapture
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -86,6 +89,37 @@ class EventBufferTest {
         buffer.offer(Message.NetworkFailure(2, "timeout", 0))
         buffer.offer(response(3, bodySize = 0))
         assertEquals(listOf(3L), buffer.drain())
+    }
+
+    private fun layoutCapture(requestId: Long, screenshotSize: Int) = Message.LayoutCapture(
+        requestId, 0, 1f,
+        listOf(WindowCapture("Main", Rect(0, 0, 10, 10), Screenshot(ByteArray(screenshotSize), 10, 10, 1f), emptyList())),
+        emptyList(),
+    )
+
+    @Test
+    fun `NFR-REL-04 FR-LAY-01 개수가 넘쳐도 Host가 기다리는 레이아웃 캡처 응답은 버리지 않는다`() {
+        val buffer = EventBuffer(maxEvents = 3)
+        buffer.offer(Message.LayoutCaptureFailed(1, "이전 캡처가 아직 끝나지 않았다"))
+        buffer.offer(layoutCapture(2, screenshotSize = 0))
+        (10L..13L).forEach { buffer.offer(response(it, 0)) }
+
+        val kept = generateSequence { buffer.poll() }.toList()
+        assertEquals(3, kept.size)
+        assertTrue(kept[0] is Message.LayoutCaptureFailed && kept[1] is Message.LayoutCapture, "레이아웃 응답이 남는다: $kept")
+    }
+
+    @Test
+    fun `NFR-REL-04 스크린샷도 바디 총량에 들어가 그만큼 네트워크 바디를 떼어 낸다`() {
+        val buffer = EventBuffer(maxBodyBytes = 100)
+        buffer.offer(request(1, bodySize = 60))
+        buffer.offer(layoutCapture(5, screenshotSize = 80))
+
+        val first = buffer.poll()!!
+        assertEquals(0, first.body()!!.data.size, "스크린샷 자리를 만들려고 오래된 바디를 뗐다")
+        assertTrue(first.body()!!.truncated)
+        val capture = buffer.poll() as Message.LayoutCapture
+        assertEquals(80, capture.windows.single().screenshot!!.jpeg.size, "스크린샷은 떼지 않는다")
     }
 
     @Test

@@ -1,5 +1,22 @@
 package hyunh.artemis.core
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * 레이아웃 캡처의 시간 약속. SDK와 Host가 함께 쓴다.
+ *
+ * Host가 SDK보다 먼저 포기하면, SDK가 제한 시간 안에 정상으로 보낸 캡처를 Host가 버리게 된다. 그사이 다시 요청하면
+ * SDK는 아직 캡처 중이라 거부한다. 그래서 Host의 대기 시간을 SDK의 상한보다 길게 둔다.
+ */
+object LayoutCaptureTimeouts {
+    /** SDK가 캡처 하나에 쓰는 최대 시간. 넘으면 실패로 답한다. */
+    val CAPTURE: Duration = 10.seconds
+
+    /** Host가 요청을 보낸 뒤 응답을 기다리는 시간. SDK의 상한에 응답을 전송하는 여유를 더했다. */
+    val RESPONSE: Duration = CAPTURE + 3.seconds
+}
+
 /** 화면 위의 사각형. 화면 기준 픽셀. */
 data class Rect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val width: Int get() = right - left

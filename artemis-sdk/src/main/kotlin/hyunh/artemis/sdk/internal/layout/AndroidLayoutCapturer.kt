@@ -22,6 +22,7 @@ import hyunh.artemis.core.WindowCapture
 import hyunh.artemis.sdk.internal.ArtemisLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
@@ -85,6 +86,9 @@ internal class AndroidLayoutCapturer(
             screenshots = composite(pass.windows, images, scale, failed)
         } finally {
             images.forEach { it?.recycle() }
+            // 시간 초과로 포기했거나 취소되어 기다리지 않은 복사 결과도 정리한다. 늦게 도착하는 것은 도착할 때 정리한다.
+            // 이미 위에서 정리한 비트맵을 다시 정리해도 아무 일도 없다.
+            pass.windows.forEach { (it.shot as? PendingShot.Copy)?.result?.recycleWhenDone() }
         }
 
         val assembler = TreeAssembler()
@@ -312,6 +316,11 @@ internal class AndroidLayoutCapturer(
                 continuation.invokeOnCancellation { mainHandler.removeCallbacks(task) }
             }
         } ?: throw LayoutCaptureException("메인 스레드가 ${MAIN_TIMEOUT.inWholeSeconds}초 안에 응답하지 않았다")
+
+    @OptIn(ExperimentalCoroutinesApi::class) // getCompleted: 완료된 뒤에만 부른다
+    private fun CompletableDeferred<Bitmap?>.recycleWhenDone() {
+        invokeOnCompletion { cause -> if (cause == null) runCatching { getCompleted()?.recycle() } }
+    }
 
     private fun Long.ms(): String = "%.1f".format(this / 1_000_000.0)
 

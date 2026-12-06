@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk.internal.layout
 
+import hyunh.artemis.core.LayoutCaptureTimeouts
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.WindowCapture
 import hyunh.artemis.sdk.internal.ArtemisLog
@@ -14,7 +15,6 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /** 지금 화면을 캡처한다. */
 internal fun interface LayoutCapturer {
@@ -117,7 +117,7 @@ internal class LayoutRequests(
 
     companion object {
         /** 캡처 하나를 기다리는 최대 시간. 안쪽 단계마다 더 짧은 시간 제한이 따로 있다. */
-        val CAPTURE_TIMEOUT: Duration = 10.seconds
+        val CAPTURE_TIMEOUT: Duration = LayoutCaptureTimeouts.CAPTURE
 
         const val BUSY = "이전 캡처가 아직 끝나지 않았다"
 
