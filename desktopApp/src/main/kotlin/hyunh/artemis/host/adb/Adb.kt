@@ -5,9 +5,29 @@ import java.nio.file.Path
 
 /** `adb devices`가 보고하는 기기 하나. */
 data class Device(val serial: String, val state: DeviceState, val model: String? = null) {
-    /** 화면에 보일 이름. 모델명을 알면 함께 쓴다. */
-    val displayName: String get() = model?.let { "$it ($serial)" } ?: serial
+    /** 화면에 보일 이름. 모델명을 알면 함께 쓴다. 무선 연결은 긴 serial 대신 기기 serial과 "무선"을 보인다. */
+    val displayName: String
+        get() {
+            val id = wirelessLabel(serial) ?: serial
+            return model?.let { "$it ($id)" } ?: id
+        }
 }
+
+/**
+ * 무선 adb 연결의 serial이면 보일 이름. 아니면 `null`.
+ *
+ * - 무선 디버깅(Android 11+)은 mDNS 이름을 serial로 쓴다: `adb-<기기 serial>-<임의 문자>._adb-tls-connect._tcp`.
+ *   기기 serial만 남긴다
+ * - `adb tcpip`/`adb connect`로 붙인 연결은 `<주소>:<포트>`다. 그대로 두고 무선임만 덧붙인다
+ */
+internal fun wirelessLabel(serial: String): String? {
+    MDNS_SERIAL.matchEntire(serial)?.let { return "${it.groupValues[1]}, 무선" }
+    if (TCP_SERIAL.matches(serial)) return "$serial, 무선"
+    return null
+}
+
+private val MDNS_SERIAL = Regex("""adb-(.+)-[^-]+\._adb-tls-connect\._tcp\.?""")
+private val TCP_SERIAL = Regex("""[\w.\-\[\]:]+:\d+""")
 
 enum class DeviceState {
     /** 정상 연결 (`device`). */

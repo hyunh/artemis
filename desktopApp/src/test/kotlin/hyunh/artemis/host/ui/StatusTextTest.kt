@@ -124,4 +124,15 @@ class StatusTextTest {
         assertEquals("Pixel (emulator-5554)", device.displayName)
         assertEquals("Pixel (emulator-5554) — 오프라인", device.copy(state = DeviceState.Offline).menuLabel)
     }
+
+    @Test
+    fun `FR-CON-06 무선 연결 기기는 긴 adb 이름 대신 기기 serial과 무선임을 보인다`() {
+        val mdns = Device("adb-R58M123-AbCdEf._adb-tls-connect._tcp", DeviceState.Online, "SM S926N")
+        assertEquals("SM S926N (R58M123, 무선)", mdns.displayName)
+        assertEquals("SM S926N (192.0.2.10:5555, 무선)", mdns.copy(serial = "192.0.2.10:5555").displayName)
+        assertEquals("R58M123, 무선", mdns.copy(model = null).displayName)
+        // USB와 에뮬레이터는 그대로다.
+        assertEquals("SM S926N (R58M123)", mdns.copy(serial = "R58M123").displayName)
+        assertEquals("emulator-5554", Device("emulator-5554", DeviceState.Online).displayName)
+    }
 }
