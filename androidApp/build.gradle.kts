@@ -85,6 +85,11 @@ android {
  * dex로 바뀌기 직전의 release 전체 클래스(앱 코드 + 모든 의존성)를 훑으므로 APK에 들어갈 내용과
  * 같다. APK를 패키징하지 않아 `check`에 넣어도 무겁지 않다. SDK를 실수로 `implementation`으로
  * 붙이는 식의 누출을 잡는 것이 목적이다.
+ *
+ * 같은 클래스 목록으로 release에 Artemis가 보태는 크기도 잰다(NFR-ISO-02). [artemisPrefix] 아래 클래스(no-op의
+ * 공개 API)의 압축 전 `.class` 크기 합이 [maxArtemisBytes]를 넘으면 실패한다. APK에서는 dex로 바뀌고 압축되므로
+ * 실제 증가분은 이보다 작다. 즉 보수적인 상한이다. no-op이 함께 끌어오는 것은 kotlin-stdlib뿐이고 Kotlin 앱이면 원래
+ * 있는 것이라 세지 않는다. 다른 의존성이 끌려오면 위의 금지 접두나 공개 API 일치 검사에서 드러난다.
  */
 abstract class CheckReleaseExcludesArtemis : DefaultTask() {
     @get:Classpath
@@ -97,6 +102,14 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
     @get:Input
     abstract val forbiddenPrefixes: ListProperty<String>
 
+    /** release에 남는 Artemis 클래스(no-op의 공개 API)의 경로 접두. 크기를 잰다. */
+    @get:Input
+    abstract val artemisPrefix: Property<String>
+
+    /** [artemisPrefix] 아래 클래스 크기 합의 상한(바이트). */
+    @get:Input
+    abstract val maxArtemisBytes: Property<Long>
+
     /** 검사 대상이 비어 있어 아무것도 못 보고 통과하는 일을 막기 위해, 반드시 있어야 하는 앱 클래스. */
     @get:Input
     abstract val requiredClass: Property<String>
@@ -107,17 +120,23 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
     @TaskAction
     fun run() {
         val classes = mutableListOf<Pair<String, String>>() // 클래스 경로 to 출처
+        val sizes = mutableMapOf<String, Long>() // 클래스 경로 to 압축 전 크기
         allJars.get().forEach { jar ->
             ZipFile(jar.asFile).use { zip ->
                 zip.entries().asSequence()
                     .filter { it.name.endsWith(".class") }
-                    .forEach { classes += it.name to jar.asFile.name }
+                    .forEach {
+                        classes += it.name to jar.asFile.name
+                        sizes[it.name] = it.size
+                    }
             }
         }
         allDirectories.get().forEach { dir ->
             val root = dir.asFile
             root.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }.forEach {
-                classes += it.relativeTo(root).invariantSeparatorsPath to root.path
+                val path = it.relativeTo(root).invariantSeparatorsPath
+                classes += path to root.path
+                sizes[path] = it.length()
             }
         }
 
@@ -139,7 +158,22 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
             throw GradleException("release 산출물에 Artemis 관련 클래스가 들어 있다:\n$detail")
         }
 
-        report.get().asFile.writeText("${classes.size}개 클래스 검사, 금지 접두 없음\n")
+        val artemis = sizes.filterKeys { it.startsWith(artemisPrefix.get()) }
+        val artemisBytes = artemis.values.sum()
+        if (artemis.isEmpty()) {
+            throw GradleException("release 클래스에서 ${artemisPrefix.get()} 아래 클래스를 찾지 못했다. no-op이 붙지 않았거나 접두가 잘못됐다.")
+        }
+        if (artemisBytes > maxArtemisBytes.get()) {
+            val largest = artemis.entries.sortedByDescending { it.value }.take(5).joinToString { "${it.key} ${it.value}B" }
+            throw GradleException(
+                "release에 Artemis가 보태는 클래스가 ${artemisBytes}바이트로 상한 ${maxArtemisBytes.get()}바이트를 넘는다 (NFR-ISO-02). 큰 것: $largest",
+            )
+        }
+
+        report.get().asFile.writeText(
+            "${classes.size}개 클래스 검사, 금지 접두 없음\n" +
+                "Artemis 클래스 ${artemis.size}개, ${artemisBytes}바이트 (상한 ${maxArtemisBytes.get()}바이트, 압축 전 .class 기준)\n",
+        )
     }
 }
 
@@ -155,6 +189,9 @@ val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("c
         ),
     )
     requiredClass.set("hyunh/artemis/MainActivity.class")
+    artemisPrefix.set("hyunh/artemis/sdk/")
+    // NFR-ISO-02의 잠정 목표(50KB 미만).
+    maxArtemisBytes.set(50L * 1024)
     report.set(layout.buildDirectory.file("reports/checkReleaseExcludesArtemis.txt"))
 }
 
