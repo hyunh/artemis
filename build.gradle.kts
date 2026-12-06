@@ -34,8 +34,12 @@ subprojects {
  *
  * 다음 경우 실패한다.
  * - 문서에 없는 ID를 쓴 테스트가 있다(오타·삭제된 요구사항)
- * - 구현을 마친 우선순위([enforcedPriorities], 지금은 P1·P2)의 기능 요구사항에 테스트가 없다.
- *   자동 테스트로 확인할 수 없어 사람이 확인하는 요구사항은 [manuallyVerified]에 이유와 함께 넣는다
+ * - 구현을 마친 우선순위([enforcedPriorities])의 기능 요구사항에 테스트가 없다.
+ *   자동 테스트로 확인할 수 없어 사람이 확인하는 요구사항은 [manuallyVerified]에, 구현을 미루기로 한 요구사항은
+ *   [deferred]에 넣는다
+ *
+ * 요구사항 문서는 저장소에 들어 있지 않다. 문서가 하나도 없으면(새로 클론한 경우) 대조할 수 없으므로 건너뛰고 그
+ * 사실만 알린다. 일부만 있으면 잘못된 상태이므로 실패한다.
  *
  * 그 밖에 테스트가 없는 요구사항(진행 중인 우선순위, 비기능)은 아직 구현 전일 수 있으므로 목록만 출력한다.
  */
@@ -68,6 +72,14 @@ abstract class RequirementTraceTask : DefaultTask() {
         // 기능 요구사항 표는 두 번째 칸이 우선순위다: | FR-CON-01 | P1 | ... |
         val priorityRow = Regex("""^\|\s*(FR-[A-Z]+-\d+)\s*\|\s*(P\d)\s*\|""")
         val backtickFun = Regex("""fun\s+`([^`]*)`""")
+
+        val docs = requirementDocs.files
+        val missing = docs.filterNot { it.isFile }
+        if (missing.size == docs.size) {
+            logger.lifecycle("요구사항 문서가 없어 대조를 건너뛴다: ${docs.joinToString { it.name }}")
+            return
+        }
+        if (missing.isNotEmpty()) throw GradleException("요구사항 문서 일부가 없다: ${missing.joinToString { it.name }}")
 
         val defined = requirementDocs.files.flatMap { doc ->
             doc.readLines().mapNotNull { definitionRow.find(it)?.groupValues?.get(1) }
