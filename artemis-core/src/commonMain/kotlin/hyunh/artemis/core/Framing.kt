@@ -108,8 +108,16 @@ class FrameReader(
     }
 }
 
-/** [channel]에 프레임을 쓴다. 여러 코루틴이 동시에 써도 프레임이 섞이지 않는다. */
-class FrameWriter(private val channel: ByteWriteChannel) {
+/**
+ * [channel]에 프레임을 쓴다. 여러 코루틴이 동시에 써도 프레임이 섞이지 않는다.
+ *
+ * 본문은 [WRITE_CHUNK]씩 나눠 쓰고 조각마다 내보낸다. 채널이 가득 차면 내보내기가 상대(또는 전송 계층)가 읽어 갈
+ * 때까지 멈추므로, 조각을 다 내보낼 때마다 [onProgress]를 부르면 큰 프레임을 보내는 동안에도 바이트가 실제로 빠져나가고
+ * 있음을 알 수 있다.
+ *
+ * @param onProgress 본문 조각을 내보낼 때마다 불린다. 쓰는 코루틴에서 바로 불리므로 가벼워야 한다
+ */
+class FrameWriter(private val channel: ByteWriteChannel, private val onProgress: () -> Unit = {}) {
     private val mutex = Mutex()
 
     suspend fun write(body: ByteArray) {
@@ -121,8 +129,20 @@ class FrameWriter(private val channel: ByteWriteChannel) {
                 remaining = remaining ushr 7
             }
             channel.writeByte(remaining.toByte())
-            channel.writeFully(body)
-            channel.flush()
+            var offset = 0
+            while (offset < body.size) {
+                val end = minOf(offset + WRITE_CHUNK, body.size)
+                channel.writeFully(body, offset, end)
+                channel.flush()
+                offset = end
+                onProgress()
+            }
+            if (body.isEmpty()) channel.flush()
         }
+    }
+
+    private companion object {
+        /** 본문을 나눠 쓰는 크기. 진행을 알리는 간격이다. */
+        const val WRITE_CHUNK = 64 * 1024
     }
 }
