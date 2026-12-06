@@ -13,6 +13,8 @@ import kotlinx.coroutines.channels.SendChannel
  * - 바디 총량을 넘으면 오래된 이벤트의 **바디만** 떼어 낸다. 이벤트는 크기만 남긴 잘린 바디로 남는다
  * - 개수를 넘으면 아직 보내지 않은 가장 오래된 **요청 이벤트**를 버리고, 그 요청의 끝 이벤트도 함께 버린다.
  *   끝 이벤트가 아직 오지 않았으면 올 때 버린다. 큐에 끝 이벤트만 남았으면 그때는 가장 오래된 것을 버린다
+ * - **레이아웃 캡처 응답은 버리지 않는다.** Host가 그 응답을 기다리고 있고, 캡처는 한 번에 하나라 큐에 많아야 한두
+ *   개다. 스크린샷 크기는 바디 총량에 넣되 떼어 내지 않고, 대신 네트워크 바디를 떼어 자리를 만든다
  *
  * Host가 느리거나 멈춰 전송이 밀려도 메모리가 계속 늘지 않게 한다. [offer]는 앱의 스레드에서 불리므로
  * 짧은 잠금 안에서 큐에 넣기만 하고 기다리지 않는다. 직렬화와 전송은 [forwardTo]를 돌리는 쪽에서 한다.
@@ -39,16 +41,17 @@ internal class EventBuffer(
             queue.addLast(event)
             bodyBytes += bodySizeOf(event)
             stripBodiesOverLimit()
-            while (queue.size > maxEvents) dropOldestRequest()
+            while (queue.size > maxEvents && queue.any { !isLayoutReply(it) }) dropOldestRequest()
         }
         signal.trySend(Unit)
     }
 
-    /** 바디 총량이 상한 안에 들 때까지 오래된 이벤트부터 바디를 떼어 낸다. */
+    /** 바디 총량이 상한 안에 들 때까지 오래된 이벤트부터 바디를 떼어 낸다. 레이아웃 응답의 스크린샷은 남긴다. */
     private fun stripBodiesOverLimit() {
         val events = queue.listIterator()
         while (bodyBytes > maxBodyBytes && events.hasNext()) {
             val event = events.next()
+            if (isLayoutReply(event)) continue
             val size = bodySizeOf(event)
             if (size == 0L) continue
             events.set(withoutBody(event))
@@ -59,7 +62,9 @@ internal class EventBuffer(
     private fun dropOldestRequest() {
         val index = queue.indexOfFirst { it is Message.NetworkRequest }
         if (index < 0) {
-            removeOldest()
+            // 레이아웃 응답은 남긴다. 그 밖에 버릴 것이 없으면 상한을 잠시 넘긴 채 둔다(많아야 한두 개다).
+            val oldest = queue.indexOfFirst { !isLayoutReply(it) }
+            if (oldest >= 0) bodyBytes -= bodySizeOf(queue.removeAt(oldest))
             return
         }
         val request = queue.removeAt(index) as Message.NetworkRequest
@@ -117,11 +122,15 @@ internal class EventBuffer(
         }
     }
 
+    private fun isLayoutReply(event: Message) = event is Message.LayoutCapture || event is Message.LayoutCaptureFailed
+
+    /** 이벤트가 담은 큰 데이터의 크기. 네트워크 바디와 레이아웃 캡처의 스크린샷이다. */
     private fun bodySizeOf(event: Message): Long = when (event) {
-        is Message.NetworkRequest -> event.body?.data?.size
-        is Message.NetworkResponse -> event.body?.data?.size
+        is Message.NetworkRequest -> event.body?.data?.size?.toLong()
+        is Message.NetworkResponse -> event.body?.data?.size?.toLong()
+        is Message.LayoutCapture -> event.windows.sumOf { it.screenshot?.jpeg?.size?.toLong() ?: 0L }
         else -> null
-    }?.toLong() ?: 0L
+    } ?: 0L
 
     companion object {
         // 둘 다 실측 전의 잠정값이다.

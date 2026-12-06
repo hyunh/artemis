@@ -40,10 +40,13 @@ internal object ComposeSemantics {
     /**
      * [view]의 semantics 루트들. 메인 스레드에서 부른다. 노드마다 [budget]을 하나씩 쓰고, 다 쓰면 그 아래는 빠진다.
      * 노드를 읽기 전마다 [checkpoint]를 불러, 거기서 멈췄다 이어 할 수 있다. 좌표는 Compose 루트(=[view]) 기준이다.
+     *
+     * 멈춘 사이에 화면이 바뀌어(목록 스크롤 등) 앞서 받아 둔 자식 노드가 떨어져 나갔을 수 있다. 그런 노드는 읽을 수
+     * 없으므로 그 노드와 자손만 빼고 [onDetached]로 알린다. 나머지 트리는 그대로 보낸다.
      */
-    suspend fun snapshot(view: View, budget: NodeBudget, checkpoint: Checkpoint): List<RawSemantics> {
+    suspend fun snapshot(view: View, budget: NodeBudget, checkpoint: Checkpoint, onDetached: () -> Unit): List<RawSemantics> {
         val owner = (view as ViewRootForTest).semanticsOwner
-        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget, checkpoint)?.toRaw())
+        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget, checkpoint, onDetached)?.toRaw())
     }
 
     /** 메인 스레드에서 떠 온 노드 하나. 설정은 사본이다. */
@@ -58,23 +61,47 @@ internal object ComposeSemantics {
         fun toRaw(): RawSemantics = RawSemantics(left, top, right, bottom, { attributesOf(this) }, children.map { it.toRaw() })
     }
 
-    private suspend fun copy(node: SemanticsNode, budget: NodeBudget, checkpoint: Checkpoint): Copied? {
+    private suspend fun copy(node: SemanticsNode, budget: NodeBudget, checkpoint: Checkpoint, onDetached: () -> Unit): Copied? {
         checkpoint.checkpoint()
-        if (!budget.take()) return null
         // 창 기준(boundsInWindow)은 노드마다 창 변환을 다시 계산해 더 느리다. 화면 좌표로 옮기는 것은 조립할 때 한다.
         // boundsInRoot는 조상의 클리핑을 반영해, 스크롤로 밖에 나간 노드가 크기 0으로 온다. View처럼 실제 위치와
         // 크기를 보내려고 위치와 크기를 따로 읽는다. 보이는지는 Host가 조상 영역과 견주어 판단한다.
-        val position = node.positionInRoot
-        val size = node.size
+        val read = try {
+            if (node.layoutInfo.isAttached) {
+                val position = node.positionInRoot
+                val size = node.size
+                Read(node.config.copy(), position.x, position.y, position.x + size.width, position.y + size.height, node.children)
+            } else {
+                null
+            }
+        } catch (_: IllegalStateException) {
+            // 떨어져 나간 노드의 좌표를 읽으면 Compose가 이 예외를 던진다. 확인과 읽기 사이에 떨어진 경우다.
+            null
+        }
+        if (read == null) {
+            onDetached()
+            return null
+        }
+        if (!budget.take()) return null
         return Copied(
-            config = node.config.copy(),
-            left = position.x,
-            top = position.y,
-            right = position.x + size.width,
-            bottom = position.y + size.height,
-            children = node.children.mapNotNull { copy(it, budget, checkpoint) },
+            config = read.config,
+            left = read.left,
+            top = read.top,
+            right = read.right,
+            bottom = read.bottom,
+            children = read.children.mapNotNull { copy(it, budget, checkpoint, onDetached) },
         )
     }
+
+    /** 노드 하나에서 읽은 값. 자식은 아직 읽지 않은 노드다. */
+    private class Read(
+        val config: SemanticsConfiguration,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val children: List<SemanticsNode>,
+    )
 
     /**
      * [node]가 자손을 병합할 때 Compose가 만드는 병합된 설정. Compose와 같은 규칙이다. 자손을 병합하는 자식에서 멈추고,
