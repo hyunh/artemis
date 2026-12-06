@@ -121,6 +121,9 @@ class StatusTextTest {
         val connected = ConnectionState.Connected(device, app)
         assertEquals(app, connected.app)
         assertEquals("2.3.4 (20304)", app.versionText)
+        // versionName이 없는 앱은 코드만 알아볼 수 있게 보인다.
+        assertEquals("버전 코드 0", app.copy(versionName = "", versionCode = 0).versionText)
+        assertEquals("버전 코드 7", app.copy(versionName = "  ").copy(versionCode = 7).versionText)
         assertEquals("Pixel (emulator-5554)", device.displayName)
         assertEquals("Pixel (emulator-5554) — 오프라인", device.copy(state = DeviceState.Offline).menuLabel)
     }
