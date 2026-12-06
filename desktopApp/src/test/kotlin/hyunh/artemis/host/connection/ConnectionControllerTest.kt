@@ -199,6 +199,21 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun `FR-CON-06 세션 시작을 알릴 때 연결한 앱의 사용자 ID를 함께 넘긴다`() = runTest {
+        val dual = SocketName(APP.packageName, 95)
+        val users = mutableListOf<Int>()
+        val adb = FakeAdb(listOf(phone)).apply { sockets = { listOf(dual.value) } }
+        val listener = object : SessionListener {
+            override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) {
+                users += userId
+            }
+        }
+        backgroundScope.launch { ConnectionController(adb, FakeConnector(backgroundScope, runningApp), "0.1.0", settings, listener = listener).run() }
+        runCurrent()
+        assertEquals(listOf(95), users)
+    }
+
+    @Test
     fun `FR-CON-06 고른 앱이 사라지면 그 앱을 기다린다`() = runTest {
         val dual = SocketName(APP.packageName, 95)
         val f = Fixture(this, listOf(phone)).apply {
@@ -588,7 +603,7 @@ class ConnectionControllerTest {
     fun `FR-NET-07 Host가 취소한 세션에도 종료를 알리고 연결되지 않은 시도에는 아무것도 알리지 않는다`() = runTest {
         val calls = mutableListOf<String>()
         val listener = object : SessionListener {
-            override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) {
+            override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) {
                 calls += "started ${device.serial}"
             }
 

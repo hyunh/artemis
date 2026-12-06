@@ -151,6 +151,21 @@ class LayoutStoreTest {
     }
 
     @Test
+    fun `FR-CON-06 FR-LAY-01 같은 패키지라도 다른 사용자 공간의 앱에 연결하면 이전 캡처를 버린다`() = runTest {
+        val store = started()
+        store.capture()
+        runCurrent()
+        store.onMessage(capture(store.requestedId(), window("Main", SCREEN)))
+        runCurrent()
+        assertNotNull(store.state.value.snapshot)
+
+        store.onSessionEnded()
+        store.onSessionStarted(phone, app, requests, userId = 95)
+        runCurrent()
+        assertNull(store.state.value.snapshot)
+    }
+
+    @Test
     fun `NFR-REL-05 스크린샷이 없거나 해석하지 못한 창은 이미지 없이 이유를 남긴다`() = runTest {
         val store = started()
         store.capture()

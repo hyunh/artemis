@@ -2,6 +2,7 @@ package hyunh.artemis.host.layout
 
 import androidx.compose.ui.graphics.ImageBitmap
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.LayoutCaptureTimeouts
 import hyunh.artemis.core.Message
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.RequestSender
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * 받은 레이아웃 캡처 하나와 그 해석 결과. 화면은 이것만 보고 그린다.
@@ -82,18 +82,18 @@ class LayoutStore(
     private val queue = Channel<CoroutineScope.() -> Unit>(Channel.UNLIMITED)
     private val requests = CaptureRequests()
     private var sender: RequestSender? = null
-    private var source: Pair<String, String>? = null
+    private var source: Triple<String, String, Int>? = null
     private var snapshot: LayoutSnapshot? = null
     private var timer: Job? = null
 
     private val _state = MutableStateFlow(LayoutState())
     val state: StateFlow<LayoutState> = _state.asStateFlow()
 
-    override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) = enqueue {
+    override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) = enqueue {
         sender = requests
         // 지난 세션의 실패(연결 안 됨, 끊김 등)는 새 세션과 상관없으므로 지운다.
         this@LayoutStore.requests.reset()
-        val next = device.serial to app.packageName
+        val next = Triple(device.serial, app.packageName, userId)
         if (source != null && source != next) snapshot = null
         source = next
     }
@@ -157,6 +157,7 @@ class LayoutStore(
     }
 
     companion object {
-        val DEFAULT_TIMEOUT: Duration = 5.seconds
+        /** SDK의 캡처 상한보다 길다. [LayoutCaptureTimeouts] 참조. */
+        val DEFAULT_TIMEOUT: Duration = LayoutCaptureTimeouts.RESPONSE
     }
 }

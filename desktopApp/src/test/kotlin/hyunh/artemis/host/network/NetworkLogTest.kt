@@ -114,6 +114,12 @@ class NetworkLogTest {
         log.sessionEnded()
         log.sessionStarted("tablet", "com.example.other")
         assertEquals(emptyList(), log.snapshot())
+
+        // 같은 패키지라도 다른 사용자 공간(듀얼 앱, 업무 프로필)의 앱이면 다른 앱이다.
+        log.receive(request(3))
+        log.sessionEnded()
+        log.sessionStarted("tablet", "com.example.other", userId = 95)
+        assertEquals(emptyList(), log.snapshot())
     }
 
     @Test

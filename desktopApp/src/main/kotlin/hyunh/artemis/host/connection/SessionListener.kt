@@ -28,8 +28,11 @@ fun interface RequestSender {
  * 던지면 세션이 끝난다.
  */
 interface SessionListener {
-    /** @param requests 이 세션으로 SDK에 요청을 보내는 통로. 세션이 끝나면 더는 보내지 않는다 */
-    fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) {}
+    /**
+     * @param requests 이 세션으로 SDK에 요청을 보내는 통로. 세션이 끝나면 더는 보내지 않는다
+     * @param userId 연결된 앱의 Android 사용자 ID. 같은 패키지라도 사용자 공간(듀얼 앱, 업무 프로필)이 다르면 다른 앱이다
+     */
+    fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int = 0) {}
 
     /** 앱이 보낸 이벤트(네트워크 요청, 레이아웃 캡처 등) 하나. */
     fun onMessage(message: Message) {}
@@ -46,8 +49,8 @@ interface SessionListener {
     }
 
     private class Composite(private val listeners: List<SessionListener>) : SessionListener {
-        override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender) =
-            listeners.forEach { it.onSessionStarted(device, app, requests) }
+        override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) =
+            listeners.forEach { it.onSessionStarted(device, app, requests, userId) }
 
         override fun onMessage(message: Message) = listeners.forEach { it.onMessage(message) }
 

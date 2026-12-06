@@ -95,8 +95,14 @@ fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): Lis
     add(listOfNotNull(body.sizeText, mimeType).joinToString(" · "))
     // 하나도 받지 못한 바디는 아래에서 따로 알린다.
     if (body.truncated && body.capturedSize > 0) {
-        val total = if (body.totalSize >= 0) "전체 ${byteText(body.totalSize)} 중 " else ""
-        add("잘림: ${total}앞 ${byteText(body.capturedSize.toLong())}만 받았습니다.")
+        val captured = byteText(body.capturedSize.toLong())
+        if (body.totalSize >= 0) {
+            add("잘림: 전체 ${byteText(body.totalSize)} 중 앞 ${captured}만 받았습니다.")
+        } else {
+            // 길이를 모르는 바디다. 앱이 끝까지 읽기 전에 닫았거나 바디 상한에 닿은 경우로, SDK도 뒤에 남은 것이
+            // 있었는지 모른다. 잘렸다고 단정하지 않는다.
+            add("앞 ${captured}까지 받았습니다. 전체 크기를 알 수 없어 뒤에 내용이 더 있었는지는 모릅니다(앱이 끝까지 읽기 전에 닫았거나 바디 상한에 닿음).")
+        }
     }
     when (content) {
         BodyContent.None, BodyContent.Empty -> add("빈 바디")
