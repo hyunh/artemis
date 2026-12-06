@@ -29,7 +29,7 @@ data class ConnectionSettings(
     /** 시도가 실패하거나 연결을 잃은 뒤 다음 시도까지 기다리는 시간. */
     val retryInterval: Duration = 1.seconds,
     /** 앱이 응답하지 않는 시도가 이어질 때 늘려 가는 대기 시간의 상한. [retryDelay] 참조. */
-    val maxUnresponsiveRetryInterval: Duration = 8.seconds,
+    val maxUnresponsiveRetryInterval: Duration = 4.seconds,
     /** 연결된 동안 기기 목록을 다시 읽는 주기. */
     val devicePollInterval: Duration = 2.seconds,
     val sessionTimings: SessionTimings = SessionTimings(),
