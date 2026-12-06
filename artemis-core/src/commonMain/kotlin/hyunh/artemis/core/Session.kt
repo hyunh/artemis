@@ -27,7 +27,11 @@ data class SessionTimings(
      * 이벤트를 다 받을 때까지 늦을 수 있기 때문이다.
      */
     val pongTimeout: Duration = 5.seconds,
-    /** SDK가 Host로부터 아무 메시지도 받지 못한 채 기다리는 시간. 넘기면 Host가 사라진 것으로 본다. */
+    /**
+     * SDK가 Host와 아무 바이트도 주고받지 못한 채 기다리는 시간. 넘기면 Host가 사라진 것으로 본다. SDK가 큰 이벤트를
+     * 보내는 동안에는 Host가 그 뒤에 줄 선 Pong을 기다리느라 Ping을 보내지 않으므로, 보낸 바이트가 빠져나가는 것도
+     * 살아 있는 것으로 센다.
+     */
     val idleTimeout: Duration = 10.seconds,
 ) {
     init {
@@ -79,7 +83,7 @@ class HostSession(
 ) {
     /** SDK에게서 바이트가 들어왔다는 신호. 쌓지 않고 하나만 남긴다. */
     private val activity = Channel<Unit>(Channel.CONFLATED)
-    private val io = MessageIO(transport, codec) { activity.trySend(Unit) }
+    private val io = MessageIO(transport, codec, onProgress = { activity.trySend(Unit) })
 
     /**
      * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
@@ -176,7 +180,9 @@ class AppSession(
     private val timings: SessionTimings = SessionTimings(),
     private val outgoing: ReceiveChannel<Message>? = null,
 ) {
-    private val io = MessageIO(transport, codec)
+    /** Host와 바이트를 주고받았다는 신호(받은 것과 보낸 것 모두). 쌓지 않고 하나만 남긴다. */
+    private val activity = Channel<Unit>(Channel.CONFLATED)
+    private val io = MessageIO(transport, codec, onProgress = { activity.trySend(Unit) }, onSendProgress = { activity.trySend(Unit) })
 
     /**
      * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
@@ -212,13 +218,19 @@ class AppSession(
         race(
             {
                 while (true) {
-                    val received = withTimeoutOrNull(timings.idleTimeout) { Received(io.receive()) }
-                        ?: return@race SessionEnd.HeartbeatTimeout
-                    when (val message = received.message ?: return@race SessionEnd.Closed) {
+                    when (val message = io.receive() ?: return@race SessionEnd.Closed) {
                         is Message.Ping -> io.send(Message.Pong(message.sequence))
                         Message.Unknown -> Unit // 새 버전의 Host가 보낸, 이쪽이 모르는 요청은 무시한다.
                         else -> onMessage(message)
                     }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                SessionEnd.Closed
+            },
+            {
+                // Host와 바이트를 주고받지 못한 채 idleTimeout이 지나면 Host가 사라진 것으로 본다.
+                while (true) {
+                    withTimeoutOrNull(timings.idleTimeout) { activity.receive() } ?: return@race SessionEnd.HeartbeatTimeout
                 }
                 @Suppress("UNREACHABLE_CODE")
                 SessionEnd.Closed
@@ -239,10 +251,16 @@ private class Received(val message: Message?)
  * 프레임과 코덱을 묶어 메시지 단위로 주고받는다.
  *
  * @param onProgress 상대에게서 바이트를 받을 때마다 불린다([FrameReader] 참조)
+ * @param onSendProgress 보내는 프레임의 조각이 빠져나갈 때마다 불린다([FrameWriter] 참조)
  */
-private class MessageIO(transport: Transport, private val codec: MessageCodec, onProgress: () -> Unit = {}) {
+private class MessageIO(
+    transport: Transport,
+    private val codec: MessageCodec,
+    onProgress: () -> Unit = {},
+    onSendProgress: () -> Unit = {},
+) {
     private val reader = FrameReader(transport.input, onProgress = onProgress)
-    private val writer = FrameWriter(transport.output)
+    private val writer = FrameWriter(transport.output, onSendProgress)
 
     /** 다음 메시지. 스트림이 프레임 경계에서 끝나면 `null`. */
     suspend fun receive(): Message? {

@@ -1,5 +1,6 @@
 package hyunh.artemis.core
 
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeByte
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
@@ -261,6 +262,74 @@ class SessionTest {
         val lastByte = testScheduler.currentTime - 1_000
         assertEquals(SessionEnd.HeartbeatTimeout, hostEnd.await())
         assertEquals(lastByte + timings.pongTimeout.inWholeMilliseconds, testScheduler.currentTime)
+    }
+
+    /** 네트워크 요청 이벤트를 [padding]바이트만큼 부풀려 보내는 코덱. 큰 이벤트를 흉내낸다. */
+    private class PaddedCodec(private val padding: Int) : MessageCodec {
+        override fun encode(message: Message): ByteArray =
+            if (message is Message.NetworkRequest) "NetworkRequest|${message.id}|${"x".repeat(padding)}".encodeToByteArray() else TestCodec.encode(message)
+
+        override fun decode(bytes: ByteArray): Message = TestCodec.decode(bytes)
+    }
+
+    /**
+     * Host 쪽에서 [every]마다 [chunk]바이트씩 읽는다. [total]바이트를 읽거나 [stopAfter]바이트에서 멈춘다.
+     * `readAvailable`은 한 번에 채널의 한 조각(수 KB)만 주므로, 한 번 쉬기 전에 [chunk]를 채울 때까지 읽는다.
+     */
+    private suspend fun Transport.readSlowly(total: Int, chunk: Int, every: kotlin.time.Duration, stopAfter: Int = total): Int {
+        val buffer = ByteArray(chunk)
+        val limit = minOf(total, stopAfter)
+        var read = 0
+        while (read < limit) {
+            var inTick = 0
+            while (inTick < chunk && read < limit) {
+                val count = input.readAvailable(buffer, 0, minOf(chunk - inTick, limit - read))
+                if (count < 0) return read
+                inTick += count
+                read += count
+            }
+            delay(every)
+        }
+        return read
+    }
+
+    @Test
+    fun `FR-CON-10 SDK가 큰 이벤트를 보내는 동안에는 Host의 Ping이 없어도 끊지 않는다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val outgoing = Channel<Message>(Channel.UNLIMITED)
+        val size = 3 * 1024 * 1024
+        val appEnd = async { AppSession(appSide, PaddedCodec(size), appInfo, timings, outgoing).run() }
+        val peer = RawPeer(hostSide)
+        peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
+        assertIs<Message.AppHello>(peer.receive())
+
+        // Host는 초당 128KB만 읽는다. 다 받는 데 무수신 한도보다 오래 걸리고, 그동안 Ping을 보내지 않는다.
+        outgoing.send(TestCodec.networkRequest(7))
+        val start = testScheduler.currentTime
+        hostSide.readSlowly(total = size, chunk = 128 * 1024, every = 1.seconds)
+        assertTrue(testScheduler.currentTime - start > timings.idleTimeout.inWholeMilliseconds, "한도보다 오래 받았다")
+        assertTrue(appEnd.isActive, "보낸 바이트가 빠져나가는 동안에는 연결을 유지한다")
+
+        // 다 보낸 뒤에는 Host가 아무것도 보내지 않으므로 무수신 한도 뒤 끝난다.
+        assertEquals(SessionEnd.HeartbeatTimeout, appEnd.await())
+    }
+
+    @Test
+    fun `FR-CON-10 SDK가 보내던 바이트가 빠져나가지 않으면 무수신 한도 뒤 끊는다`() = runTest {
+        val (hostSide, appSide) = inMemoryTransportPair()
+        val outgoing = Channel<Message>(Channel.UNLIMITED)
+        val size = 3 * 1024 * 1024
+        val appEnd = async { AppSession(appSide, PaddedCodec(size), appInfo, timings, outgoing).run() }
+        val peer = RawPeer(hostSide)
+        peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
+        assertIs<Message.AppHello>(peer.receive())
+
+        // Host가 조금 읽다가 멈춘다(앱 쪽에서 보면 Host가 사라진 것과 같다).
+        outgoing.send(TestCodec.networkRequest(7))
+        hostSide.readSlowly(total = size, chunk = 128 * 1024, every = 1.seconds, stopAfter = 512 * 1024)
+        val stopped = testScheduler.currentTime
+        assertEquals(SessionEnd.HeartbeatTimeout, appEnd.await())
+        assertTrue(testScheduler.currentTime - stopped <= timings.idleTimeout.inWholeMilliseconds, "멈춘 뒤 한도 안에 끝난다")
     }
 
     @Test
