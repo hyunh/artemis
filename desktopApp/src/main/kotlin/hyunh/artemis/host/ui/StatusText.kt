@@ -140,8 +140,12 @@ val SocketName.label: String get() = "$packageName · 사용자 $userId"
  */
 fun showsAppPicker(apps: List<SocketName>): Boolean = apps.isNotEmpty()
 
-/** 앱 버전 표기. 예: `2.3.4 (20304)` */
-val AppInfo.versionText: String get() = "$versionName ($versionCode)"
+/**
+ * 앱 버전 표기. 예: `2.3.4 (20304)`. 앱이 `versionName`을 두지 않았으면 이름 없이 `버전 코드 1`처럼 보인다.
+ * 그대로 두면 `(1)`만 남아 무엇인지 알아보기 어렵다.
+ */
+val AppInfo.versionText: String
+    get() = versionName.trim().takeIf { it.isNotEmpty() }?.let { "$it ($versionCode)" } ?: "버전 코드 $versionCode"
 
 /**
  * 기기 선택 메뉴를 보여줄지. 기기가 한 대라도 있으면 보여준다.
