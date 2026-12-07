@@ -25,14 +25,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Host의 레이아웃 캡처 요청 → SDK 서버 → 캡처 → Host까지 잇는다. 화면 캡처 자체는 가짜로 바꿔 끼운다. */
+/** Connects a Host layout capture request → SDK server → capture → Host. The screen capture itself is faked. */
 class LayoutSessionTest {
     private val binder = LoopbackBinder()
     private val log = RecordingLog()
     private var server: ArtemisServer? = null
     private val hosts = mutableListOf<TestHost>()
 
-    /** 캡처를 돌린 스레드 이름. */
+    /** Names of the threads that ran captures. */
     private val captureThreads = Collections.synchronizedSet(mutableSetOf<String>())
     private val captures = AtomicInteger()
 
@@ -64,7 +64,7 @@ class LayoutSessionTest {
         server?.close()
         binder.close()
         hosts.forEach { it.close() }
-        assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK 스레드가 남았다: ${liveThreadNames("artemis-")}")
+        assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK threads left: ${liveThreadNames("artemis-")}")
     }
 
     private fun startServer(settings: SettingsStore = SettingsStore(), capturer: LayoutCapturer) {
@@ -94,7 +94,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `FR-LAY-01 FR-LAY-05 FR-LAY-08 Host가 요청하면 같은 요청 id로 캡처 결과를 받는다`() {
+    fun `FR-LAY-01 FR-LAY-05 FR-LAY-08 a Host request gets the capture result with the same request id`() {
         startServer { sample }
         val connected = connectHost()
 
@@ -108,14 +108,14 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `FR-SDK-03 앱 설정에서 레이아웃을 끄면 연결된 Host가 캡처 대신 꺼져 있다는 사유를 받는다`() {
+    fun `FR-SDK-03 with layout turned off in app settings the connected Host gets a disabled reason instead of a capture`() {
         val settings = SettingsStore().apply { current = Settings(layout = false) }
         startServer(settings) { sample }
         val connected = connectHost()
 
         connected.request(1)
         assertEquals(Message.LayoutCaptureFailed(1, LayoutRequests.DISABLED), connected.next())
-        assertEquals(0, captures.get(), "화면을 읽지 않는다")
+        assertEquals(0, captures.get(), "the screen is not read")
 
         settings.current = Settings(layout = true)
         connected.request(2)
@@ -123,7 +123,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `NFR-REL-01 캡처가 실패하면 세션은 이어지고 Host는 사유를 받는다`() {
+    fun `NFR-REL-01 when a capture fails the session continues and the Host gets the reason`() {
         val attempts = AtomicInteger()
         startServer {
             if (attempts.incrementAndGet() == 1) throw LayoutCaptureException("보이는 창이 없다")
@@ -139,7 +139,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `NFR-PERF-06 캡처는 세션 전용 스레드에서 돌고 요청을 받기 전에는 그 스레드가 없다`() {
+    fun `NFR-PERF-06 captures run on a session-only thread that does not exist before a request arrives`() {
         startServer { sample }
         val connected = connectHost()
         assertTrue(eventually { liveThreadNames("artemis-session").isNotEmpty() })
@@ -152,7 +152,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `FR-LAY-01 캡처는 요청받은 만큼만 하고 연결이 끝나면 캡처 스레드도 끝난다`() {
+    fun `FR-LAY-01 captures happen only as requested and the capture thread ends with the connection`() {
         startServer { sample }
         val connected = connectHost()
         connected.request(1)
@@ -164,7 +164,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `NFR-ISO-05 캡처해도 앱과 공유하는 코루틴 스레드를 쓰지 않는다`() {
+    fun `NFR-ISO-05 capturing does not use coroutine threads shared with the app`() {
         startServer { sample }
         val connected = connectHost()
 
@@ -178,7 +178,7 @@ class LayoutSessionTest {
     }
 
     @Test
-    fun `NFR-REL-01 캡처 중에 Host가 끊겨도 캡처 스레드가 남지 않는다`() {
+    fun `NFR-REL-01 no capture thread is left when the Host disconnects mid-capture`() {
         val started = CompletableDeferred<Unit>()
         startServer {
             started.complete(Unit)
@@ -190,6 +190,6 @@ class LayoutSessionTest {
 
         connected.host.close()
 
-        assertTrue(eventually { liveThreadNames("artemis-layout").isEmpty() }, "남은 스레드: ${liveThreadNames("artemis-")}")
+        assertTrue(eventually { liveThreadNames("artemis-layout").isEmpty() }, "threads left: ${liveThreadNames("artemis-")}")
     }
 }

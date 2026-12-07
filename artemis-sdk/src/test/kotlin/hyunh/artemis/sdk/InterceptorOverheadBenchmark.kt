@@ -19,22 +19,23 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 
 /**
- * 인터셉터가 요청 하나에 더하는 시간을 잰다. 검증 명령(`check`)에서는 건너뛴다. 시간 측정은 실행 환경에
- * 따라 흔들려 통과·실패 판정에 쓸 수 없기 때문이다. 수치를 보려면 다음처럼 따로 돌린다.
+ * Measures the time the interceptor adds to each request. Skipped by the verification command (`check`), because
+ * timings vary with the environment and cannot decide pass or fail. To see the numbers, run it separately like this.
  *
  * ```
  * ./gradlew :artemis-sdk:testDebugUnitTest --tests "*InterceptorOverheadBenchmark" -Partemis.benchmark=true
  * ```
  *
- * 소켓의 시간 편차를 빼려고 실제 네트워크 대신, Artemis 인터셉터 뒤에 고정 응답을 돌려주는 인터셉터를 둔다.
- * OkHttp 호출 경로는 그대로 탄다. 세 경우를 라운드마다 번갈아 재고, 인터셉터가 없는 경우와의 중앙값 차이를
- * 인터셉터의 비용으로 본다. 결과는 `build/reports/benchmark/interceptor-overhead.txt`에도 남긴다.
+ * To remove socket timing variance, an interceptor returning a fixed response is placed after the Artemis interceptor
+ * instead of a real network. The OkHttp call path is still taken. The three cases are measured alternately each round,
+ * and the median difference from the case without the interceptor is taken as the interceptor's cost. Results are also
+ * written to `build/reports/benchmark/interceptor-overhead.txt`.
  */
 class InterceptorOverheadBenchmark {
     private enum class Mode(val label: String) {
-        None("인터셉터 없음"),
-        Disconnected("연결 안 됨 (그대로 통과)"),
-        Connected("연결됨 (수집)"),
+        None("No interceptor"),
+        Disconnected("Disconnected (pass-through)"),
+        Connected("Connected (capturing)"),
     }
 
     private data class Case(val name: String, val request: () -> Request, val responseBody: ByteArray)
@@ -43,7 +44,7 @@ class InterceptorOverheadBenchmark {
 
     @Volatile private var draining = true
 
-    /** 실제 세션처럼 앱 스레드 밖에서 이벤트를 꺼내 직렬화한다. 요청 경로에는 포함되지 않는다. */
+    /** Takes events off the app thread and serializes them, like a real session. Not part of the request path. */
     private val drainer = thread(name = "benchmark-drain", isDaemon = true) {
         while (draining) {
             val event = buffer.poll()
@@ -61,26 +62,26 @@ class InterceptorOverheadBenchmark {
 
     @Test
     fun measure() {
-        assumeTrue("측정은 -Partemis.benchmark=true일 때만 돈다", System.getProperty("artemis.benchmark") == "true")
+        assumeTrue("measurement runs only with -Partemis.benchmark=true", System.getProperty("artemis.benchmark") == "true")
 
         val json = "application/json".toMediaType()
         val smallRequest = """{"query":"artemis","page":1,"filters":["a","b","c"],"note":"${"x".repeat(120)}"}"""
         val cases = listOf(
             Case(
-                name = "작은 POST (요청 ${smallRequest.length}B, 응답 1KB)",
+                name = "Small POST (request ${smallRequest.length}B, response 1KB)",
                 request = { Request.Builder().url("http://example.test/items").header("Authorization", "Bearer token").post(smallRequest.toRequestBody(json)).build() },
                 responseBody = ByteArray(1_024) { 'a'.code.toByte() },
             ),
             Case(
-                name = "큰 GET (응답 1MB)",
+                name = "Large GET (response 1MB)",
                 request = { Request.Builder().url("http://example.test/large").build() },
                 responseBody = ByteArray(1_048_576) { 'b'.code.toByte() },
             ),
         )
 
         val report = buildString {
-            appendLine("Artemis 인터셉터 요청당 추가 시간 (JVM ${System.getProperty("java.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.arch")})")
-            appendLine("측정: 라운드 ${ROUNDS}회 × 경우마다 ${CALLS_PER_ROUND}회, 예열 ${WARMUP_ROUNDS}라운드 제외")
+            appendLine("Artemis interceptor added time per request (JVM ${System.getProperty("java.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.arch")})")
+            appendLine("Measured: ${ROUNDS} rounds × ${CALLS_PER_ROUND} calls per case, excluding ${WARMUP_ROUNDS} warm-up rounds")
             cases.forEach { case -> appendCase(case) }
         }
         println(report)
@@ -124,7 +125,7 @@ class InterceptorOverheadBenchmark {
         val baseline = samples.getValue(Mode.None).percentile(50)
         appendLine()
         appendLine("[${case.name}]")
-        appendLine(String.format("%-28s %10s %10s %10s %14s", "경우", "중앙값", "p90", "p99", "추가(중앙값)"))
+        appendLine(String.format("%-28s %10s %10s %10s %14s", "Case", "Median", "p90", "p99", "Added (median)"))
         Mode.entries.forEach { mode ->
             val s = samples.getValue(mode)
             val median = s.percentile(50)

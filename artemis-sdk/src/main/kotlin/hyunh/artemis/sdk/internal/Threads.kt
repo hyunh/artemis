@@ -1,6 +1,6 @@
 package hyunh.artemis.sdk.internal
 
-/** SDK 내부 로그. 테스트에서 Android 프레임워크 없이 바꿔 끼울 수 있게 인터페이스로 둔다. */
+/** SDK internal log. An interface so tests can swap it in without the Android framework. */
 internal interface ArtemisLog {
     fun info(message: String)
 
@@ -8,29 +8,29 @@ internal interface ArtemisLog {
 }
 
 /**
- * SDK 전용 스레드를 만든다 (시작은 호출한 쪽이 한다).
+ * Creates an SDK-only thread (the caller starts it).
  *
- * 본문의 모든 예외를 여기서 삼킨다. 스레드에서 빠져나간 예외는 앱의 기본 uncaught 핸들러로 가서
- * 앱을 죽이기 때문이다. 앱 전역 핸들러를 바꾸지 않고, 이 스레드에만 핸들러를 따로 건다.
- * 데몬 스레드라 프로세스 종료를 막지 않는다.
+ * Every exception from the body is swallowed here, because an exception escaping a thread goes to the app's default
+ * uncaught handler and kills the app. The app-wide handler is left alone; a separate handler is set on this thread only.
+ * It is a daemon thread, so it does not keep the process from exiting.
  */
 internal fun artemisThread(name: String, log: ArtemisLog, body: () -> Unit): Thread =
     Thread({
         try {
             body()
         } catch (t: Throwable) {
-            runCatching { log.warn("$name 스레드가 예외로 끝났다", t) }
+            runCatching { log.warn("$name thread ended with an exception", t) }
         }
     }, name).apply {
         isDaemon = true
         uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, _ -> }
     }
 
-/** [block]의 예외를 삼키고 기록만 한다. 앱이 직접 호출하는 SDK 진입 지점을 감쌀 때 쓴다. */
+/** Swallows and only logs exceptions from [block]. Used to wrap SDK entry points the app calls directly. */
 internal inline fun runSafely(log: ArtemisLog, what: String, block: () -> Unit) {
     try {
         block()
     } catch (t: Throwable) {
-        runCatching { log.warn("$what 실패. Artemis를 비활성화한다", t) }
+        runCatching { log.warn("$what failed. Disabling Artemis", t) }
     }
 }

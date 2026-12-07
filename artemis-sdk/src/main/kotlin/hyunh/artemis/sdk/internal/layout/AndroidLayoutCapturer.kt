@@ -33,16 +33,17 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 실제 화면을 캡처한다.
+ * Captures the real screen.
  *
- * 1. 메인 스레드에서 창 목록·View 트리·Compose semantics를 값으로 복사하고, 트리를 다 읽은 뒤 스크린샷 복사(PixelCopy)를
- *    걸어 둔다. 한 번에 [MAIN_SLICE]보다 오래 붙잡지 않도록 노드 단위로 조각을 나눠 메인 스레드에 여러 번 들어간다.
- *    노드가 많지 않으면 한 조각에 끝나 트리와 스크린샷이 같은 시점을 본다. 조각 사이에 화면이 다시 그려졌으면
- *    트리의 일부가 서로 다른 순간의 값일 수 있어 참고 사항으로 알린다
- * 2. 호출한 스레드(메인 스레드가 아니다)에서 PixelCopy 결과를 기다려 창들을 한 장에 합성하고, 창마다 자기 영역을
- *    JPEG로 인코딩한다. 트리를 노드 목록으로 만든다
+ * 1. On the main thread, copies the window list, View trees and Compose semantics into values, and once the trees are
+ *    fully read, starts the screenshot copies (PixelCopy). To avoid holding the main thread longer than [MAIN_SLICE] at
+ *    a time, the work is split into slices by node and enters the main thread several times. With few nodes it
+ *    finishes in one slice and the trees and screenshots see the same moment. If the screen was redrawn between
+ *    slices, parts of the tree may hold values from different moments, which is reported as a note
+ * 2. On the calling thread (not the main thread), waits for the PixelCopy results, composites the windows into one
+ *    image and encodes each window's own area as JPEG. Turns the trees into node lists
  *
- * API 24~25에는 PixelCopy가 없어 창마다 메인 스레드에 한 번씩 더 들어가 절반 해상도로 그린다.
+ * API 24-25 have no PixelCopy, so each window takes one more trip to the main thread to be drawn at half resolution.
  */
 internal class AndroidLayoutCapturer(
     private val log: ArtemisLog,
@@ -59,7 +60,7 @@ internal class AndroidLayoutCapturer(
         var drawNanos = 0L
         val unsupported = mutableListOf<String>()
         val failed = mutableListOf<String>()
-        // 창마다 표면 이미지를 받는다. 스크린샷이 실패해도 트리는 보낸다.
+        // Collect a surface image per window. The trees are sent even if screenshots fail.
         val images = ArrayList<Bitmap?>(pass.windows.size)
         val screenshots: List<Screenshot?>
         try {
@@ -77,7 +78,7 @@ internal class AndroidLayoutCapturer(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
-                    log.warn("스크린샷을 만들지 못했다: ${window.title}", t)
+                    log.warn("Failed to create screenshot: ${window.title}", t)
                     failed += window.title
                     null
                 }
@@ -86,8 +87,8 @@ internal class AndroidLayoutCapturer(
             screenshots = composite(pass.windows, images, scale, failed)
         } finally {
             images.forEach { it?.recycle() }
-            // 시간 초과로 포기했거나 취소되어 기다리지 않은 복사 결과도 정리한다. 늦게 도착하는 것은 도착할 때 정리한다.
-            // 이미 위에서 정리한 비트맵을 다시 정리해도 아무 일도 없다.
+            // Also release copy results abandoned on timeout or not awaited due to cancellation. Late arrivals are
+            // released when they arrive. Releasing a bitmap already released above does nothing.
             pass.windows.forEach { (it.shot as? PendingShot.Copy)?.result?.recycleWhenDone() }
         }
 
@@ -98,15 +99,15 @@ internal class AndroidLayoutCapturer(
 
         val nodeCount = windows.sumOf { it.nodes.size }
         log.info(
-            "레이아웃 캡처: 창 ${windows.size}개, 노드 ${nodeCount}개, 메인 스레드 ${mainTime.totalNanos.ms()}ms" +
-                " (조각 ${mainTime.slices}개, 가장 긴 조각 ${mainTime.longestNanos.ms()}ms)" +
-                (if (drawNanos > 0) " + 그리기 ${drawNanos.ms()}ms" else "") +
-                ", 전체 ${(System.nanoTime() - started).ms()}ms",
+            "Layout capture: ${windows.size} windows, ${nodeCount} nodes, main thread ${mainTime.totalNanos.ms()}ms" +
+                " (${mainTime.slices} slices, longest ${mainTime.longestNanos.ms()}ms)" +
+                (if (drawNanos > 0) " + drawing ${drawNanos.ms()}ms" else "") +
+                ", total ${(System.nanoTime() - started).ms()}ms",
         )
         return CapturedLayout(pass.density, windows, pass.notes + screenshotNotes(sdkInt, unsupported, failed))
     }
 
-    /** [snapshot]을 조각으로 나눠, 조각마다 메인 스레드에 따로 들어가 한다. */
+    /** Splits [snapshot] into slices, entering the main thread separately for each slice. */
     private suspend fun snapshotInSlices(): Pair<MainPass, MainTime> {
         val work = SlicedWork(MAIN_SLICE.inWholeNanoseconds) { snapshot(this) }
         var total = 0L
@@ -124,7 +125,7 @@ internal class AndroidLayoutCapturer(
         return work.result() to MainTime(total, longest, slices)
     }
 
-    /** 메인 스레드에서 돈다. 값을 복사하고 스크린샷을 걸어 두기만 한다. [checkpoint]에서 멈췄다가 다음 조각에 이어 한다. */
+    /** Runs on the main thread. Only copies values and starts screenshots. Pauses at [checkpoint] and resumes in the next slice. */
     private suspend fun snapshot(checkpoint: Checkpoint): MainPass {
         val roots = bottomToTop(
             windowRoots().filter {
@@ -133,14 +134,15 @@ internal class AndroidLayoutCapturer(
             },
             ::windowType,
         )
-        // 창이 마지막으로 그려진 프레임의 시각. 끝날 때 달라졌으면 조각 사이에 화면이 다시 그려진 것이다.
+        // Time of the frame each window was last drawn in. If it differs at the end, the screen was redrawn between slices.
         val drawnAt = roots.map { it.drawingTime }
         val budget = NodeBudget()
         val notes = LinkedHashSet<String>()
         val snapshotter = ViewSnapshotter(budget, notes, checkpoint)
         val trees = roots.mapNotNull { root -> snapshotter.snapshot(root)?.let { root to it } }
 
-        // 여기부터는 한 조각 안에서 끝난다. 스크린샷을 트리를 다 읽은 뒤에 걸어, 창들이 같은 순간에 찍힌다.
+        // From here on it finishes within one slice. Screenshots start after all trees are read, so the windows are captured
+        // at the same moment.
         val windows = trees.map { (root, tree) ->
             val activity = activityOf(root)
             val isActivityWindow = activity != null && activity.window?.decorView === root
@@ -157,7 +159,7 @@ internal class AndroidLayoutCapturer(
 
     private fun windowType(root: View): Int = (root.layoutParams as? WindowManager.LayoutParams)?.type ?: 0
 
-    /** 메인 스레드에서 돈다. 실패해도 트리는 보내야 하므로 예외를 던지지 않는다. */
+    /** Runs on the main thread. Never throws, since the trees must be sent even on failure. */
     private fun startScreenshot(root: View, activity: Activity?, isActivityWindow: Boolean): PendingShot = try {
         when (screenshotMethod(sdkInt, isActivityWindow)) {
             ScreenshotMethod.PixelCopyView -> copyView(root)
@@ -166,24 +168,26 @@ internal class AndroidLayoutCapturer(
             ScreenshotMethod.None -> PendingShot.Unsupported
         }
     } catch (t: Throwable) {
-        log.warn("스크린샷을 시작하지 못했다", t)
+        log.warn("Failed to start screenshot", t)
         PendingShot.Failed
     }
 
-    // screenshotMethod가 API 34 이상에서만 고른다. 부르는 곳이 한 군데뿐인 private 함수라 요구 레벨을 전파하지 않는다.
+    // screenshotMethod picks this only on API 34+. A private function with a single caller, so the required level is not
+    // propagated.
     @TargetApi(34)
     @SuppressLint("UseRequiresApi")
     private fun copyView(root: View): PendingShot {
         val result = CompletableDeferred<Bitmap?>()
         val request = PixelCopy.Request.Builder.ofWindow(root).build()
-        // 결과는 PixelCopy의 스레드에서 바로 받는다. 기다리는 쪽에 넘기기만 한다.
+        // The result is received directly on PixelCopy's thread and only handed to the waiting side.
         PixelCopy.request(request, Runnable::run) { copied ->
             result.complete(if (copied.status == PixelCopy.SUCCESS) copied.bitmap else null)
         }
         return PendingShot.Copy(result)
     }
 
-    // screenshotMethod가 API 26 이상에서만 고른다. 부르는 곳이 한 군데뿐인 private 함수라 요구 레벨을 전파하지 않는다.
+    // screenshotMethod picks this only on API 26+. A private function with a single caller, so the required level is not
+    // propagated.
     @TargetApi(26)
     @SuppressLint("UseRequiresApi")
     private fun copyWindow(activity: Activity, root: View): PendingShot {
@@ -198,7 +202,7 @@ internal class AndroidLayoutCapturer(
         return PendingShot.Copy(result)
     }
 
-    /** 메인 스레드에서 돈다. */
+    /** Runs on the main thread. */
     private fun drawHalf(root: View): Bitmap {
         val width = max(1, (root.width * SOFTWARE_SCALE).roundToInt())
         val height = max(1, (root.height * SOFTWARE_SCALE).roundToInt())
@@ -210,11 +214,13 @@ internal class AndroidLayoutCapturer(
     }
 
     /**
-     * 창 표면 이미지([images], 창과 같은 순서)를 화면 크기의 한 장에 아래 창부터 합성하고, 창마다 자기 영역을 잘라
-     * 인코딩한다. 메인 스레드 밖에서 돈다. [images]는 부르는 쪽이 정리한다.
+     * Composites the window surface images ([images], in window order) onto one screen-sized image starting from the
+     * bottom window, then crops and encodes each window's own area. Runs off the main thread. The caller releases
+     * [images].
      *
-     * 위 창의 투명·반투명한 부분과 그림자, 다이얼로그 뒤를 어둡게 하는 효과가 아래 창과 섞이므로 잘라 낸 이미지는 그
-     * 영역에 실제로 보이는 모습이다. 이미지가 없는 창은 스크린샷도 없다. 합성이 실패하면 모든 창이 스크린샷 없이 간다.
+     * Transparent and translucent parts of upper windows, shadows and the dimming behind dialogs blend with the windows
+     * below, so each cropped image is what is actually visible in that area. A window without an image gets no
+     * screenshot. If compositing fails, every window goes without a screenshot.
      */
     private fun composite(windows: List<PendingWindow>, images: List<Bitmap?>, scale: Float, failed: MutableList<String>): List<Screenshot?> {
         if (images.all { it == null }) return windows.map { null }
@@ -232,12 +238,12 @@ internal class AndroidLayoutCapturer(
                 val (x, y) = imageOrigin(window.bounds, image.width, image.height, scale)
                 drawImage(canvas, image, x, y)
             }
-            // 같은 영역은 한 번만 인코딩한다. 화면 전체를 덮는 창(바텀시트 등)은 액티비티 창과 영역이 같다.
+            // Encode each area only once. Windows covering the whole screen (bottom sheets, etc.) share the activity window's area.
             val encoded = HashMap<Rect, Screenshot>()
             windows.mapIndexed { index, window ->
                 if (images[index] == null) return@mapIndexed null
                 try {
-                    val area = checkNotNull(cropRect(window.bounds, scale, width, height)) { "창이 화면 밖에 있다" }
+                    val area = checkNotNull(cropRect(window.bounds, scale, width, height)) { "window is off screen" }
                     encoded.getOrPut(area) {
                         if (area.width == width && area.height == height) {
                             encode(target, scale, recycle = false)
@@ -246,13 +252,13 @@ internal class AndroidLayoutCapturer(
                         }
                     }
                 } catch (t: Throwable) {
-                    log.warn("스크린샷을 만들지 못했다: ${window.title}", t)
+                    log.warn("Failed to create screenshot: ${window.title}", t)
                     failed += window.title
                     null
                 }
             }
         } catch (t: Throwable) {
-            log.warn("스크린샷을 합성하지 못했다", t)
+            log.warn("Failed to composite screenshots", t)
             windows.forEachIndexed { index, window -> if (images[index] != null) failed += window.title }
             windows.map { null }
         } finally {
@@ -261,8 +267,8 @@ internal class AndroidLayoutCapturer(
     }
 
     /**
-     * 찍힌 창이 하나뿐이고 표면이 창과 크기가 같으면 합성할 것이 없으므로 그 이미지를 그대로 인코딩한다. 일반적인 화면
-     * (창 하나)에서 합성 비용을 들이지 않는다. 해당하지 않으면 `null`.
+     * If only one window was captured and its surface is the same size as the window, there is nothing to composite, so
+     * that image is encoded as is. Avoids the compositing cost on a typical screen (one window). `null` otherwise.
      */
     private fun singleWindow(windows: List<PendingWindow>, images: List<Bitmap?>, scale: Float, failed: MutableList<String>): List<Screenshot?>? {
         val index = images.indexOfFirst { it != null }.takeIf { images.count { it != null } == 1 } ?: return null
@@ -272,14 +278,14 @@ internal class AndroidLayoutCapturer(
         val shot = try {
             encode(image, scale, recycle = false)
         } catch (t: Throwable) {
-            log.warn("스크린샷을 만들지 못했다: ${windows[index].title}", t)
+            log.warn("Failed to create screenshot: ${windows[index].title}", t)
             failed += windows[index].title
             null
         }
         return windows.indices.map { if (it == index) shot else null }
     }
 
-    /** 소프트웨어 Canvas는 하드웨어 비트맵을 그리지 못하므로, 그런 이미지는 복사해 그린다. */
+    /** A software Canvas cannot draw hardware bitmaps, so such images are copied before drawing. */
     private fun drawImage(canvas: Canvas, image: Bitmap, x: Int, y: Int) {
         val drawable = if (Build.VERSION.SDK_INT >= 26 && image.config == Bitmap.Config.HARDWARE) {
             image.copy(Bitmap.Config.ARGB_8888, false)
@@ -293,18 +299,19 @@ internal class AndroidLayoutCapturer(
         }
     }
 
-    /** JPEG로 인코딩한다. [recycle]이면 끝난 뒤 [bitmap]을 정리한다. */
+    /** Encodes as JPEG. If [recycle], releases [bitmap] afterwards. */
     private fun encode(bitmap: Bitmap, scale: Float, recycle: Boolean = true): Screenshot = try {
         val out = ByteArrayOutputStream()
-        check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) { "JPEG로 인코딩하지 못했다" }
+        check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) { "failed to encode JPEG" }
         Screenshot(out.toByteArray(), bitmap.width, bitmap.height, scale)
     } finally {
         if (recycle) bitmap.recycle()
     }
 
     /**
-     * 메인 스레드에서 [block]을 돌려 결과를 받는다. [block]의 예외는 메인 스레드에서 잡아 여기서 던진다.
-     * 메인 스레드가 [MAIN_TIMEOUT] 안에 받아 주지 않으면 실패한다. 그 전에 취소되면 걸어 둔 작업을 거둔다.
+     * Runs [block] on the main thread and returns its result. An exception from [block] is caught on the main thread
+     * and thrown here. Fails if the main thread does not pick it up within [MAIN_TIMEOUT]. If cancelled before that, the
+     * posted task is withdrawn.
      */
     private suspend fun <T : Any> onMainThread(block: () -> T): T =
         withTimeoutOrNull(MAIN_TIMEOUT) {
@@ -317,7 +324,7 @@ internal class AndroidLayoutCapturer(
             }
         } ?: throw LayoutCaptureException("메인 스레드가 ${MAIN_TIMEOUT.inWholeSeconds}초 안에 응답하지 않았다")
 
-    @OptIn(ExperimentalCoroutinesApi::class) // getCompleted: 완료된 뒤에만 부른다
+    @OptIn(ExperimentalCoroutinesApi::class) // getCompleted: called only after completion
     private fun CompletableDeferred<Bitmap?>.recycleWhenDone() {
         invokeOnCompletion { cause -> if (cause == null) runCatching { getCompleted()?.recycle() } }
     }
@@ -326,10 +333,10 @@ internal class AndroidLayoutCapturer(
 
     private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>)
 
-    /** 메인 스레드를 쓴 시간. 조각들의 합계, 가장 긴 조각, 조각 수. */
+    /** Main thread time: total across slices, the longest slice, and the slice count. */
     private class MainTime(val totalNanos: Long, val longestNanos: Long, val slices: Int)
 
-    /** @property dimAmount 이 창이 뒤를 어둡게 하는 정도(0~1). 어둡게 하지 않으면 0 */
+    /** @property dimAmount how much this window dims what is behind it (0-1); 0 if it does not dim */
     private class PendingWindow(val title: String, val bounds: Rect, val root: RawView, val shot: PendingShot, val dimAmount: Float)
 
     private sealed interface PendingShot {
@@ -346,8 +353,8 @@ internal class AndroidLayoutCapturer(
         val MAIN_TIMEOUT: Duration = 2.seconds
 
         /**
-         * 메인 스레드를 한 번에 쓰는 시간. 노드 하나를 읽는 중에는 멈추지 않으므로 조금 넘을 수 있어, 한 프레임(16ms)의
-         * 절반으로 둔다.
+         * Main thread time per slice. Work does not pause while reading a node, so a slice can run slightly over; set
+         * to half a frame (16ms).
          */
         val MAIN_SLICE: Duration = 8.milliseconds
 
@@ -358,11 +365,11 @@ internal class AndroidLayoutCapturer(
     }
 }
 
-/** 이 프로세스에 붙은 모든 창의 루트 View. 메인 스레드에서 부른다. */
+/** Root Views of all windows attached to this process. Called on the main thread. */
 private fun windowRoots(): List<View> =
     if (Build.VERSION.SDK_INT >= 29) WindowInspector.getGlobalWindowViews() else windowRootsByReflection()
 
-/** API 28 이하에는 공개 API가 없어 프레임워크의 창 목록을 직접 읽는다. 읽지 못하면 실패로 끝난다. */
+/** API 28 and below have no public API, so the framework's window list is read directly. Fails if it cannot be read. */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 private fun windowRootsByReflection(): List<View> {
     val global = Class.forName("android.view.WindowManagerGlobal")
@@ -372,8 +379,8 @@ private fun windowRootsByReflection(): List<View> {
 }
 
 /**
- * 창이 속한 액티비티. 창 루트(DecorView)의 context는 액티비티가 아니므로 내용 View의 context에서 찾는다.
- * 다이얼로그 창도 그 다이얼로그를 띄운 액티비티가 나온다.
+ * The activity a window belongs to. The window root's (DecorView) context is not the activity, so it is looked up from
+ * the content View's context. For a dialog window, this gives the activity that showed the dialog.
  */
 private fun activityOf(root: View): Activity? {
     var context: Context? = (root.findViewById<View>(android.R.id.content) ?: root).context

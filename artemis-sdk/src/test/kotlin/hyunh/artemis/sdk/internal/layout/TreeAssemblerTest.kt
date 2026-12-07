@@ -30,18 +30,18 @@ class TreeAssemblerTest {
 
     private fun List<LayoutNode>.byTag(tag: String) = single { it.semantics?.testTag == tag }
 
-    /** 부모가 자식보다 먼저 나오고, 부모 id가 모두 목록 안에 있는지. */
+    /** Whether parents come before children and every parent id is in the list. */
     private fun assertWellFormed(nodes: List<LayoutNode>) {
         val seen = mutableSetOf<Int>()
         for (node in nodes) {
-            assertTrue(node.id != 0, "0은 id로 쓰지 않는다")
-            assertTrue(node.parentId == LayoutNode.NO_PARENT || node.parentId in seen, "부모가 먼저 나와야 한다: $node")
-            assertTrue(seen.add(node.id), "id가 겹친다: ${node.id}")
+            assertTrue(node.id != 0, "0 is not used as an id")
+            assertTrue(node.parentId == LayoutNode.NO_PARENT || node.parentId in seen, "parent must come first: $node")
+            assertTrue(seen.add(node.id), "duplicate id: ${node.id}")
         }
     }
 
     @Test
-    fun `FR-LAY-05 View 트리를 부모가 먼저 나오는 평평한 목록으로 만든다`() {
+    fun `FR-LAY-05 the View tree becomes a flat list with parents first`() {
         val root = view(
             "com.android.internal.policy.DecorView", Rect(0, 0, 1080, 2400),
             listOf(
@@ -64,7 +64,7 @@ class TreeAssemblerTest {
     }
 
     @Test
-    fun `FR-LAY-05 여러 창을 조립해도 캡처 안에서 id가 겹치지 않는다`() {
+    fun `FR-LAY-05 ids do not collide within a capture even when assembling several windows`() {
         val assembler = TreeAssembler()
         val first = assembler.assemble(view("A", Rect(0, 0, 10, 10), listOf(view("B", Rect(0, 0, 5, 5)))))
         val second = assembler.assemble(view("C", Rect(0, 0, 10, 10)))
@@ -74,8 +74,8 @@ class TreeAssemblerTest {
     }
 
     @Test
-    fun `FR-LAY-08 NFR-COMPAT-05 View 안의 Compose는 semantics 노드를 화면 좌표로 옮겨 붙인다`() {
-        // Compose를 그리는 View가 화면의 (40, 600)에 있다. semantics 좌표는 그 View 기준이다.
+    fun `FR-LAY-08 NFR-COMPAT-05 Compose inside a View attaches its semantics nodes translated to screen coordinates`() {
+        // The View drawing Compose is at (40, 600) on screen. Semantics coordinates are relative to that View.
         val composeView = view(
             "androidx.compose.ui.platform.AndroidComposeView", Rect(40, 600, 1000, 1100),
             role = ViewRole.ComposeRoot,
@@ -95,7 +95,7 @@ class TreeAssemblerTest {
     }
 
     @Test
-    fun `FR-LAY-08 역할이 있는 Compose 노드는 역할을 이름으로 쓴다`() {
+    fun `FR-LAY-08 a Compose node with a role uses the role as its name`() {
         val composeView = view(
             "AndroidComposeView", Rect(0, 0, 100, 100), role = ViewRole.ComposeRoot,
             semantics = listOf(RawSemantics(0f, 0f, 100f, 100f, { SemanticsAttributes(role = "Button") })),
@@ -107,7 +107,7 @@ class TreeAssemblerTest {
     }
 
     @Test
-    fun `NFR-COMPAT-05 Compose 안의 View는 감싸는 가장 작은 semantics 노드 아래에 붙고 중간 컨테이너는 빠진다`() {
+    fun `NFR-COMPAT-05 a View inside Compose attaches under the smallest enclosing semantics node and the intermediate container is dropped`() {
         val embedded = view("android.widget.TextView", Rect(20, 220, 180, 280), listOf(view("Inner", Rect(20, 220, 50, 250))))
         val outside = view("android.widget.ImageView", Rect(900, 900, 1000, 1000))
         val composeView = view(
@@ -128,12 +128,12 @@ class TreeAssemblerTest {
         assertTrue(nodes.none { it.name == "AndroidViewsHandler" })
         assertEquals(nodes.byTag("card").id, nodes.byName("TextView").parentId)
         assertEquals(nodes.byName("TextView").id, nodes.byName("Inner").parentId)
-        // 감싸는 semantics 노드가 없으면 Compose를 그리는 View 아래에 둔다.
+        // Without an enclosing semantics node, it goes under the View drawing Compose.
         assertEquals(nodes.byName("AndroidComposeView").id, nodes.byName("ImageView").parentId)
     }
 
     @Test
-    fun `NFR-COMPAT-05 Compose를 그리는 View의 다른 자식 View는 그대로 붙는다`() {
+    fun `NFR-COMPAT-05 other child Views of the View drawing Compose attach as they are`() {
         val composeView = view(
             "AndroidComposeView", Rect(0, 0, 100, 100), role = ViewRole.ComposeRoot,
             children = listOf(view("SomethingElse", Rect(0, 0, 10, 10))),

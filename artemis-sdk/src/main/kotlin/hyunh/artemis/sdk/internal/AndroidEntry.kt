@@ -15,18 +15,18 @@ import hyunh.artemis.sdk.Artemis
 import hyunh.artemis.sdk.internal.layout.AndroidLayoutCapturer
 
 /**
- * 앱 시작 시 SDK를 띄우는 provider. 사용자 앱이 직접 쓰는 클래스가 아니다.
+ * Provider that starts the SDK when the app starts. Not a class the user's app uses directly.
  *
- * 프레임워크가 메인 스레드에서 `Application.onCreate()`보다 먼저 [onCreate]를 부른다.
- * 앱 시작을 늦추지 않도록 여기서는 SDK 스레드를 띄우는 것만 하고, 앱 정보 조회와 소켓 바인드는
- * 그 스레드에서 한다.
+ * The framework calls [onCreate] on the main thread before `Application.onCreate()`.
+ * To avoid slowing app startup, this only starts the SDK thread; reading app info and binding the socket happen
+ * on that thread.
  */
 class ArtemisInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        runSafely(AndroidLog, "Artemis 시작") {
+        runSafely(AndroidLog, "Starting Artemis") {
             val context = checkNotNull(context).let { it.applicationContext ?: it }
             ArtemisServer(
-                // Host가 `adb forward tcp:0 localabstract:<이름>`으로 접속한다. 사용자 공간마다 이름이 다르다.
+                // The Host connects with `adb forward tcp:0 localabstract:<name>`. The name differs per user profile.
                 binder = LocalSocketBinder(SocketName.forUid(context.packageName, Process.myUid()).value),
                 appInfo = { readAppInfo(context) },
                 codec = ProtobufMessageCodec,
@@ -50,10 +50,10 @@ class ArtemisInitProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 }
 
-/** 기기에 설치된 이 앱의 정보. 빌드 설정이 아니라 PackageManager에서 읽는다. */
+/** Info about this app as installed on the device. Read from PackageManager, not from the build configuration. */
 internal fun readAppInfo(context: Context): AppInfo {
     val packageName = context.packageName
-    @Suppress("DEPRECATION") // 플래그 객체를 받는 오버로드는 API 33부터다.
+    @Suppress("DEPRECATION") // The overload taking a flags object is API 33+.
     val info = context.packageManager.getPackageInfo(packageName, 0)
     val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         info.longVersionCode
@@ -69,7 +69,7 @@ internal fun readAppInfo(context: Context): AppInfo {
     )
 }
 
-/** logcat 출력. 로그 실패가 앱으로 번지지 않게 모든 호출을 감싼다. */
+/** logcat output. Every call is wrapped so a logging failure does not spread to the app. */
 internal object AndroidLog : ArtemisLog {
     private const val TAG = "Artemis"
 

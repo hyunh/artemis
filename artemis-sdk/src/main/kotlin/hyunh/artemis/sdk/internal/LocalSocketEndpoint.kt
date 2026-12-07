@@ -6,10 +6,10 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * abstract namespace의 Unix 도메인 소켓. Host는 `adb forward tcp:0 localabstract:<name>`으로 접속한다.
+ * Unix domain socket in the abstract namespace. The Host connects with `adb forward tcp:0 localabstract:<name>`.
  *
- * abstract 소켓은 파일 권한을 걸 수 없어 같은 기기의 어떤 앱이든 접속할 수 있다.
- * 그래서 [PeerConnection.peerUid]로 상대를 확인해야 한다.
+ * An abstract socket cannot carry file permissions, so any app on the same device can connect to it.
+ * That is why the peer must be checked with [PeerConnection.peerUid].
  */
 internal class LocalSocketBinder(private val name: String) : EndpointBinder {
     override fun bind(): ServerEndpoint = LocalServerEndpoint(LocalServerSocket(name))
@@ -30,8 +30,8 @@ private class LocalPeerConnection(private val socket: LocalSocket) : PeerConnect
     override val output: OutputStream get() = socket.outputStream
 
     override fun close() {
-        // LocalSocket.close()는 fd를 닫기만 해서, 다른 스레드에서 read()에 블록된 스레드를 깨우지 못한다.
-        // shutdown을 먼저 해야 블록된 읽기가 끝나고 입력 펌프 스레드가 정리된다.
+        // LocalSocket.close() only closes the fd, so it does not wake a thread blocked in read() on another thread.
+        // Shutting down first ends the blocked read and lets the input pump thread clean up.
         runCatching { socket.shutdownInput() }
         runCatching { socket.shutdownOutput() }
         runCatching { socket.close() }

@@ -1,6 +1,6 @@
 package hyunh.artemis.sdk
 
-/** [Artemis.configure]의 설정 타입. no-op이므로 값을 바꿔도 아무 효과가 없다. */
+/** Configuration type for [Artemis.configure]. This is the no-op, so changing values has no effect. */
 class ArtemisConfig internal constructor() {
     var network: Boolean = true
 

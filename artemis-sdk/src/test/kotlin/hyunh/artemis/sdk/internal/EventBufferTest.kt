@@ -37,7 +37,7 @@ class EventBufferTest {
     }
 
     @Test
-    fun `NFR-REL-04 개수 상한을 넘으면 아직 보내지 않은 오래된 요청부터 버린다`() {
+    fun `NFR-REL-04 over the count limit the oldest unsent requests are dropped first`() {
         val buffer = EventBuffer(maxEvents = 3)
         (1L..5L).forEach { buffer.offer(request(it)) }
 
@@ -45,25 +45,25 @@ class EventBufferTest {
     }
 
     @Test
-    fun `NFR-REL-04 바디 총량 상한을 넘으면 오래된 이벤트의 바디만 떼어 내고 이벤트는 남긴다`() {
+    fun `NFR-REL-04 over the total body limit only the bodies of old events are stripped and the events remain`() {
         val buffer = EventBuffer(maxBodyBytes = 100)
         buffer.offer(request(1, bodySize = 40))
         buffer.offer(response(2, bodySize = 40))
         buffer.offer(request(3, bodySize = 70))
 
         val events = generateSequence { buffer.poll() }.toList()
-        assertEquals(listOf(true, true, false), events.map { it.body()!!.truncated }, "오래된 두 이벤트의 바디만 뗀다")
+        assertEquals(listOf(true, true, false), events.map { it.body()!!.truncated }, "only the two oldest events lose their bodies")
         assertEquals(listOf(0, 0, 70), events.map { it.body()!!.data.size })
-        assertEquals(listOf(40L, 40L, 70L), events.map { it.body()!!.totalSize }, "원래 크기는 남긴다")
+        assertEquals(listOf(40L, 40L, 70L), events.map { it.body()!!.totalSize }, "the original size is kept")
 
-        // 꺼낸 만큼 총량이 줄어 다시 담긴다.
+        // Taking events reduces the total, so bodies fit again.
         buffer.offer(request(4, bodySize = 60))
         buffer.offer(response(5, bodySize = 40))
         assertEquals(listOf(60, 40), generateSequence { buffer.poll() }.map { it.body()!!.data.size }.toList())
     }
 
     @Test
-    fun `NFR-REL-04 바디 하나가 총량 상한보다 크면 바디만 버리고 이벤트는 남긴다`() {
+    fun `NFR-REL-04 a single body larger than the total limit is dropped while the event remains`() {
         val buffer = EventBuffer(maxBodyBytes = 10)
         buffer.offer(request(1, bodySize = 11))
 
@@ -74,18 +74,18 @@ class EventBufferTest {
     }
 
     @Test
-    fun `NFR-REL-04 개수가 넘쳐도 이미 보낸 요청의 응답은 버리지 않고 대신 보내지 않은 요청을 짝째 버린다`() {
+    fun `NFR-REL-04 on count overflow the response of an already sent request is kept and an unsent request is dropped with its pair instead`() {
         val buffer = EventBuffer(maxEvents = 2)
         buffer.offer(request(1))
-        assertEquals(1L, (buffer.poll() as Message.NetworkRequest).id) // 1번 요청은 Host로 나갔다.
+        assertEquals(1L, (buffer.poll() as Message.NetworkRequest).id) // Request 1 went out to the Host.
 
         buffer.offer(response(1, bodySize = 0))
         buffer.offer(request(2))
-        buffer.offer(request(3)) // 개수를 넘는다.
+        buffer.offer(request(3)) // Exceeds the count.
 
-        // 1번의 응답을 버리면 Host에서 1번이 끝나지 않은 채 남는다. 아직 나가지 않은 2번을 버린다.
+        // Dropping response 1 would leave request 1 unfinished in the Host. Request 2, not yet sent, is dropped instead.
         assertEquals(listOf(1L, 3L), buffer.drain())
-        // 2번의 끝 이벤트는 요청이 버려졌으므로 Host로 보내지 않는다.
+        // The end event of request 2 is not sent to the Host, since its request was dropped.
         buffer.offer(Message.NetworkFailure(2, "timeout", 0))
         buffer.offer(response(3, bodySize = 0))
         assertEquals(listOf(3L), buffer.drain())
@@ -98,7 +98,7 @@ class EventBufferTest {
     )
 
     @Test
-    fun `NFR-REL-04 FR-LAY-01 개수가 넘쳐도 Host가 기다리는 레이아웃 캡처 응답은 버리지 않는다`() {
+    fun `NFR-REL-04 FR-LAY-01 layout capture replies the Host waits for are kept even on count overflow`() {
         val buffer = EventBuffer(maxEvents = 3)
         buffer.offer(Message.LayoutCaptureFailed(1, "이전 캡처가 아직 끝나지 않았다"))
         buffer.offer(layoutCapture(2, screenshotSize = 0))
@@ -106,24 +106,24 @@ class EventBufferTest {
 
         val kept = generateSequence { buffer.poll() }.toList()
         assertEquals(3, kept.size)
-        assertTrue(kept[0] is Message.LayoutCaptureFailed && kept[1] is Message.LayoutCapture, "레이아웃 응답이 남는다: $kept")
+        assertTrue(kept[0] is Message.LayoutCaptureFailed && kept[1] is Message.LayoutCapture, "layout replies remain: $kept")
     }
 
     @Test
-    fun `NFR-REL-04 스크린샷도 바디 총량에 들어가 그만큼 네트워크 바디를 떼어 낸다`() {
+    fun `NFR-REL-04 screenshots count toward the total body size and network bodies are stripped to make room`() {
         val buffer = EventBuffer(maxBodyBytes = 100)
         buffer.offer(request(1, bodySize = 60))
         buffer.offer(layoutCapture(5, screenshotSize = 80))
 
         val first = buffer.poll()!!
-        assertEquals(0, first.body()!!.data.size, "스크린샷 자리를 만들려고 오래된 바디를 뗐다")
+        assertEquals(0, first.body()!!.data.size, "an old body was stripped to make room for the screenshot")
         assertTrue(first.body()!!.truncated)
         val capture = buffer.poll() as Message.LayoutCapture
-        assertEquals(80, capture.windows.single().screenshot!!.jpeg.size, "스크린샷은 떼지 않는다")
+        assertEquals(80, capture.windows.single().screenshot!!.jpeg.size, "screenshots are not stripped")
     }
 
     @Test
-    fun `FR-CON-07 닫은 뒤에는 남은 이벤트와 새 이벤트를 모두 버린다`() {
+    fun `FR-CON-07 after closing both remaining and new events are discarded`() {
         val buffer = EventBuffer()
         buffer.offer(request(1))
         buffer.close()
@@ -133,12 +133,12 @@ class EventBufferTest {
     }
 
     @Test
-    fun `NFR-REL-04 받는 쪽이 밀리면 버퍼에서 상한을 적용하고 순서대로 넘긴다`() = runIsolated {
+    fun `NFR-REL-04 when the receiver falls behind the buffer applies the limits and forwards in order`() = runIsolated {
         val buffer = EventBuffer(maxEvents = 2)
         val out = Channel<Message>()
         val forwarder = launch { buffer.forwardTo(out) }
         buffer.offer(request(1))
-        yield() // 1번은 넘기는 중이 되어 상한 밖에서 받는 쪽을 기다린다.
+        yield() // Event 1 is now being forwarded and waits for the receiver outside the limits.
         (2L..5L).forEach { buffer.offer(request(it)) }
 
         assertEquals(listOf(1L, 4L, 5L), List(3) { (out.receive() as Message.NetworkRequest).id })

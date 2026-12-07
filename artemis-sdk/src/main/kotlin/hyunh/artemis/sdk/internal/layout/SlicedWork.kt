@@ -6,19 +6,20 @@ import kotlin.coroutines.createCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-/** 긴 작업이 중간중간 부르는 지점. 그 조각에 쓸 시간이 다 되었으면 여기서 멈췄다가 다음 조각에 이어 한다. */
+/** A point a long task calls now and then. If the slice's time is used up, it pauses here and resumes in the next slice. */
 internal fun interface Checkpoint {
     suspend fun checkpoint()
 }
 
 /**
- * 메인 스레드를 오래 붙잡지 않도록 작업을 조각으로 나눠 한다.
+ * Splits work into slices so the main thread is not held for long.
  *
- * [work]는 노드 하나를 읽을 때마다 [checkpoint]를 부른다. 한 조각에 [sliceNanos]를 넘게 썼으면 거기서 멈추고,
- * 다음 [step]에서 멈춘 곳부터 이어 한다. [step]은 부른 스레드에서 바로 돌며 다른 스레드로 넘기지 않으므로, 메인
- * 스레드에서만 부르면 [work] 전체가 메인 스레드에서 돈다. 조각 사이에 메인 스레드가 다른 일(프레임 그리기, 입력)을 한다.
+ * [work] calls [checkpoint] each time it reads a node. If a slice has used more than [sliceNanos], it pauses there,
+ * and the next [step] resumes from where it stopped. [step] runs directly on the calling thread and never hands off to
+ * another thread, so if it is only called on the main thread, all of [work] runs on the main thread. Between slices
+ * the main thread does other work (drawing frames, input).
  *
- * 한 스레드에서만 쓴다.
+ * Used from a single thread only.
  */
 internal class SlicedWork<T>(
     private val sliceNanos: Long,
@@ -29,7 +30,7 @@ internal class SlicedWork<T>(
     private var result: Result<T>? = null
     private var sliceStarted = 0L
 
-    /** 지금까지 멈춘 횟수. 0이면 아직 한 조각으로 끝나고 있다. */
+    /** Number of pauses so far. 0 means it is still finishing within one slice. */
     var pauses = 0
         private set
 
@@ -52,7 +53,7 @@ internal class SlicedWork<T>(
         suspendCoroutine { next = it }
     }
 
-    /** 다음 조각을 한다. 작업이 끝났으면 `true`. 끝난 뒤에 불러도 `true`다. */
+    /** Runs the next slice. `true` if the work is done; also `true` when called after it is done. */
     fun step(): Boolean {
         val continuation = next ?: return true
         next = null
@@ -61,6 +62,6 @@ internal class SlicedWork<T>(
         return result != null
     }
 
-    /** 끝난 작업의 결과. [work]가 던진 예외는 여기서 다시 던진다. */
+    /** Result of the finished work. An exception thrown by [work] is rethrown here. */
     fun result(): T = checkNotNull(result) { "작업이 아직 끝나지 않았다" }.getOrThrow()
 }

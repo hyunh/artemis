@@ -14,15 +14,17 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 연결된 기기의 앱에 레이아웃 캡처를 요청해 결과를 남긴다. 검증 명령(`check`)에서는 건너뛴다. 기기가 필요하기 때문이다.
+ * Requests layout captures from the app on a connected device and records the results. Skipped by the verification
+ * command (`check`), because it needs a device.
  *
  * ```
  * ./gradlew :artemis-sdk:testDebugUnitTest --tests "*LayoutCaptureDeviceProbe" -Partemis.device=true
  * ```
  *
- * SDK를 붙인 앱을 화면에 띄우고 Host 앱은 끈 채로 돌린다(앱은 Host를 하나만 받는다). 캡처를 몇 번 요청해 Host에서 본
- * 왕복 시간, 창·노드 수, 참고 사항을 `build/layout-probe/summary.txt`에, 스크린샷을 같은 폴더에 남긴다. 앱 안의
- * 메인 스레드 점유 시간은 기기 로그(`adb logcat -s Artemis`)의 "레이아웃 캡처" 줄에 있다.
+ * Run it with an SDK-enabled app on screen and the Host app closed (the app accepts only one Host). It requests a few
+ * captures and writes the round-trip time seen from the Host, window and node counts and notes to
+ * `build/layout-probe/summary.txt`, and the screenshots to the same folder. The main thread time inside the app is in
+ * the "Layout capture" lines of the device log (`adb logcat -s Artemis`).
  */
 class LayoutCaptureDeviceProbe {
     private val adb = findAdb()
@@ -33,16 +35,16 @@ class LayoutCaptureDeviceProbe {
         port?.let { runCatching { adb("forward", "--remove", "tcp:$it") } }
     }
 
-    /** 주 사용자(0)에서 SDK가 연 소켓. 듀얼 앱 등 다른 사용자 공간의 앱은 고르지 않는다. */
+    /** Socket opened by the SDK for the primary user (0). Apps in other user profiles, such as dual apps, are not picked. */
     private fun appSocket(): String = adb("shell", "cat", "/proc/net/unix").lineSequence()
         .mapNotNull { line -> line.trim().substringAfterLast(' ').takeIf { it.startsWith("@") }?.removePrefix("@") }
         .mapNotNull(SocketName::parse)
         .firstOrNull { it.userId == 0 }
         ?.value
-        ?: error("기기의 주 사용자에서 SDK를 붙인 앱이 실행 중이 아니다")
+        ?: error("no SDK-enabled app is running for the primary user on the device")
 
     @Test
-    fun `실기기에서 레이아웃을 캡처한다`() {
+    fun `captures the layout on a real device`() {
         assumeTrue(System.getProperty("artemis.device") == "true")
         val out = File(System.getProperty("artemis.device.out")).apply { deleteRecursively(); mkdirs() }
         val localPort = adb("forward", "tcp:0", "localabstract:${appSocket()}").trim().toInt().also { port = it }
@@ -59,15 +61,15 @@ class LayoutCaptureDeviceProbe {
                 val started = System.nanoTime()
                 val reply = host.run(15.seconds) {
                     requests.send(Message.LayoutCaptureRequest(round.toLong()))
-                    // 캡처 요청 전에 보낸 네트워크 이벤트 등은 건너뛴다.
+                    // Skip network events and the like sent before the capture request.
                     var message = received.receive()
                     while (message !is Message.LayoutCapture && message !is Message.LayoutCaptureFailed) message = received.receive()
                     message
                 }
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000
-                summary.appendLine("# 캡처 $round: 왕복 ${elapsedMs}ms")
+                summary.appendLine("# Capture $round: round trip ${elapsedMs}ms")
                 when (reply) {
-                    is Message.LayoutCaptureFailed -> summary.appendLine("실패: ${reply.reason}")
+                    is Message.LayoutCaptureFailed -> summary.appendLine("Failed: ${reply.reason}")
                     is Message.LayoutCapture -> describe(reply, round, out, summary)
                     else -> Unit
                 }
@@ -78,15 +80,15 @@ class LayoutCaptureDeviceProbe {
     }
 
     private fun describe(capture: Message.LayoutCapture, round: Int, out: File, summary: StringBuilder) {
-        summary.appendLine("density=${capture.density}, 창 ${capture.windows.size}개")
-        capture.notes.forEach { summary.appendLine("참고: $it") }
+        summary.appendLine("density=${capture.density}, ${capture.windows.size} windows")
+        capture.notes.forEach { summary.appendLine("Note: $it") }
         capture.windows.forEachIndexed { index, window ->
             val views = window.nodes.count { it.kind == NodeKind.View }
             val compose = window.nodes.count { it.kind == NodeKind.Compose }
             val shot = window.screenshot
             summary.appendLine(
                 "- ${window.title} ${window.bounds}: View $views, Compose $compose, " +
-                    (shot?.let { "스크린샷 ${it.width}x${it.height} ${it.jpeg.size / 1024}KB scale=${it.scale}" } ?: "스크린샷 없음"),
+                    (shot?.let { "screenshot ${it.width}x${it.height} ${it.jpeg.size / 1024}KB scale=${it.scale}" } ?: "no screenshot"),
             )
             if (round == 0) {
                 shot?.let { File(out, "window-$index.jpg").writeBytes(it.jpeg) }
@@ -98,14 +100,14 @@ class LayoutCaptureDeviceProbe {
     private fun adb(vararg args: String): String {
         val process = ProcessBuilder(adb, *args).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
-        check(process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0) { "adb ${args.joinToString(" ")} 실패: $output" }
+        check(process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0) { "adb ${args.joinToString(" ")} failed: $output" }
         return output
     }
 
     private companion object {
         const val ROUNDS = 10
 
-        /** `ANDROID_HOME` 또는 저장소의 `local.properties`가 가리키는 SDK의 adb. 둘 다 없으면 PATH의 adb. */
+        /** adb of the SDK that `ANDROID_HOME` or the repository's `local.properties` points to. Without either, adb on PATH. */
         fun findAdb(): String {
             val sdk = System.getenv("ANDROID_HOME")
                 ?: generateSequence(File("").absoluteFile) { it.parentFile }

@@ -3,8 +3,8 @@
 
     <application>
         <!--
-            앱 코드 없이 SDK를 시작하기 위한 provider. android:process를 지정하지 않으므로
-            앱의 기본(메인) 프로세스에서만 생성되고, 보조 프로세스에서는 SDK가 시작되지 않는다.
+            Provider that starts the SDK without any app code. It does not set android:process, so it is
+            created only in the app's default (main) process, and the SDK does not start in secondary processes.
         -->
         <provider
             android:name="hyunh.artemis.sdk.internal.ArtemisInitProvider"

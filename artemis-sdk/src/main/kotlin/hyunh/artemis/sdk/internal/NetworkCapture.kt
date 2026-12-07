@@ -21,24 +21,25 @@ import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * HTTP 요청 하나를 관찰해 이벤트로 만든다.
+ * Observes one HTTP request and turns it into events.
  *
- * 앱의 요청·응답·예외는 바꾸지 않는다. 마스킹과 바디 상한은 Host로 보내는 사본에만 적용한다. 수집하다
- * 실패하면 그 이벤트를 버리는 것으로 끝낸다.
+ * The app's requests, responses and exceptions are not changed. Masking and the body limit apply only to the copy sent
+ * to the Host. A capture failure ends with that event being dropped.
  *
- * 요청 하나는 이벤트 둘이다. 보낼 때 [Message.NetworkRequest], 끝날 때 [Message.NetworkResponse] 또는
- * [Message.NetworkFailure]다. 응답은 앱이 바디를 끝까지 읽었거나 닫은 때 끝난 것으로 본다.
+ * One request is two events: [Message.NetworkRequest] when sent, and [Message.NetworkResponse] or
+ * [Message.NetworkFailure] when it ends. A response is considered finished when the app has read its body to the end
+ * or closed it.
  */
 internal object NetworkCapture {
     /**
-     * 바디 하나에서 담는 최대 바이트. 설정한 상한이 더 커도 여기서 자른다. 이 제한이 없으면 큰 설정값이
-     * 프레임 상한을 넘겨 세션이 끊길 수 있다.
+     * Maximum bytes captured from one body. Truncated here even if the configured limit is larger. Without this cap, a
+     * large configured value could exceed the frame limit and drop the session.
      */
     const val MAX_CAPTURED_BODY_BYTES: Long = 4L * 1024 * 1024
 
     fun intercept(chain: Interceptor.Chain, collector: EventCollector, settings: SettingsStore): Response {
         val original = chain.request()
-        // 연결되지 않았거나 꺼져 있으면 null이고, 요청에는 손대지 않는다.
+        // null when not connected or turned off; the request is left untouched.
         val exchange = quietly { begin(original, collector, settings) } ?: return chain.proceed(original)
         val response = try {
             chain.proceed(exchange.outgoing)
@@ -46,17 +47,18 @@ internal object NetworkCapture {
             quietly { exchange.fail(describe(t)) }
             throw t
         }
-        // 응답을 감싸지 못했으면 원래 응답을 돌려주되, Host의 행이 진행 중으로 남지 않게 바디 없이 끝낸다.
+        // If the response could not be wrapped, return the original response, but finish without a body so the Host row
+        // does not stay in progress.
         return quietly { observe(response, exchange, settings.current) }
             ?: response.also { quietly { exchange.respond(response.code, emptyList(), body = null) } }
     }
 
     /**
-     * 요청을 관찰할 [Exchange]를 만든다. 수집하지 않으면 `null`.
+     * Creates the [Exchange] that observes a request. `null` when not capturing.
      *
-     * 바디가 없거나 담지 않는 바디면 요청 이벤트를 바로 보낸다. 담는 바디는 앱의 바디를 감싸, OkHttp가 실제로
-     * 보낼 때 지나가는 바이트를 복사하고 다 쓴 뒤 요청 이벤트를 보낸다. 앱의 `writeTo`를 따로 부르지 않으므로
-     * 한 번만 쓸 수 있는 바디도 원래대로 한 번만 쓰인다.
+     * With no body, or a body that is not captured, the request event is sent right away. A captured body wraps the
+     * app's body, copies the bytes passing through as OkHttp actually sends it, and sends the request event once it is
+     * fully written. The app's `writeTo` is not called separately, so a one-shot body is still written only once.
      */
     private fun begin(request: Request, collector: EventCollector, store: SettingsStore): Exchange? {
         val sink = collector.current ?: return null
@@ -90,8 +92,8 @@ internal object NetworkCapture {
     }
 
     /**
-     * 앱이 넣은 헤더에, OkHttp가 바디를 보고 인터셉터 뒤에서 붙이는 `Content-Type`·`Content-Length`를 더한다.
-     * 이 둘이 없으면 Host가 바디의 형식을 알 수 없다.
+     * Adds to the app's headers the `Content-Type` and `Content-Length` that OkHttp derives from the body and adds after
+     * the interceptor. Without them the Host cannot tell the body's format.
      */
     private fun requestHeaders(request: Request, declaredSize: Long): List<Pair<String, String>> {
         val headers = request.headers.toPairs().toMutableList()
@@ -106,13 +108,14 @@ internal object NetworkCapture {
         return headers
     }
 
-    /** 응답을 받았을 때. 바디가 있으면 앱이 읽는 바이트를 옆에서 복사하는 응답으로 바꿔 돌려준다. */
+    /** On receiving a response. If it has a body, returns a response that copies the bytes the app reads on the side. */
     private fun observe(response: Response, exchange: Exchange, settings: Settings): Response {
         val status = response.code
         val headers = response.headers.toPairs().toEvent(settings)
         val body: ResponseBody? = response.body
 
-        // 바디가 없는 응답은 앱이 닫지 않을 수 있어 바로 끝낸다. 101은 이후가 HTTP가 아니므로 바디를 감싸지 않는다.
+        // The app may never close a response without a body, so finish right away. After 101 the stream is no longer HTTP,
+        // so the body is not wrapped.
         if (body == null || status == 101 || status == 204 || status == 304 || response.request.method == "HEAD") {
             exchange.respond(status, headers, body = null)
             return response
@@ -135,8 +138,9 @@ internal object NetworkCapture {
     }
 
     /**
-     * 바디 하나에서 담을 바이트 수. 이미지·영상·오디오처럼 Host가 내용을 보여줄 수 없는 바디는 담지 않고 크기만
-     * 보낸다. 이런 바디는 크기가 커서, 담으면 앱 스레드에서 큰 사본을 만들 뿐 얻는 것이 없다.
+     * Number of bytes to capture from one body. Bodies the Host cannot display, such as images, video and audio, are not
+     * captured; only their size is sent. Such bodies are large, and capturing them would only make large copies on the
+     * app thread for no gain.
      */
     private fun captureLimit(settings: Settings, contentType: String?): Long =
         if (isBinary(contentType)) 0L else minOf(settings.maxBodyBytes, MAX_CAPTURED_BODY_BYTES)
@@ -166,9 +170,10 @@ internal object NetworkCapture {
 }
 
 /**
- * 요청 하나의 이벤트. 요청 이벤트와 끝 이벤트를 각각 한 번만, 요청 이벤트를 먼저 보낸다.
+ * The events of one request. Sends the request event and the end event once each, request event first.
  *
- * 요청 바디를 다 쓰기 전에 끝나면(연결 실패 등) 그때까지 복사한 바디를 잘린 것으로 담아 요청 이벤트를 먼저 보낸다.
+ * If it ends before the request body is fully written (connection failure, etc.), the request event is sent first,
+ * carrying the body copied so far marked as truncated.
  */
 private class Exchange(
     private val sink: EventSink,
@@ -179,10 +184,10 @@ private class Exchange(
     private val requestSent = AtomicBoolean(false)
     private val finished = AtomicBoolean(false)
 
-    /** OkHttp에 넘길 요청. 바디를 복사하려고 감쌌을 수 있다. */
+    /** The request handed to OkHttp. It may be wrapped to copy the body. */
     lateinit var outgoing: Request
 
-    /** 요청 바디를 다 쓰기 전에 끝날 때 담을 바디. */
+    /** The body to include if it ends before the request body is fully written. */
     var pendingRequestBody: () -> HttpBody? = { null }
 
     fun sendRequest(body: HttpBody?) {
@@ -207,10 +212,11 @@ private class Exchange(
 }
 
 /**
- * 지나가는 바이트의 앞 [limit]바이트를 복사해 두고 전체 크기를 센다.
+ * Copies the first [limit] bytes passing through and counts the total size.
  *
- * 크기를 알면 그 크기의 배열 하나에 바로 담는다. 모를 때만 두 배씩 늘린다. 다 담은 배열이 꼭 맞으면 복사 없이
- * 그대로 내준다. 앱 스레드에서 큰 바디의 사본을 여러 번 만들지 않기 위해서다.
+ * When the size is known, bytes go straight into a single array of that size; only when unknown does it grow by
+ * doubling. If the filled array fits exactly, it is handed out without copying. This avoids making several copies of
+ * a large body on the app thread.
  */
 private class BodyCopy(private val limit: Long, declaredSize: Long) {
     private var bytes = ByteArray(
@@ -223,7 +229,7 @@ private class BodyCopy(private val limit: Long, declaredSize: Long) {
 
     val overflowed: Boolean get() = size > limit
 
-    // 세그먼트를 공유하지 않고 바이트를 옮겨 담는다. 작은 조각을 공유하면 조각마다 8KB 버퍼가 붙잡힌다.
+    // Copies bytes instead of sharing segments. Sharing small pieces would pin an 8KB buffer for each piece.
     private val into = object : OutputStream() {
         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
 
@@ -233,7 +239,7 @@ private class BodyCopy(private val limit: Long, declaredSize: Long) {
         }
     }
 
-    /** [source]의 [offset]부터 [byteCount]바이트를 본다. [source]는 소비하지 않는다. */
+    /** Looks at [byteCount] bytes of [source] from [offset]. Does not consume [source]. */
     fun add(source: Buffer, offset: Long, byteCount: Long) {
         size += byteCount
         val take = minOf(byteCount, limit - length)
@@ -242,7 +248,7 @@ private class BodyCopy(private val limit: Long, declaredSize: Long) {
         source.copyTo(into, offset, take)
     }
 
-    /** 처음부터 다시 담는다. 같은 바디를 다시 쓸 때(재시도) 쓴다. */
+    /** Starts capturing over. Used when the same body is written again (retry). */
     fun reset() {
         length = 0
         size = 0
@@ -261,8 +267,8 @@ private class BodyCopy(private val limit: Long, declaredSize: Long) {
 }
 
 /**
- * 앱의 요청 바디를 감싸, OkHttp가 보낼 때 지나가는 바이트를 [copy]에 담는다. 다 쓰면 [onWritten]을 한 번 부른다.
- * 크기·형식·한 번만 쓸 수 있는지는 원래 바디를 그대로 따른다.
+ * Wraps the app's request body and captures into [copy] the bytes passing through as OkHttp sends it. Calls
+ * [onWritten] once when fully written. Size, format and one-shot-ness follow the original body.
  */
 private class TeeRequestBody(
     private val delegate: RequestBody,
@@ -281,7 +287,7 @@ private class TeeRequestBody(
     override fun isDuplex() = delegate.isDuplex()
 
     override fun writeTo(sink: BufferedSink) {
-        // 재시도·리디렉션으로 다시 쓰일 때는 이미 담았으면 그대로 넘긴다.
+        // When written again for a retry or redirect, pass it straight through if already captured.
         if (written) return delegate.writeTo(sink)
         synchronized(copy) { copy.reset() }
         val tee = CopyingSink(sink, copy).buffer()
@@ -291,7 +297,7 @@ private class TeeRequestBody(
         quietly { onWritten(captured()) }
     }
 
-    /** 지금까지 담은 바디. 다 쓰지 못했으면 잘린 것으로 표시한다. */
+    /** The body captured so far. Marked truncated if not fully written. */
     fun captured(): HttpBody = synchronized(copy) {
         val data = copy.toByteArray()
         val complete = written && !copy.overflowed
@@ -299,7 +305,7 @@ private class TeeRequestBody(
     }
 }
 
-/** 쓰는 바이트를 [downstream]으로 넘기면서 [copy]에 담는다. 담다가 실패해도 쓰기는 그대로 이어진다. */
+/** Passes written bytes to [downstream] while capturing them into [copy]. Writing continues even if capturing fails. */
 private class CopyingSink(private val downstream: Sink, private val copy: BodyCopy) : Sink {
     override fun write(source: Buffer, byteCount: Long) {
         quietly { synchronized(copy) { copy.add(source, 0, byteCount) } }
@@ -310,14 +316,15 @@ private class CopyingSink(private val downstream: Sink, private val copy: BodyCo
 
     override fun timeout(): Timeout = downstream.timeout()
 
-    // 원래 바디가 sink를 닫아도 OkHttp의 sink는 OkHttp가 닫는다. 앞에서 쓴 것만 내보낸다.
+    // Even if the original body closes the sink, OkHttp closes its own sink. Only flush what was written.
     override fun close() = Unit
 }
 
 /**
- * 앱이 읽는 바이트를 그대로 넘기면서 사본을 만든다. 미리 읽지 않으므로 앱은 원래와 같은 때에 받는다.
+ * Passes the bytes the app reads through unchanged while making a copy. Nothing is read ahead, so the app receives
+ * bytes at the same time as before.
  *
- * 끝까지 읽었거나 닫히면 [onEnd]를, 읽다가 실패하면 [onError]를 부른다. 둘을 합쳐 한 번만 부른다.
+ * Calls [onEnd] when read to the end or closed, or [onError] when reading fails. Only one of them is called, once.
  */
 private class TeeSource(
     delegate: Source,
@@ -326,7 +333,7 @@ private class TeeSource(
     private val onEnd: (HttpBody) -> Unit,
     private val onError: (Throwable) -> Unit,
 ) : ForwardingSource(delegate) {
-    /** 끝 이벤트를 보내고 나면 `null`. */
+    /** `null` once the end event has been sent. */
     private var copy: BodyCopy? = copy
 
     override fun read(sink: Buffer, byteCount: Long): Long {
@@ -350,7 +357,8 @@ private class TeeSource(
     private fun end(exhausted: Boolean) {
         val copy = takeCopy() ?: return
         val data = copy.toByteArray()
-        // 다 읽지 않고 닫았으면 원래 크기는 응답이 알려준 값뿐이다. 그것도 없으면 알 수 없다.
+        // If closed before being fully read, the only known original size is the one the response declared. Without it,
+        // the size is unknown.
         val totalSize = when {
             exhausted -> copy.size
             declaredSize >= 0 -> declaredSize
@@ -374,10 +382,10 @@ private class TeeResponseBody(
     override fun source() = source
 }
 
-/** 수집 경로의 어떤 실패도 앱으로 나가지 않게 한다. 실패하면 `null`. */
+/** Keeps any failure on the capture path from reaching the app. `null` on failure. */
 private inline fun <T> quietly(block: () -> T): T? = try {
     block()
 } catch (t: Throwable) {
-    runCatching { AndroidLog.warn("네트워크 이벤트를 수집하지 못했다", t) }
+    runCatching { AndroidLog.warn("Failed to capture a network event", t) }
     null
 }

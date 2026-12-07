@@ -44,13 +44,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** 하한 버전(4.x)으로 컴파일한 인터셉터를 최신 OkHttp(5.x)에서 돌린다. */
+/** Runs the interceptor compiled against the minimum version (4.x) on the latest OkHttp (5.x). */
 class ArtemisInterceptorTest {
     private val server = MockWebServer().apply { start() }
     private val events = CopyOnWriteArrayList<Message>()
     private val client = OkHttpClient.Builder().addInterceptor(ArtemisInterceptor()).build()
 
-    /** Host가 연결된 상태를 만든다. 수집한 이벤트는 [sink]로 간다. */
+    /** Sets up a connected Host. Captured events go to [sink]. */
     private fun connect(sink: EventSink = EventSink { events += it }) = Artemis.collector.attach(sink)
 
     @AfterTest
@@ -65,7 +65,7 @@ class ArtemisInterceptorTest {
     private fun enqueue(body: String = "hello", code: Int = 200, block: MockResponse.Builder.() -> Unit = {}) =
         server.enqueue(MockResponse.Builder().code(code).body(body).apply(block).build())
 
-    /** 요청을 보내고 응답 바디를 끝까지 읽어 돌려준다. */
+    /** Sends the request and returns the response body read to the end. */
     private fun call(request: Request, client: OkHttpClient = this.client): String =
         client.newCall(request).execute().use { it.body.string() }
 
@@ -77,7 +77,7 @@ class ArtemisInterceptorTest {
 
     private fun HttpBody?.text() = this!!.data.decodeToString()
 
-    /** `writeTo`가 불린 횟수를 세는 바디. */
+    /** A body counting how many times `writeTo` was called. */
     private class CountingBody(
         private val content: String,
         private val oneShot: Boolean = false,
@@ -96,10 +96,10 @@ class ArtemisInterceptorTest {
         }
     }
 
-    // --- 수집 시점 ---
+    // --- When capture happens ---
 
     @Test
-    fun `FR-CON-07 NFR-PERF-06 Host와 연결되지 않은 동안에는 기록 없이 요청과 응답을 그대로 통과시킨다`() {
+    fun `FR-CON-07 NFR-PERF-06 while not connected to the Host requests and responses pass through unchanged without recording`() {
         enqueue(code = 201) { addHeader("X-Reply", "1") }
         val body = CountingBody("payload")
 
@@ -110,14 +110,14 @@ class ArtemisInterceptorTest {
             assertEquals("1", it.header("X-Reply"))
             assertEquals("hello", it.body.string())
         }
-        assertEquals(1, body.writes, "수집하지 않는데 요청 바디를 한 번 더 읽었다")
-        assertEquals("secret", server.takeRequest().headers["Authorization"], "앱의 실제 요청 헤더는 가리지 않는다")
+        assertEquals(1, body.writes, "read the request body again although not capturing")
+        assertEquals("secret", server.takeRequest().headers["Authorization"], "the app's actual request header is not masked")
         connect()
         assertTrue(events.isEmpty())
     }
 
     @Test
-    fun `FR-CON-07 연결 전에 시작한 요청은 도중에 연결되어도 기록하지 않는다`() {
+    fun `FR-CON-07 a request started before connecting is not recorded even if a connection happens midway`() {
         enqueue()
         val response = client.newCall(request().build()).execute()
         connect()
@@ -128,7 +128,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-CON-07 요청 도중에 세션이 바뀌면 응답 이벤트는 새 세션으로 가지 않는다`() {
+    fun `FR-CON-07 if the session changes mid-request the response event does not go to the new session`() {
         enqueue()
         val old = CopyOnWriteArrayList<Message>()
         connect { old += it }
@@ -137,12 +137,12 @@ class ArtemisInterceptorTest {
         connect()
         response.use { it.body.string() }
 
-        assertTrue(events.isEmpty(), "새 세션이 짝 없는 응답을 받았다: $events")
-        assertEquals(2, old.size, "요청을 시작한 세션의 sink로 간다 (끝난 세션의 sink는 버린다)")
+        assertTrue(events.isEmpty(), "the new session received an unpaired response: $events")
+        assertEquals(2, old.size, "goes to the sink of the session that started the request (an ended session's sink discards it)")
     }
 
     @Test
-    fun `FR-SDK-03 network 설정을 끄면 연결 중에도 수집하지 않는다`() {
+    fun `FR-SDK-03 with the network setting off nothing is captured even while connected`() {
         connect()
         Artemis.configure { network = false }
         enqueue()
@@ -152,10 +152,10 @@ class ArtemisInterceptorTest {
         assertTrue(events.isEmpty())
     }
 
-    // --- 이벤트 내용 ---
+    // --- Event contents ---
 
     @Test
-    fun `FR-NET-01 FR-NET-02 요청의 URL 메서드 헤더 시각 바디를 담는다`() {
+    fun `FR-NET-01 FR-NET-02 the request URL method headers time and body are captured`() {
         connect()
         enqueue()
         val before = System.currentTimeMillis()
@@ -176,7 +176,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-02 OkHttp가 바디를 보고 붙이는 Content-Type과 Content-Length도 담는다`() {
+    fun `FR-NET-02 Content-Type and Content-Length that OkHttp derives from the body are captured too`() {
         connect()
         enqueue()
 
@@ -188,7 +188,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-02 바디가 없는 요청은 바디를 비우고 빈 바디는 길이 0으로 구분한다`() {
+    fun `FR-NET-02 a request without a body has no body and an empty body is distinguished by length 0`() {
         connect()
         enqueue()
         call(request().build())
@@ -201,7 +201,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-02 요청 이벤트는 서버가 요청을 받기 전에 나간다`() {
+    fun `FR-NET-02 the request event goes out before the server receives the request`() {
         connect()
         var atArrival = emptyList<Message>()
         server.dispatcher = object : Dispatcher() {
@@ -217,7 +217,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-03 응답의 상태 코드 헤더 바디 크기 소요 시간을 같은 id로 담는다`() {
+    fun `FR-NET-03 the response status code headers body size and duration are captured under the same id`() {
         connect()
         enqueue("not found", code = 404) {
             addHeader("Content-Type", "text/plain")
@@ -237,7 +237,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-01 요청마다 id가 다르다`() {
+    fun `FR-NET-01 each request has a different id`() {
         connect()
         repeat(2) {
             enqueue()
@@ -249,20 +249,20 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-03 NFR-PERF-01 응답 이벤트는 앱이 바디를 다 읽은 뒤에 나간다`() {
+    fun `FR-NET-03 NFR-PERF-01 the response event goes out after the app has read the whole body`() {
         connect()
         enqueue()
 
         client.newCall(request().build()).execute().use {
-            assertEquals(1, events.size, "앱이 읽기 전에 바디를 먼저 받아 갔다: $events")
+            assertEquals(1, events.size, "the body was taken before the app read it: $events")
             it.body.string()
             assertEquals(2, events.size)
         }
-        assertEquals(2, events.size, "끝 이벤트는 하나다")
+        assertEquals(2, events.size, "there is one end event")
     }
 
     @Test
-    fun `FR-NET-03 앱이 바디를 읽지 않고 닫으면 알려진 크기와 함께 잘린 것으로 보낸다`() {
+    fun `FR-NET-03 when the app closes the body without reading it is sent as truncated with the known size`() {
         connect()
         enqueue("x".repeat(100_000))
 
@@ -275,7 +275,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-03 길이를 알리지 않는 응답은 다 읽은 크기를 담는다`() {
+    fun `FR-NET-03 a response without a declared length records the size read to the end`() {
         connect()
         server.enqueue(MockResponse.Builder().chunkedBody("chunked body", 3).build())
 
@@ -285,7 +285,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-03 gzip 응답은 앱이 받는 것과 같이 압축이 풀린 바디를 담는다`() {
+    fun `FR-NET-03 a gzip response captures the decompressed body as the app receives it`() {
         connect()
         val compressed = Buffer().also { buffer -> GzipSink(buffer).buffer().use { it.writeUtf8("compressed text") } }
         server.enqueue(MockResponse.Builder().addHeader("Content-Encoding", "gzip").body(compressed).build())
@@ -297,7 +297,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-03 바디가 없는 응답은 앱이 닫지 않아도 바로 보낸다`() {
+    fun `FR-NET-03 a response without a body is sent right away even if the app does not close it`() {
         connect()
         enqueue("", code = 200)
         enqueue("", code = 204)
@@ -308,14 +308,14 @@ class ArtemisInterceptorTest {
         responses.forEach { it.close() }
 
         assertEquals(listOf(200, 204, 304), sent.map { it.statusCode })
-        assertEquals(HttpBody(ByteArray(0), 0, truncated = false), sent[0].body, "길이 0인 바디")
+        assertEquals(HttpBody(ByteArray(0), 0, truncated = false), sent[0].body, "zero-length body")
         assertNull(sent[1].body)
         assertNull(sent[2].body)
-        assertEquals(3, events.filterIsInstance<Message.NetworkResponse>().size, "닫을 때 또 보내지 않는다")
+        assertEquals(3, events.filterIsInstance<Message.NetworkResponse>().size, "not sent again on close")
     }
 
     @Test
-    fun `FR-NET-03 HEAD 응답은 바디 없이 바로 보낸다`() {
+    fun `FR-NET-03 a HEAD response is sent right away without a body`() {
         connect()
         server.enqueue(MockResponse.Builder().addHeader("Content-Length", "10").build())
 
@@ -324,10 +324,10 @@ class ArtemisInterceptorTest {
         }
     }
 
-    // --- 실패 ---
+    // --- Failures ---
 
     @Test
-    fun `FR-NET-05 연결하지 못한 요청을 실패 사유와 함께 기록한다`() {
+    fun `FR-NET-05 a request that failed to connect is recorded with the failure reason`() {
         connect()
         val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
 
@@ -339,7 +339,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-05 응답 타임아웃을 기록한다`() {
+    fun `FR-NET-05 a response timeout is recorded`() {
         connect()
         enqueue { onResponseStart(SocketEffect.Stall) }
         val impatient = client.newBuilder().readTimeout(100, TimeUnit.MILLISECONDS).build()
@@ -351,9 +351,9 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-05 NFR-REL-01 앱은 원래 예외를 그대로 받는다`() {
+    fun `FR-NET-05 NFR-REL-01 the app receives the original exception unchanged`() {
         connect()
-        listOf(IOException("원래 예외"), IllegalStateException("다른 인터셉터의 버그")).forEach { original ->
+        listOf(IOException("original exception"), IllegalStateException("bug in another interceptor")).forEach { original ->
             events.clear()
             val failing = client.newBuilder().addInterceptor(Interceptor { throw original }).build()
 
@@ -365,7 +365,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-05 응답 바디를 받다가 끊기면 상태 코드를 적은 실패로 기록한다`() {
+    fun `FR-NET-05 a disconnect while receiving the response body is recorded as a failure with the status code`() {
         connect()
         enqueue("x".repeat(100_000)) { onResponseBody(SocketEffect.ShutdownConnection) }
 
@@ -377,10 +377,10 @@ class ArtemisInterceptorTest {
         assertTrue("HTTP 200" in sentFailure.reason, sentFailure.reason)
     }
 
-    // --- 마스킹 ---
+    // --- Masking ---
 
     @Test
-    fun `NFR-SEC-03 FR-NET-06 NFR-SEC-05 설정하지 않아도 요청과 응답의 민감 헤더를 가려 보낸다`() {
+    fun `NFR-SEC-03 FR-NET-06 NFR-SEC-05 sensitive request and response headers are masked without configuration`() {
         connect()
         enqueue {
             addHeader("Set-Cookie", "session=server-secret")
@@ -394,7 +394,7 @@ class ArtemisInterceptorTest {
         ).execute()
 
         response.use {
-            assertEquals(listOf("session=server-secret", "second=other-secret"), it.headers("Set-Cookie"), "앱이 받는 헤더")
+            assertEquals(listOf("session=server-secret", "second=other-secret"), it.headers("Set-Cookie"), "headers the app receives")
             it.body.string()
         }
         listOf("Authorization", "Cookie", "Proxy-Authorization").forEach { name ->
@@ -405,12 +405,12 @@ class ArtemisInterceptorTest {
         assertTrue(sentResponse.headers.named("Set-Cookie").all { it.masked })
         assertEquals(HttpHeader("X-Plain", "visible"), sentRequest.headers.named("X-Plain").single())
         assertEquals(HttpHeader("X-Plain", "visible"), sentResponse.headers.named("X-Plain").single())
-        assertEquals("Bearer app-secret", server.takeRequest().headers["Authorization"], "앱의 실제 요청 헤더")
-        assertFalse("secret" in events.toString(), "가린 값이 이벤트에 남았다")
+        assertEquals("Bearer app-secret", server.takeRequest().headers["Authorization"], "the app's actual request header")
+        assertFalse("secret" in events.toString(), "a masked value remained in the events")
     }
 
     @Test
-    fun `FR-NET-06 FR-SDK-03 사용자가 추가하고 해제한 마스킹 대상이 반영된다`() {
+    fun `FR-NET-06 FR-SDK-03 masked headers added and removed by the user are applied`() {
         connect()
         Artemis.configure {
             maskHeader("X-Api-Key")
@@ -426,7 +426,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-06 다른 application 인터셉터 뒤에 추가하면 그 인터셉터가 붙인 헤더도 가려서 보인다`() {
+    fun `FR-NET-06 when added after another application interceptor the headers it adds are visible and masked`() {
         connect()
         val withAuth = OkHttpClient.Builder()
             .addInterceptor(Interceptor { it.proceed(it.request().newBuilder().header("Authorization", "t").build()) })
@@ -439,10 +439,10 @@ class ArtemisInterceptorTest {
         assertTrue(sentRequest.headers.named("Authorization").single().masked)
     }
 
-    // --- 바디 상한 ---
+    // --- Body limit ---
 
     @Test
-    fun `FR-NET-04 상한을 넘은 요청과 응답 바디는 앞부분만 보내고 잘렸다고 표시한다`() {
+    fun `FR-NET-04 request and response bodies over the limit send only their beginning and are marked truncated`() {
         connect()
         Artemis.configure { maxBodyBytes = 10 }
         val requestText = "r".repeat(50_000)
@@ -451,14 +451,14 @@ class ArtemisInterceptorTest {
 
         val received = call(request().post(requestText.toRequestBody("text/plain".toMediaType())).build())
 
-        assertEquals(responseText, received, "앱은 전체를 받는다")
-        assertEquals(requestText, server.takeRequest().body!!.utf8(), "서버는 전체를 받는다")
+        assertEquals(responseText, received, "the app receives everything")
+        assertEquals(requestText, server.takeRequest().body!!.utf8(), "the server receives everything")
         assertEquals(HttpBody("r".repeat(10).encodeToByteArray(), 50_000, truncated = true), sentRequest.body)
         assertEquals(HttpBody("s".repeat(10).encodeToByteArray(), 60_000, truncated = true), sentResponse.body)
     }
 
     @Test
-    fun `FR-NET-04 길이를 모르는 바디도 상한에서 자른다`() {
+    fun `FR-NET-04 a body of unknown length is also truncated at the limit`() {
         connect()
         Artemis.configure { maxBodyBytes = 10 }
         server.enqueue(MockResponse.Builder().chunkedBody("y".repeat(100), 7).build())
@@ -477,7 +477,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-04 상한과 크기가 같으면 잘리지 않고 상한이 0이면 크기만 보낸다`() {
+    fun `FR-NET-04 a body equal to the limit is not truncated and a limit of 0 sends only the size`() {
         connect()
         Artemis.configure { maxBodyBytes = 5 }
         enqueue("12345")
@@ -496,7 +496,7 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `FR-NET-04 설정한 상한이 커도 바디 하나는 4MiB까지만 담는다`() {
+    fun `FR-NET-04 a single body is captured up to 4MiB even with a larger configured limit`() {
         connect()
         Artemis.configure { maxBodyBytes = Long.MAX_VALUE }
         val size = NetworkCapture.MAX_CAPTURED_BODY_BYTES.toInt() + 1
@@ -511,10 +511,10 @@ class ArtemisInterceptorTest {
         }
     }
 
-    // --- 비간섭 ---
+    // --- Non-interference ---
 
     @Test
-    fun `NFR-REL-01 앱이 받는 바디는 조금씩 읽거나 미리 엿봐도 원래 바이트와 같다`() {
+    fun `NFR-REL-01 the body the app receives equals the original bytes even when read in pieces or peeked`() {
         connect()
         Artemis.configure { maxBodyBytes = 1_000 }
         val original = Random(1).nextBytes(100_000)
@@ -529,27 +529,27 @@ class ArtemisInterceptorTest {
         }
 
         assertContentEquals(original, received.readByteArray())
-        assertContentEquals(original.copyOf(1_000), sentResponse.body!!.data, "엿본 바이트를 두 번 담지 않는다")
+        assertContentEquals(original.copyOf(1_000), sentResponse.body!!.data, "peeked bytes are not captured twice")
         assertEquals(original.size.toLong(), sentResponse.body!!.totalSize)
     }
 
     @Test
-    fun `NFR-REL-01 one-shot이 아닌 요청 바디도 앱의 writeTo를 한 번만 부른다`() {
-        // 사본을 따로 만들려고 writeTo를 한 번 더 부르면, isOneShot을 구현하지 않은 바디(InputStream 기반,
-        // 업로드 진행률 래퍼 등)는 실제 요청이 빈 바디로 나가거나 진행률이 두 번 오른다.
+    fun `NFR-REL-01 the app writeTo is called only once even for a request body that is not one-shot`() {
+        // If writeTo were called again to make a separate copy, bodies that do not implement isOneShot (InputStream-based,
+        // upload progress wrappers, etc.) would send the real request with an empty body or advance progress twice.
         connect()
         enqueue()
         val body = CountingBody("payload")
 
         call(request().post(body).build())
 
-        assertEquals(1, body.writes, "앱의 바디를 Artemis가 따로 읽었다")
+        assertEquals(1, body.writes, "Artemis read the app's body separately")
         assertEquals("payload", server.takeRequest().body!!.utf8())
         assertEquals(HttpBody("payload".encodeToByteArray(), 7, truncated = false), sentRequest.body)
     }
 
     @Test
-    fun `NFR-REL-01 FR-NET-02 one-shot 바디도 한 번만 쓰고 보낸 바이트를 그대로 담는다`() {
+    fun `NFR-REL-01 FR-NET-02 a one-shot body is written only once and the sent bytes are captured as is`() {
         connect()
         enqueue()
         val body = CountingBody("only once", oneShot = true)
@@ -562,21 +562,21 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `NFR-REL-01 FR-NET-05 바디를 쓰다 실패하면 앱은 그 예외를 받고 Host에는 잘린 요청과 실패가 간다`() {
+    fun `NFR-REL-01 FR-NET-05 when writing the body fails the app gets that exception and the Host gets a truncated request and a failure`() {
         connect()
         enqueue()
-        val body = CountingBody("payload", onWrite = { throw IOException("파일 읽기 실패") })
+        val body = CountingBody("payload", onWrite = { throw IOException("file read failed") })
 
         val thrown = assertFailsWith<IOException> { call(request().post(body).build()) }
 
-        assertEquals("파일 읽기 실패", thrown.message, "앱은 Artemis가 없을 때와 같은 예외를 받는다")
+        assertEquals("file read failed", thrown.message, "the app receives the same exception as without Artemis")
         assertTrue(sentRequest.body!!.truncated)
-        assertTrue(sentFailure.reason.contains("파일 읽기 실패"), sentFailure.reason)
+        assertTrue(sentFailure.reason.contains("file read failed"), sentFailure.reason)
         assertEquals(listOf(sentRequest.id, sentFailure.id), events.map { (it as? Message.NetworkRequest)?.id ?: (it as Message.NetworkFailure).id })
     }
 
     @Test
-    fun `FR-NET-04 NFR-PERF-01 이미지 같은 바이너리 바디는 담지 않고 크기만 보낸다`() {
+    fun `FR-NET-04 NFR-PERF-01 binary bodies such as images are not captured and only their size is sent`() {
         connect()
         val image = Random(1).nextBytes(10_000)
         server.enqueue(MockResponse.Builder().addHeader("Content-Type", "image/png").body(Buffer().write(image)).build())
@@ -586,22 +586,23 @@ class ArtemisInterceptorTest {
             request().post(upload.toRequestBody("application/octet-stream".toMediaType())).build(),
         ).execute().use { it.body.bytes() }
 
-        assertContentEquals(image, received, "앱은 바디를 그대로 받는다")
+        assertContentEquals(image, received, "the app receives the body unchanged")
         assertEquals(HttpBody(ByteArray(0), 10_000, truncated = true), sentResponse.body)
         assertEquals(HttpBody(ByteArray(0), 5_000, truncated = true), sentRequest.body)
     }
 
     @Test
-    fun `FR-NET-03 응답을 감싸지 못해도 Host의 행이 진행 중으로 남지 않는다`() {
+    fun `FR-NET-03 the Host row does not stay in progress even when the response cannot be wrapped`() {
         connect()
         enqueue("hello")
-        // Artemis 뒤에서 응답 바디를 바꿔, 크기를 물으면 예외를 던지게 한다. Artemis가 응답을 감싸는 데 실패한다.
+        // Behind Artemis, replace the response body with one that throws when asked for its size. Artemis fails to wrap
+        // the response.
         val broken = Interceptor { chain ->
             val response = chain.proceed(chain.request())
             val original = response.body
             response.newBuilder().body(object : okhttp3.ResponseBody() {
                 override fun contentType() = original.contentType()
-                override fun contentLength(): Long = throw IllegalStateException("주입한 실패")
+                override fun contentLength(): Long = throw IllegalStateException("injected failure")
                 override fun source() = original.source()
             }).build()
         }
@@ -609,13 +610,13 @@ class ArtemisInterceptorTest {
 
         val text = client.newCall(request().build()).execute().use { it.body.source().readUtf8() }
 
-        assertEquals("hello", text, "앱은 원래 응답을 받는다")
+        assertEquals("hello", text, "the app receives the original response")
         assertEquals(200, sentResponse.statusCode)
         assertNull(sentResponse.body)
     }
 
     @Test
-    fun `NFR-REL-01 WebSocket은 그대로 열려 메시지가 오가고 업그레이드 응답만 바디 없이 보낸다`() {
+    fun `NFR-REL-01 a WebSocket opens as usual and exchanges messages and only the upgrade response is sent without a body`() {
         connect()
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(
@@ -652,20 +653,20 @@ class ArtemisInterceptorTest {
     }
 
     @Test
-    fun `NFR-REL-01 이벤트를 넘기는 데 실패해도 앱의 요청 응답 예외는 그대로다`() {
-        listOf<Throwable>(IllegalStateException("버퍼 실패"), OutOfMemoryError("시험")).forEach { failure ->
+    fun `NFR-REL-01 the app requests responses and exceptions are unchanged even when forwarding events fails`() {
+        listOf<Throwable>(IllegalStateException("buffer failure"), OutOfMemoryError("test")).forEach { failure ->
             connect { throw failure }
             enqueue()
             assertEquals("hello", call(request().post("p".toRequestBody()).build()))
 
-            // 요청 이벤트는 성공하고 끝 이벤트에서만 실패하는 경우
+            // The request event succeeds and only the end event fails
             connect { if (it !is Message.NetworkRequest) throw failure }
             enqueue()
             assertEquals("hello", call(request().build()))
             enqueue("", code = 204)
             assertEquals("", call(request().build()))
 
-            val original = IOException("원래 예외")
+            val original = IOException("original exception")
             val failing = client.newBuilder().addInterceptor(Interceptor { throw original }).build()
             assertSame(original, assertFailsWith<IOException> { call(request().build(), failing) })
         }

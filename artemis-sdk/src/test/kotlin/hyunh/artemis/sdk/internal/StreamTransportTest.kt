@@ -25,10 +25,10 @@ class StreamTransportTest {
     @AfterTest
     fun tearDown() {
         cleanup.forEach { runCatching(it) }
-        assertTrue(eventually { liveThreadNames(THREAD).isEmpty() }, "펌프 스레드가 남았다: ${liveThreadNames(THREAD)}")
+        assertTrue(eventually { liveThreadNames(THREAD).isEmpty() }, "pump threads left: ${liveThreadNames(THREAD)}")
     }
 
-    /** 스트림을 직접 지정하는 [PeerConnection]. 닫히기 전까지 [input]을 막아 둘 수도 있다. */
+    /** [PeerConnection] with explicitly given streams. It can also keep [input] blocked until closed. */
     private class FakeConnection(
         input: InputStream? = null,
         override val output: OutputStream = ByteArrayOutputStream(),
@@ -52,15 +52,15 @@ class StreamTransportTest {
         }
 
     @Test
-    fun `FR-CON-02 소켓에서 읽은 바이트가 순서대로 전달되고 EOF가 스트림의 끝이 된다`() {
-        val bytes = ByteArray(100_000) { it.toByte() } // 펌프 버퍼보다 커서 여러 번 나뉘어 온다
+    fun `FR-CON-02 bytes read from the socket are delivered in order and EOF ends the stream`() {
+        val bytes = ByteArray(100_000) { it.toByte() } // Larger than the pump buffer, so it arrives in several pieces
         val transport = transportOf(FakeConnection(input = ByteArrayInputStream(bytes)))
 
         assertContentEquals(bytes, runIsolated { transport.input.toByteArray() })
     }
 
     @Test
-    fun `FR-CON-02 채널에 쓴 프레임이 소켓으로 나간다`() {
+    fun `FR-CON-02 frames written to the channel go out on the socket`() {
         val output = ByteArrayOutputStream()
         val transport = transportOf(FakeConnection(output = output))
 
@@ -71,7 +71,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `FR-CON-04 상대가 소켓을 닫으면 입력이 프레임 경계에서 끝난다`() {
+    fun `FR-CON-04 when the peer closes the socket the input ends at a frame boundary`() {
         val (peer, local) = socketPair()
         val transport = transportOf(SocketConnection(local, ADB_SHELL_UID))
         peer.getOutputStream().apply { write(byteArrayOf(2, 7, 8)); flush() }
@@ -85,7 +85,7 @@ class StreamTransportTest {
     }
 
     @Test
-    fun `NFR-PERF-06 close는 읽기에 블록된 펌프를 깨워 스레드를 정리하고 상대에게 EOF를 보낸다`() {
+    fun `NFR-PERF-06 close wakes the pump blocked on read, cleans up its threads and sends EOF to the peer`() {
         val (peer, local) = socketPair()
         cleanup += peer::close
         val transport = transportOf(SocketConnection(local, ADB_SHELL_UID))
@@ -93,13 +93,13 @@ class StreamTransportTest {
 
         transport.close()
 
-        assertTrue(eventually { liveThreadNames(THREAD).isEmpty() }, "남은 스레드: ${liveThreadNames(THREAD)}")
+        assertTrue(eventually { liveThreadNames(THREAD).isEmpty() }, "threads left: ${liveThreadNames(THREAD)}")
         peer.soTimeout = 5_000
         assertEquals(-1, peer.getInputStream().read())
     }
 
     @Test
-    fun `NFR-REL-01 소켓 쓰기가 실패하면 연결 전체를 닫아 세션이 끝나게 한다`() {
+    fun `NFR-REL-01 a failed socket write closes the whole connection so the session ends`() {
         val failing = object : OutputStream() {
             override fun write(b: Int) = throw IOException("Broken pipe")
             override fun write(b: ByteArray, off: Int, len: Int) = throw IOException("Broken pipe")
@@ -109,7 +109,7 @@ class StreamTransportTest {
 
         runIsolated { FrameWriter(transport.output).write(byteArrayOf(1)) }
 
-        assertTrue(connection.closed.await(5, TimeUnit.SECONDS), "연결이 닫히지 않았다")
+        assertTrue(connection.closed.await(5, TimeUnit.SECONDS), "connection was not closed")
         runIsolated {
             assertNull(FrameReader(transport.input).read())
             assertFailsWith<Exception> { FrameWriter(transport.output).write(byteArrayOf(1)) }
