@@ -6,27 +6,27 @@ import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
 
 /**
- * 사용자에게 보이는 연결 상태.
+ * The connection state shown to the user.
  *
- * - [Waiting]: 이 대상과 아직 한 번도 연결되지 않았다
- * - [Connected]: 핸드셰이크를 마치고 heartbeat가 오가는 중
- * - [Disconnected]: 연결됐다가 방금 잃었다. 다음 시도를 기다린다
- * - [Reconnecting]: 잃은 연결을 되살리려고 다시 시도하는 중
+ * - [Waiting]: never connected to this target yet
+ * - [Connected]: handshake done and heartbeats are flowing
+ * - [Disconnected]: was connected and just lost it. Waiting for the next attempt
+ * - [Reconnecting]: retrying to restore the lost connection
  */
 sealed interface ConnectionState {
-    /** @property problem 직전 시도가 실패한 이유. 첫 시도 중이면 `null`. */
+    /** @property problem why the previous attempt failed. `null` during the first attempt. */
     data class Waiting(val problem: ConnectionProblem?) : ConnectionState
 
     data class Connected(val device: Device, val app: AppInfo) : ConnectionState
 
-    /** @property app 마지막으로 연결됐던 앱 */
+    /** @property app the last connected app */
     data class Disconnected(val device: Device, val app: AppInfo, val problem: ConnectionProblem) : ConnectionState
 
-    /** @property problem 연결을 잃은 이유, 또는 그 뒤 마지막 재시도가 실패한 이유 */
+    /** @property problem why the connection was lost, or why the latest retry after that failed */
     data class Reconnecting(val device: Device, val app: AppInfo, val problem: ConnectionProblem) : ConnectionState
 }
 
-/** 연결하지 못했거나 연결을 잃은 원인. 사용자에게 원인과 다음 조치를 알리는 근거가 된다. */
+/** Why a connection could not be made or was lost. The basis for telling the user the cause and what to do next. */
 sealed interface ConnectionProblem {
     data object AdbNotFound : ConnectionProblem
 
@@ -36,25 +36,27 @@ sealed interface ConnectionProblem {
 
     data class DeviceUnauthorized(val device: Device) : ConnectionProblem
 
-    /** 오프라인, USB 권한 없음 등 adb가 기기에 접근할 수 없는 상태. */
+    /** adb cannot reach the device: offline, no USB permission, etc. */
     data class DeviceUnavailable(val device: Device) : ConnectionProblem
 
-    /** 기기가 여러 대라 사용자가 골라야 한다. */
+    /** Several devices are attached, so the user must choose one. */
     data object DeviceSelectionRequired : ConnectionProblem
 
-    /** 사용자가 고른 기기가 지금 연결되어 있지 않다. */
+    /** The device the user chose is not connected right now. */
     data class SelectedDeviceMissing(val serial: String) : ConnectionProblem
 
-    /** 포워드한 포트로 TCP 접속을 하지 못했다. */
+    /** Could not make a TCP connection to the forwarded port. */
     data class ConnectFailed(val detail: String) : ConnectionProblem
 
-    /** 기기에서 SDK가 소켓을 열고 있지 않다. 소켓이 없거나, 접속은 됐지만 핸드셰이크 전에 끊겼다. */
+    /**
+     * The SDK has no socket open on the device: there is no socket, or it connected but closed before the handshake.
+     */
     data object AppNotRunning : ConnectionProblem
 
-    /** SDK를 탑재한 앱이 여럿(다른 사용자 공간의 같은 앱 포함)이라 사용자가 골라야 한다. */
+    /** Several apps embed the SDK (including the same app in other user spaces), so the user must choose one. */
     data object AppSelectionRequired : ConnectionProblem
 
-    /** 사용자가 고른 앱이 지금 기기에서 실행 중이 아니다. */
+    /** The app the user chose is not running on the device right now. */
     data class SelectedAppMissing(val app: SocketName) : ConnectionProblem
 
     data class VersionMismatch(val hostVersion: Int, val appVersion: Int) : ConnectionProblem
@@ -70,24 +72,24 @@ sealed interface ConnectionProblem {
     data class Unexpected(val detail: String) : ConnectionProblem
 }
 
-/** 상태를 바꾸는 사건. */
+/** An event that changes the state. */
 sealed interface ConnectionEvent {
-    /** 연결 시도 하나를 시작했다. */
+    /** A connection attempt has started. */
     data object AttemptStarted : ConnectionEvent
 
-    /** 연결되기 전에 시도가 실패했다. */
+    /** The attempt failed before connecting. */
     data class AttemptFailed(val problem: ConnectionProblem) : ConnectionEvent
 
     data class HandshakeSucceeded(val device: Device, val app: AppInfo) : ConnectionEvent
 
-    /** 연결된 세션이 끝났다. */
+    /** The connected session has ended. */
     data class SessionEnded(val problem: ConnectionProblem) : ConnectionEvent
 
-    /** 사용자가 대상 기기를 바꿨다. 이전 대상의 이력은 버린다. */
+    /** The user changed the target device. The previous target's history is discarded. */
     data object TargetChanged : ConnectionEvent
 }
 
-/** 상태 전이. 부수 효과가 없는 순수 함수다. */
+/** State transition. A pure function with no side effects. */
 fun ConnectionState.next(event: ConnectionEvent): ConnectionState = when (event) {
     ConnectionEvent.AttemptStarted -> when (this) {
         is ConnectionState.Disconnected -> ConnectionState.Reconnecting(device, app, problem)
@@ -96,7 +98,7 @@ fun ConnectionState.next(event: ConnectionEvent): ConnectionState = when (event)
 
     is ConnectionEvent.AttemptFailed -> when (this) {
         is ConnectionState.Waiting -> ConnectionState.Waiting(event.problem)
-        // 재연결 시도가 실패해도 '재연결 중'에 머문다. 표시는 그대로 두고 원인만 갱신한다.
+        // A failed reconnect attempt stays in 'reconnecting'. The display is unchanged; only the cause is updated.
         is ConnectionState.Reconnecting -> copy(problem = event.problem)
         is ConnectionState.Disconnected -> copy(problem = event.problem)
         is ConnectionState.Connected -> ConnectionState.Disconnected(device, app, event.problem)
@@ -112,7 +114,7 @@ fun ConnectionState.next(event: ConnectionEvent): ConnectionState = when (event)
     ConnectionEvent.TargetChanged -> ConnectionState.Waiting(null)
 }
 
-/** 세션이 끝난 이유를 사용자에게 보일 원인으로 바꾼다. */
+/** Converts why the session ended into a cause to show the user. */
 fun SessionEnd.toProblem(): ConnectionProblem = when (this) {
     SessionEnd.AppNotRunning -> ConnectionProblem.AppNotRunning
     SessionEnd.HandshakeTimeout -> ConnectionProblem.HandshakeTimeout

@@ -47,7 +47,7 @@ fun window(title: String, bounds: Rect, vararg nodes: LayoutNode, screenshot: Sc
 fun capture(requestId: Long, vararg windows: WindowCapture, notes: List<String> = emptyList()) =
     Message.LayoutCapture(requestId, capturedAtMs = 0, density = 2f, windows = windows.toList(), notes = notes)
 
-/** 단색 JPEG. */
+/** A solid-color JPEG. */
 fun jpeg(width: Int, height: Int): ByteArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
     val graphics = image.createGraphics()

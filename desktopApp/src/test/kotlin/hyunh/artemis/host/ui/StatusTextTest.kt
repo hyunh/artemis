@@ -39,7 +39,7 @@ class StatusTextTest {
     )
 
     @Test
-    fun `FR-CON-06 앱 목록은 같은 앱의 사용자 공간을 구분해 보이고 앱이 하나라도 있으면 고를 수 있다`() {
+    fun `FR-CON-06 the app list distinguishes user spaces of the same app and is selectable with at least one app`() {
         assertEquals("com.example.app · 사용자 95", SocketName("com.example.app", 95).label)
         assertFalse(showsAppPicker(emptyList()))
         assertTrue(showsAppPicker(listOf(SocketName("com.example.app", 0))))
@@ -48,7 +48,7 @@ class StatusTextTest {
     }
 
     @Test
-    fun `NFR-USE-02 앱이 응답하지 않으면 백그라운드에서 정지되었을 가능성과 조치를 먼저 알려준다`() {
+    fun `NFR-USE-02 an unresponsive app first explains it may be frozen in the background and what to do`() {
         for (problem in listOf(ConnectionProblem.HandshakeTimeout, ConnectionProblem.HeartbeatTimeout)) {
             val action = problem.toMessage().action
             assertTrue(action.startsWith("앱이 백그라운드에 있으면") && "화면에 띄우세요" in action, "$problem: $action")
@@ -56,15 +56,15 @@ class StatusTextTest {
     }
 
     @Test
-    fun `NFR-USE-02 연결 실패 원인마다 원인과 다음 조치를 알려준다`() {
+    fun `NFR-USE-02 every connection failure gives a cause and next step`() {
         allProblems.forEach { problem ->
             val message = problem.toMessage()
-            assertTrue(message.cause.isNotBlank() && message.action.isNotBlank(), "$problem 의 안내가 비어 있다")
+            assertTrue(message.cause.isNotBlank() && message.action.isNotBlank(), "message for $problem is empty")
         }
     }
 
     @Test
-    fun `NFR-USE-02 adb 미설치는 찾아본 곳과 설치 방법을 알려준다`() {
+    fun `NFR-USE-02 adb not installed tells where it looked and how to install`() {
         val message = ConnectionProblem.AdbNotFound.toMessage()
         assertContains(message.cause, "ANDROID_HOME")
         assertContains(message.cause, "PATH")
@@ -73,7 +73,7 @@ class StatusTextTest {
     }
 
     @Test
-    fun `NFR-USE-02 기기 없음은 USB 디버깅을 켜라고 안내하고 권한 대기는 기기에서 허용하라고 안내한다`() {
+    fun `NFR-USE-02 no device says to enable USB debugging and awaiting authorization says to allow it on the device`() {
         assertContains(ConnectionProblem.NoDevice.toMessage().action, "USB 디버깅")
         val unauthorized = ConnectionProblem.DeviceUnauthorized(device.copy(state = DeviceState.Unauthorized)).toMessage()
         assertContains(unauthorized.cause, device.serial)
@@ -81,12 +81,12 @@ class StatusTextTest {
     }
 
     @Test
-    fun `NFR-USE-02 기기가 고장난 것이 아니라 앱이 실행 중이 아니면 앱을 실행하라고 안내한다`() {
+    fun `NFR-USE-02 when the app is not running rather than the device being broken it says to run the app`() {
         assertContains(ConnectionProblem.AppNotRunning.toMessage().action, "실행")
     }
 
     @Test
-    fun `FR-CON-03 버전 불일치 안내는 양쪽 버전과 어느 쪽을 올릴지 보여준다`() {
+    fun `FR-CON-03 version mismatch shows both versions and which side to upgrade`() {
         val appNewer = ConnectionProblem.VersionMismatch(hostVersion = 1, appVersion = 2).toMessage()
         assertContains(appNewer.cause, "Host: 1")
         assertContains(appNewer.cause, "앱 SDK: 2")
@@ -98,7 +98,7 @@ class StatusTextTest {
     }
 
     @Test
-    fun `FR-CON-04 FR-CON-09 네 가지 상태를 서로 다른 이름으로 표시하며 앱 미실행은 연결됨으로 보이지 않는다`() {
+    fun `FR-CON-04 FR-CON-09 the four states have distinct names and app not running is not shown as connected`() {
         val labels = listOf(
             ConnectionState.Waiting(null),
             ConnectionState.Connected(device, app),
@@ -110,18 +110,18 @@ class StatusTextTest {
     }
 
     @Test
-    fun `FR-CON-06 고른 기기가 빠져 한 대만 남아도 다른 기기를 고를 수 있게 선택 메뉴를 보여준다`() {
-        assertTrue(showsDevicePicker(listOf(device)), "한 대만 남았을 때 메뉴가 없으면 고른 기기를 기다리는 상태에서 벗어날 수 없다")
+    fun `FR-CON-06 shows the picker so another device can be chosen even when the chosen one is unplugged and one remains`() {
+        assertTrue(showsDevicePicker(listOf(device)), "without a menu when one device remains, there is no way out of waiting for the chosen device")
         assertTrue(showsDevicePicker(listOf(device, device.copy(serial = "R58M123"))))
         assertEquals(false, showsDevicePicker(emptyList()))
     }
 
     @Test
-    fun `FR-GUI-02 앱 정보는 패키지명과 앱 버전과 SDK 버전을 담는다`() {
+    fun `FR-GUI-02 app info contains package name, app version and SDK version`() {
         val connected = ConnectionState.Connected(device, app)
         assertEquals(app, connected.app)
         assertEquals("2.3.4 (20304)", app.versionText)
-        // versionName이 없는 앱은 코드만 알아볼 수 있게 보인다.
+        // An app without versionName shows just the code in a recognizable way.
         assertEquals("버전 코드 0", app.copy(versionName = "", versionCode = 0).versionText)
         assertEquals("버전 코드 7", app.copy(versionName = "  ").copy(versionCode = 7).versionText)
         assertEquals("Pixel (emulator-5554)", device.displayName)
@@ -129,12 +129,12 @@ class StatusTextTest {
     }
 
     @Test
-    fun `FR-CON-06 무선 연결 기기는 긴 adb 이름 대신 기기 serial과 무선임을 보인다`() {
+    fun `FR-CON-06 a wirelessly connected device shows its serial and wireless marker instead of the long adb name`() {
         val mdns = Device("adb-R3CX109Q4XK-kzoIWY._adb-tls-connect._tcp", DeviceState.Online, "SM S926N")
         assertEquals("SM S926N (R3CX109Q4XK, 무선)", mdns.displayName)
         assertEquals("SM S926N (192.168.35.92:5555, 무선)", mdns.copy(serial = "192.168.35.92:5555").displayName)
         assertEquals("R3CX109Q4XK, 무선", mdns.copy(model = null).displayName)
-        // USB와 에뮬레이터는 그대로다.
+        // USB and emulator serials are unchanged.
         assertEquals("SM S926N (R3CX109Q4XK)", mdns.copy(serial = "R3CX109Q4XK").displayName)
         assertEquals("emulator-5554", Device("emulator-5554", DeviceState.Online).displayName)
     }

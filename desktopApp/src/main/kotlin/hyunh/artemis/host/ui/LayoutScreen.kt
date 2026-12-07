@@ -73,22 +73,25 @@ private val TREE_WIDTH = 340.dp
 private val PROPERTIES_WIDTH = 340.dp
 private const val MAX_INDENT_LEVELS = 40
 
-/** 이름 칸의 최소 폭. 트리가 깊어도 이름이 이만큼은 보인다. */
+/** Minimum width of the name column. However deep the tree, at least this much of the name is visible. */
 private val TREE_LABEL_WIDTH = 280.dp
 
-/** 트리 행의 들여쓰기. [MAX_INDENT_LEVELS]보다 깊으면 더 들이지 않는다. */
+/** Indent of a tree row. No further indent beyond [MAX_INDENT_LEVELS]. */
 internal fun indentOf(depth: Int): Dp = 8.dp + 12.dp * depth.coerceIn(0, MAX_INDENT_LEVELS)
 
-/** 가장 깊은 행이 [maxDepth]일 때 트리 내용의 폭. 들여쓰기, 접기 칸, 이름 칸을 더하며 패널 폭보다 좁지 않다. */
+/**
+ * Width of the tree content when the deepest row is at [maxDepth]: indent plus the collapse toggle plus the name
+ * column, and never narrower than the panel.
+ */
 internal fun treeContentWidth(maxDepth: Int): Dp = maxOf(TREE_WIDTH, indentOf(maxDepth) + 20.dp + TREE_LABEL_WIDTH)
 
 private val WINDOW_OUTLINE = Color(0xFF9E9E9E)
 private val HIGHLIGHT = Color(0xFF1E88E5)
 
-/** 하이라이트의 최소 한 변. 아주 작은 노드도 고른 것이 보인다. */
+/** Minimum side of the highlight, so even a tiny selected node is visible. */
 private val HIGHLIGHT_MIN_SIZE = 8.dp
 
-/** 캡처 막대, 노드 트리, 스크린샷, 속성 패널. */
+/** Capture bar, node tree, screenshot and property panel. */
 @Composable
 fun LayoutScreen(state: LayoutState, timeout: Duration, onCapture: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -136,7 +139,7 @@ private fun CaptureView(snapshot: LayoutSnapshot, modifier: Modifier) {
     var selected by remember(snapshot) { mutableStateOf<NodeRef?>(null) }
     var collapsed by remember(snapshot) { mutableStateOf(emptySet<NodeRef>()) }
     var lastPick by remember(snapshot) { mutableStateOf<PointPick?>(null) }
-    // 스크린샷에서 고르면 트리를 그 행까지 스크롤한다. 트리에서 고를 때는 스크롤하지 않는다.
+    // Picking on the screenshot scrolls the tree to that row. Picking in the tree does not scroll.
     var scrollRequest by remember(snapshot) { mutableIntStateOf(0) }
     val rows = remember(snapshot, collapsed) { tree.visibleRows(collapsed) }
 
@@ -188,7 +191,8 @@ private fun NodeTree(
         val index = currentRows.indexOfFirst { it is TreeRow.Node && it.ref == selected }
         if (index >= 0) listState.animateScrollToItem(index)
     }
-    // 깊은 트리에서도 이름 칸이 줄지 않도록, 가장 깊은 행에 맞춰 내용 폭을 넓히고 가로로 스크롤한다.
+    // So the name column does not shrink in a deep tree, widen the content to fit the deepest row and scroll
+    // horizontally.
     val contentWidth = remember(rows) { treeContentWidth(rows.maxOfOrNull { (it as? TreeRow.Node)?.depth ?: 0 } ?: 0) }
     val horizontal = rememberScrollState()
     Box(modifier) {
@@ -253,8 +257,9 @@ private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) ->
 }
 
 /**
- * 창마다 스크린샷을 화면 좌표대로 겹쳐 그린다(아래 창부터). 스크린샷이 없는 창은 테두리만 그린다. 고른
- * 노드를 그 위에 하이라이트하고, 누른 점을 화면 좌표로 바꿔 [onTap]에 넘긴다.
+ * Draws each window's screenshot layered at its screen coordinates (bottom window first). A window without a screenshot
+ * is drawn as an outline only. Highlights the selected node on top, and converts a tapped point to screen coordinates
+ * and passes it to [onTap].
  */
 @Composable
 private fun ScreenshotCanvas(
@@ -291,7 +296,9 @@ private fun ScreenshotCanvas(
                     filterQuality = FilterQuality.Medium,
                 )
             } else {
-                // 스크린샷이 있는 창은 기기 화면 그대로 보이도록 테두리를 그리지 않는다. 없는 창만 자리를 테두리로 보인다.
+                // No outline for windows with a screenshot, so they look exactly like the device screen. Only windows
+                // without one
+    // show their place as an outline.
                 outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
             }
         }
@@ -306,7 +313,7 @@ private fun ScreenshotCanvas(
 private fun DrawScope.outline(rect: androidx.compose.ui.geometry.Rect, color: Color, width: Float) =
     drawRect(color, Offset(rect.left, rect.top), rect.size, style = Stroke(width))
 
-/** 반올림한 정수 픽셀. 터무니없이 큰 값도 예외 없이 정수 범위로 자른다. */
+/** Rounded integer pixels. Even absurdly large values are clamped to the integer range without throwing. */
 private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
 @Composable

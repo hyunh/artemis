@@ -10,13 +10,13 @@ class CaptureRequestsTest {
     private val send: (Message) -> Boolean = { sent += it; true }
 
     @Test
-    fun `FR-LAY-01 요청을 보내고 같은 requestId의 캡처를 받으면 끝난다`() {
+    fun `FR-LAY-01 sending a request and receiving a capture with the same requestId finishes it`() {
         val requests = CaptureRequests()
         val id = requests.start(send)!!
         assertEquals(listOf<Message>(Message.LayoutCaptureRequest(id)), sent)
         assertEquals(CaptureStatus.Pending(id), requests.status)
 
-        assertNull(requests.receive(capture(id + 100)), "다른 요청의 응답은 버린다")
+        assertNull(requests.receive(capture(id + 100)), "a reply to another request is dropped")
         assertNull(requests.receive(Message.LayoutCaptureFailed(id + 100, "other")))
         assertEquals(CaptureStatus.Pending(id), requests.status)
 
@@ -26,7 +26,7 @@ class CaptureRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 한 번에 하나만 보내고 요청마다 새 id를 쓴다`() {
+    fun `FR-LAY-01 sends one at a time with a new id per request`() {
         val requests = CaptureRequests()
         val first = requests.start(send)!!
         assertNull(requests.start(send))
@@ -39,24 +39,24 @@ class CaptureRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 시간이 다 되면 실패하고 늦게 온 응답은 버린다`() {
+    fun `FR-LAY-01 fails on timeout and drops a late reply`() {
         val requests = CaptureRequests()
         val id = requests.start(send)!!
         requests.timedOut(id + 1)
-        assertEquals(CaptureStatus.Pending(id), requests.status, "다른 요청의 시간 초과는 무시한다")
+        assertEquals(CaptureStatus.Pending(id), requests.status, "a timeout for another request is ignored")
 
         requests.timedOut(id)
         assertEquals(CaptureStatus.Failed(CaptureFailure.TimedOut), requests.status)
         assertNull(requests.receive(capture(id)))
         assertEquals(CaptureStatus.Failed(CaptureFailure.TimedOut), requests.status)
 
-        // 실패 뒤에는 다시 요청할 수 있다.
+        // After a failure, a new request can be made.
         val next = requests.start(send)!!
         assertEquals(CaptureStatus.Pending(next), requests.status)
     }
 
     @Test
-    fun `FR-LAY-01 앱이 캡처하지 못했다고 답하면 그 이유로 실패한다`() {
+    fun `FR-LAY-01 fails with the reason when the app replies it could not capture`() {
         val requests = CaptureRequests()
         val id = requests.start(send)!!
         assertNull(requests.receive(Message.LayoutCaptureFailed(id, "창이 없습니다")))
@@ -64,17 +64,17 @@ class CaptureRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 연결되지 않았으면 보내지 못하고 실패한다`() {
+    fun `FR-LAY-01 fails without sending when not connected`() {
         val requests = CaptureRequests()
         assertNull(requests.start { false })
         assertEquals(CaptureStatus.Failed(CaptureFailure.NotConnected), requests.status)
     }
 
     @Test
-    fun `FR-LAY-01 기다리는 중에 세션이 끝나면 곧바로 실패한다`() {
+    fun `FR-LAY-01 fails right away when the session ends while waiting`() {
         val requests = CaptureRequests()
         requests.sessionEnded()
-        assertEquals(CaptureStatus.Idle, requests.status, "기다리는 요청이 없으면 그대로다")
+        assertEquals(CaptureStatus.Idle, requests.status, "unchanged when no request is pending")
 
         val id = requests.start(send)!!
         requests.sessionEnded()

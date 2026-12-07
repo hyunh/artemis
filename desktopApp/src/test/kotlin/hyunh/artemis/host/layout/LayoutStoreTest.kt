@@ -30,7 +30,7 @@ class LayoutStoreTest {
     private val sent = mutableListOf<Message>()
     private val requests = RequestSender { sent += it; true }
 
-    /** JPEG 대신 바이트 수가 0이 아니면 해석한 것으로 친다. */
+    /** Instead of decoding JPEG, treats any non-empty bytes as decoded. */
     private val decoder = ScreenshotDecoder { bytes, _ -> if (bytes.isEmpty()) null else ImageBitmap(1, 1) }
 
     private fun TestScope.started(): LayoutStore {
@@ -44,7 +44,7 @@ class LayoutStoreTest {
     private fun LayoutStore.requestedId(): Long = (state.value.status as CaptureStatus.Pending).requestId
 
     @Test
-    fun `FR-LAY-01 캡처를 누르면 요청을 보내고 응답을 받아 마지막 캡처로 둔다`() = runTest {
+    fun `FR-LAY-01 pressing capture sends a request and keeps the reply as the last capture`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -53,7 +53,7 @@ class LayoutStoreTest {
 
         store.capture()
         runCurrent()
-        assertEquals(1, sent.size, "기다리는 동안 또 누르면 보내지 않는다")
+        assertEquals(1, sent.size, "pressing again while waiting does not send")
 
         val shot = Screenshot(byteArrayOf(1), 1080, 2400, 1f)
         store.onMessage(capture(id, window("Main", SCREEN, view(1, 0, SCREEN), screenshot = shot), notes = listOf("note")))
@@ -64,14 +64,14 @@ class LayoutStoreTest {
         assertNotNull(snapshot.images.single())
         assertEquals(listOf("note"), snapshot.notes)
 
-        // 시간이 지나도 끝난 요청은 실패가 되지 않는다.
+        // A finished request does not fail as time passes.
         advanceTimeBy(10.seconds)
         runCurrent()
         assertEquals(CaptureStatus.Idle, store.state.value.status)
     }
 
     @Test
-    fun `FR-LAY-01 시간 안에 응답이 없으면 실패하고 늦게 온 응답은 버린다`() = runTest {
+    fun `FR-LAY-01 fails without a reply in time and drops a late reply`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -90,7 +90,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `FR-LAY-01 앱이 실패를 알리면 그 이유를 보인다`() = runTest {
+    fun `FR-LAY-01 shows the reason when the app reports a failure`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -100,14 +100,14 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `FR-LAY-01 연결되지 않았으면 캡처할 수 없다고 알린다`() = runTest {
+    fun `FR-LAY-01 reports that capture is impossible when not connected`() = runTest {
         val store = LayoutStore(decoder = decoder)
         backgroundScope.launch { store.run() }
         store.capture()
         runCurrent()
         assertEquals(CaptureStatus.Failed(CaptureFailure.NotConnected), store.state.value.status)
 
-        // 세션이 끝난 뒤에도 마찬가지다. 끝난 세션의 통로로 보내지 않는다.
+        // Same after the session ends. Nothing is sent through an ended session's channel.
         store.onSessionStarted(phone, app, requests)
         store.onSessionEnded()
         store.capture()
@@ -117,7 +117,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `FR-LAY-01 기다리는 중에 연결이 끊기면 곧바로 실패한다`() = runTest {
+    fun `FR-LAY-01 fails right away when the connection drops while waiting`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -127,7 +127,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `NFR-SEC-04 마지막 캡처는 메모리에 하나만 두고 같은 앱에 다시 연결하면 남기고 다른 앱이면 버린다`() = runTest {
+    fun `NFR-SEC-04 keeps only the last capture in memory, keeping it on reconnecting to the same app and dropping it for another app`() = runTest {
         val store = started()
         suspend fun captureOnce(title: String) {
             store.capture()
@@ -142,16 +142,16 @@ class LayoutStoreTest {
         store.onSessionEnded()
         store.onSessionStarted(phone, app, requests)
         runCurrent()
-        assertNotNull(store.state.value.snapshot, "같은 앱에 다시 연결하면 남긴다")
+        assertNotNull(store.state.value.snapshot, "kept on reconnecting to the same app")
 
         store.onSessionEnded()
         store.onSessionStarted(tablet, app, requests)
         runCurrent()
-        assertNull(store.state.value.snapshot, "다른 기기에 연결하면 버린다")
+        assertNull(store.state.value.snapshot, "dropped on connecting to another device")
     }
 
     @Test
-    fun `FR-CON-06 FR-LAY-01 같은 패키지라도 다른 사용자 공간의 앱에 연결하면 이전 캡처를 버린다`() = runTest {
+    fun `FR-CON-06 FR-LAY-01 drops the previous capture on connecting to the same package in another user space`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -166,7 +166,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `NFR-REL-05 스크린샷이 없거나 해석하지 못한 창은 이미지 없이 이유를 남긴다`() = runTest {
+    fun `NFR-REL-05 windows without a screenshot or with an undecodable one get no image and a reason note`() = runTest {
         val store = started()
         store.capture()
         runCurrent()
@@ -182,7 +182,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `NFR-REL-05 캡처를 해석하다 실패하면 실패로 알리고 직전 캡처는 남기며 다음 캡처를 받는다`() = runTest {
+    fun `NFR-REL-05 a capture that fails to decode is reported as a failure, keeps the previous capture and accepts the next one`() = runTest {
         var fail = false
         val store = LayoutStore(decoder = { _, _ -> if (fail) error("boom") else ImageBitmap(1, 1) })
         backgroundScope.launch { store.run() }
@@ -208,7 +208,7 @@ class LayoutStoreTest {
     }
 
     @Test
-    fun `FR-LAY-01 같은 앱에 다시 연결되면 지난 세션의 실패 안내를 지운다`() = runTest {
+    fun `FR-LAY-01 reconnecting to the same app clears the previous session failure message`() = runTest {
         val store = LayoutStore(decoder = decoder)
         backgroundScope.launch { store.run() }
         store.capture()

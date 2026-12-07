@@ -1,15 +1,15 @@
 package hyunh.artemis.host.network
 
-/** [formatJson]의 결과. */
+/** The result of [formatJson]. */
 sealed interface JsonFormat {
     data class Formatted(val text: String) : JsonFormat
 
-    /** 문법에 맞게 시작했지만 끝나기 전에 입력이 끝났다. [text]는 거기까지 정렬한 것이다. */
+    /** Started validly, but the input ended before the JSON did. [text] is formatted up to that point. */
     data class Incomplete(val text: String) : JsonFormat
 
     data object Invalid : JsonFormat
 
-    /** 중첩이 너무 깊거나 정렬한 결과가 너무 커서 정렬하지 않는다. */
+    /** Not formatted because nesting is too deep or the formatted result is too large. */
     data object TooComplex : JsonFormat
 }
 
@@ -21,8 +21,8 @@ private val NUMBER = Regex("""-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")
 private enum class Expect { Value, ValueOrEnd, Key, KeyOrEnd, Colon, CommaOrEnd, End }
 
 /**
- * JSON의 들여쓰기를 다시 한다. 공백 밖의 글자는 바꾸지 않으므로 숫자 표기, 키 순서, 중복 키가 원문
- * 그대로 남는다. 손상된 입력이 와도 스택이 넘치지 않도록 재귀를 쓰지 않는다.
+ * Re-indents JSON. Nothing but whitespace is changed, so number notation, key order and duplicate keys stay as in the
+ * original. No recursion is used, so corrupt input cannot overflow the stack.
  */
 fun formatJson(input: String): JsonFormat {
     val out = StringBuilder()
@@ -45,7 +45,8 @@ fun formatJson(input: String): JsonFormat {
         val char = input[index]
         val valueExpected = expect == Expect.Value || expect == Expect.ValueOrEnd
         val keyExpected = expect == Expect.Key || expect == Expect.KeyOrEnd
-        // 배열의 첫 원소와 객체의 첫 키 앞에서 줄을 바꾼다. 빈 배열·객체는 한 줄로 남는다.
+        // Break the line before the first element of an array and the first key of an object. Empty ones stay on one
+        // line.
         if ((expect == Expect.ValueOrEnd && char != ']') || (expect == Expect.KeyOrEnd && char != '}')) newLine()
 
         when {
@@ -107,14 +108,14 @@ fun formatJson(input: String): JsonFormat {
     return if (expect == Expect.End) JsonFormat.Formatted(out.toString()) else JsonFormat.Incomplete(out.toString())
 }
 
-/** 리터럴이나 숫자가 중간에 끊긴 것일 수 있는지. */
+/** Whether this could be a literal or number cut off midway. */
 private fun isTokenPrefix(token: String): Boolean = token.isNotEmpty() &&
     (listOf("true", "false", "null").any { it.startsWith(token) } || token == "-" || NUMBER.matches("${token}0"))
 
 private const val INVALID = -1
 private const val UNTERMINATED = -2
 
-/** [start]의 따옴표로 시작하는 문자열이 끝난 다음 위치. */
+/** The position right after the string that starts with the quote at [start]. */
 private fun scanString(input: String, start: Int): Int {
     var index = start + 1
     while (index < input.length) {

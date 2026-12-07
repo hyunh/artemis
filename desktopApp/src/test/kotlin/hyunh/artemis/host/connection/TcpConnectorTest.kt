@@ -20,8 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 실제 TCP 소켓으로 접속을 검증한다. adb 대신 로컬 서버 소켓이 기기 쪽 역할을 하므로 기기가 필요 없다.
- * 실제 입출력이 끼므로 가상 시간이 아니라 실제 시간으로 돈다.
+ * Verifies connecting over a real TCP socket. A local server socket plays the device side instead of adb, so no device
+ * is needed. Real I/O is involved, so it runs in real time rather than virtual time.
  */
 class TcpConnectorTest {
     private val appInfo = AppInfo("com.example.app", "2.3.4", 20304, "0.1.0")
@@ -35,7 +35,7 @@ class TcpConnectorTest {
     }
 
     @Test
-    fun `FR-CON-01 TCP로 접속해 기기 쪽 앱 세션과 핸드셰이크한다`() = withServer { server, port ->
+    fun `FR-CON-01 connects over TCP and handshakes with the app session on the device side`() = withServer { server, port ->
         val appEnd = async {
             val socket = server.accept()
             val transport = socket.asTransport()
@@ -59,8 +59,9 @@ class TcpConnectorTest {
     }
 
     @Test
-    fun `FR-CON-09 접속은 되지만 곧바로 끊기는 상대는 앱 미실행으로 판정한다`() = withServer { server, port ->
-        // adb forward는 대상 소켓이 없어도 접속을 받아준 뒤 곧바로 끊는다. 그 동작을 흉내낸다.
+    fun `FR-CON-09 a peer that accepts and immediately closes is judged as app not running`() = withServer { server, port ->
+        // adb forward accepts the connection and closes it right away even if the target socket does not exist. Mimic
+        // that.
         val closer = async { server.accept().close() }
 
         TcpConnector().use { connector ->

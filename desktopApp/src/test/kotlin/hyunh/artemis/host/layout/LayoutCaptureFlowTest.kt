@@ -38,10 +38,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 기기 없이 Host의 캡처 요청이 SDK까지 가고 응답이 화면 상태까지 오는 길을 확인한다.
+ * Checks, without a device, the path from a Host capture request to the SDK and from the reply back to screen state.
  *
- * adb는 가짜로, 소켓은 인메모리 전송으로 바꾸고, 기기 쪽 끝에서는 실제 [AppSession]을 돌린다. 시간은 가상
- * 시간이다.
+ * adb is replaced with a fake and sockets with an in-memory transport, and a real [AppSession] runs on the device end.
+ * Time is virtual.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LayoutCaptureFlowTest {
@@ -72,7 +72,7 @@ class LayoutCaptureFlowTest {
         }
     }
 
-    /** 요청을 받으면 [answer]로 답하는 SDK. 받은 요청은 [received]에 남는다. */
+    /** An SDK that answers requests with [answer]. Received requests are kept in [received]. */
     private inner class FakeSdk(private val answer: (Message.LayoutCaptureRequest) -> Message?) {
         val received = mutableListOf<Message>()
 
@@ -112,7 +112,7 @@ class LayoutCaptureFlowTest {
     }
 
     @Test
-    fun `FR-LAY-01 캡처 요청이 SDK에 닿고 같은 requestId의 캡처가 화면 상태가 된다`() = runTest {
+    fun `FR-LAY-01 a capture request reaches the SDK and the capture with the same requestId becomes screen state`() = runTest {
         val sdk = FakeSdk { request ->
             capture(request.requestId, window("MainActivity", SCREEN, view(1, 0, SCREEN), screenshot = Screenshot(jpeg(4, 4), 4, 4, 1f)))
         }
@@ -127,11 +127,11 @@ class LayoutCaptureFlowTest {
         assertEquals(request.requestId, snapshot.capture.requestId)
         assertEquals("MainActivity", snapshot.capture.windows.single().title)
         assertEquals(CaptureStatus.Idle, f.layout.state.value.status)
-        assertEquals(emptyList(), f.network.entries.value, "레이아웃 메시지는 네트워크 목록에 들어가지 않는다")
+        assertEquals(emptyList(), f.network.entries.value, "layout messages do not go into the network list")
     }
 
     @Test
-    fun `FR-LAY-01 SDK가 실패를 알리면 그 이유로 실패한다`() = runTest {
+    fun `FR-LAY-01 fails with the reason when the SDK reports a failure`() = runTest {
         val f = Fixture(this, FakeSdk { Message.LayoutCaptureFailed(it.requestId, "창이 없습니다") })
         runCurrent()
         f.layout.capture()
@@ -140,7 +140,7 @@ class LayoutCaptureFlowTest {
     }
 
     @Test
-    fun `FR-LAY-01 요청을 모르는 SDK에는 시간이 다 되면 실패한다`() = runTest {
+    fun `FR-LAY-01 fails on timeout with an SDK that does not know the request`() = runTest {
         val sdk = FakeSdk { null }
         val f = Fixture(this, sdk)
         runCurrent()
@@ -150,12 +150,14 @@ class LayoutCaptureFlowTest {
         assertEquals(1, sdk.received.size)
         advance(1.seconds)
         assertEquals(CaptureStatus.Failed(CaptureFailure.TimedOut), f.layout.state.value.status)
-        assertIs<ConnectionState.Connected>(f.controller.state.value, "연결은 그대로다")
+        assertIs<ConnectionState.Connected>(f.controller.state.value, "the connection stays up")
     }
 
     @Test
-    fun `FR-LAY-01 앱이 정지해 연결이 끊기면 기다리던 요청이 실패하고 끊긴 동안의 요청은 다음 세션에 보내지 않는다`() = runTest {
-        // 기본 5초 타임아웃은 heartbeat 판정(최대 약 7초)보다 먼저 걸린다. 끊김 경로를 보려고 길게 둔다.
+    fun `FR-LAY-01 when a frozen app drops the connection the pending request fails and requests made while disconnected are not sent to the next session`() = runTest {
+        // The default 5-second timeout fires before the heartbeat verdict (up to about 7 seconds). Make it longer to
+        // exercise
+// the disconnect path.
         val f = Fixture(this, frozenApp(), timeout = 30.seconds)
         runCurrent()
         assertIs<ConnectionState.Connected>(f.controller.state.value)
@@ -163,7 +165,7 @@ class LayoutCaptureFlowTest {
         f.layout.capture()
         runCurrent()
         assertIs<CaptureStatus.Pending>(f.layout.state.value.status)
-        // 다음 접속부터는 정상 SDK가 받는다.
+        // From the next connection on, a normal SDK answers.
         val sdk = FakeSdk { capture(it.requestId, window("Main", SCREEN)) }
         f.connector.app = sdk.behavior
 
@@ -175,7 +177,7 @@ class LayoutCaptureFlowTest {
         assertIs<ConnectionState.Disconnected>(f.controller.state.value)
         assertEquals(CaptureStatus.Failed(CaptureFailure.Disconnected), f.layout.state.value.status)
 
-        // 끊긴 동안 누른 요청은 보내지 못한 것으로 끝나고, 다음 세션으로 넘어가지 않는다.
+        // A request made while disconnected ends as not sent and does not carry over to the next session.
         f.layout.capture()
         runCurrent()
         assertEquals(CaptureStatus.Failed(CaptureFailure.NotConnected), f.layout.state.value.status)
@@ -183,14 +185,17 @@ class LayoutCaptureFlowTest {
         assertIs<ConnectionState.Connected>(f.controller.state.value)
         assertEquals(emptyList(), sdk.received)
 
-        // 새 세션에서는 다시 캡처할 수 있다.
+        // Capturing works again in the new session.
         f.layout.capture()
         advance(10.milliseconds)
         assertEquals(CaptureStatus.Idle, f.layout.state.value.status)
         assertEquals(1, sdk.received.size)
     }
 
-    /** 핸드셰이크에만 답하고 그 뒤로는 받기만 하는 앱. 백그라운드에서 정지된 프로세스처럼 Pong을 보내지 않는다. */
+    /**
+ * An app that answers only the handshake and only receives after that. Sends no Pong, like a process frozen in the
+ * background.
+ */
     private fun frozenApp(): suspend (Transport) -> Unit = { transport ->
         val reader = FrameReader(transport.input)
         val writer = FrameWriter(transport.output)

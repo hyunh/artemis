@@ -64,14 +64,14 @@ private val SIZE_WIDTH = 72.dp
 
 private class FilteredList(val entries: List<NetworkEntry>, val methods: List<String>)
 
-/** 필터 막대, 요청 목록, 고른 요청의 상세. */
+/** Filter bar, request list and the details of the selected request. */
 @Composable
 fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Modifier = Modifier) {
     var filter by remember { mutableStateOf(NetworkFilter()) }
     var selectedKey by remember { mutableStateOf<Long?>(null) }
 
-    // 행이 많아도 화면이 멈추지 않도록 거르기는 UI 스레드 밖에서 한다. 새 목록이 올 때마다 계산을 취소하면
-    // 계산이 오래 걸릴 때 결과가 영영 나오지 않으므로, 하던 것을 마친 뒤 가장 최근 목록을 계산한다.
+    // Filter off the UI thread so the screen does not freeze with many rows. Cancelling on every new list would mean no
+    // result ever comes out when filtering is slow, so finish the current run and then process the latest list.
     val latest by rememberUpdatedState(entries)
     val filtered by produceState(FilteredList(entries, emptyList()), filter) {
         snapshotFlow { latest }.conflate().collect { current ->
@@ -80,7 +80,7 @@ fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Mo
             }
         }
     }
-    // 목록은 순번 순이라 이진 탐색으로 찾는다. 버려지거나 비워진 행이면 상세를 닫는다.
+    // The list is ordered by sequence number, so binary search it. Close the details if the row was dropped or cleared.
     val selected = selectedKey?.let { key ->
         entries.getOrNull(entries.binarySearchBy(key) { it.key })
     }
@@ -94,7 +94,7 @@ fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Mo
                 selectedKey = selected?.key,
                 emptyText = if (entries.isEmpty()) "아직 받은 요청이 없습니다." else "필터에 맞는 요청이 없습니다.",
                 onSelect = { selectedKey = it },
-                // URL이 잘리지 않도록 목록을 상세보다 조금 넓게 둔다.
+                // Make the list slightly wider than the details so URLs are not cut off.
                 modifier = Modifier.weight(1.2f).fillMaxHeight(),
             )
             if (selected != null) {
@@ -146,9 +146,9 @@ private fun FilterBar(
 }
 
 /**
- * 한 줄 입력칸. foundation의 [BasicTextField]로 그린다. 처음에는 material3와 foundation 버전이 맞지 않아
- * Material의 TextField가 그릴 때 죽었는데, 버전을 맞춘 지금은 Material의 TextField도 그릴 수 있다
- * (렌더링 테스트가 확인한다). 이 입력칸은 그 전에 만들어졌을 뿐이다.
+ * A single-line input field drawn with foundation's [BasicTextField]. Originally material3 and foundation versions did
+ * not match and Material's TextField crashed when drawn; with the versions aligned, Material's TextField can now be
+ * drawn too (the rendering test checks this). This field just predates that.
  */
 @Composable
 private fun InputField(value: String, placeholder: String, onValueChange: (String) -> Unit, modifier: Modifier) {
@@ -204,10 +204,10 @@ private fun RequestList(
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
-    // 새 목록을 배치하기 전에 읽어야 직전 화면에서 맨 아래를 보고 있었는지 알 수 있다.
+    // Must be read before laying out the new list to know whether the previous frame was at the bottom.
     val wasAtBottom = remember(entries) { Snapshot.withoutReadObservation { !listState.canScrollForward } }
     LaunchedEffect(entries) {
-        // 다음 배치에 반영해 달라고만 한다. scrollToItem은 배치 도중에 불리면 예외를 던질 수 있다.
+        // Only request it for the next layout. scrollToItem may throw if called during layout.
         if (wasAtBottom && entries.isNotEmpty()) listState.requestScrollToItem(entries.lastIndex)
     }
 

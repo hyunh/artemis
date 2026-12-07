@@ -26,20 +26,20 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 data class ConnectionSettings(
-    /** 시도가 실패하거나 연결을 잃은 뒤 다음 시도까지 기다리는 시간. */
+    /** How long to wait before the next attempt after an attempt fails or the connection is lost. */
     val retryInterval: Duration = 1.seconds,
-    /** 앱이 응답하지 않는 시도가 이어질 때 늘려 가는 대기 시간의 상한. [retryDelay] 참조. */
+    /** Upper bound of the growing wait while attempts keep getting no response from the app. See [retryDelay]. */
     val maxUnresponsiveRetryInterval: Duration = 4.seconds,
-    /** 연결된 동안 기기 목록을 다시 읽는 주기. */
+    /** How often to re-read the device list while connected. */
     val devicePollInterval: Duration = 2.seconds,
     val sessionTimings: SessionTimings = SessionTimings(),
 )
 
 /**
- * 기기 탐지 → 포트 포워드 → 접속 → 세션을 반복하며 연결을 유지한다.
+ * Keeps the connection alive by repeating device discovery → port forward → connect → session.
  *
- * [run]이 도는 동안 끊기면 자동으로 다시 시도한다. 시도 하나에서 무슨 예외가 나도 상태에
- * [ConnectionProblem]으로 반영하고 다음 시도로 넘어간다. 루프 자체는 취소로만 끝난다.
+ * While [run] is running, it retries automatically on disconnect. Whatever exception an attempt throws is reflected in
+ * the state as a [ConnectionProblem] and the next attempt follows. The loop itself ends only by cancellation.
  */
 class ConnectionController(
     private val adb: Adb,
@@ -54,22 +54,25 @@ class ConnectionController(
 
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
 
-    /** 마지막으로 읽은 기기 목록. 기기 선택에 쓴다. */
+    /** The device list read last. Used for device selection. */
     val devices: StateFlow<List<Device>> = _devices.asStateFlow()
 
     private val _target = MutableStateFlow<Device?>(null)
 
-    /** 지금 연결하려는(또는 연결된) 기기. 정할 수 없으면 `null`. */
+    /** The device being connected to (or connected). `null` if it cannot be determined. */
     val target: StateFlow<Device?> = _target.asStateFlow()
 
     private val _apps = MutableStateFlow<List<SocketName>>(emptyList())
 
-    /** 대상 기기에서 Artemis SDK가 소켓을 열고 있는 앱들. 같은 앱이라도 사용자 공간이 다르면 따로 있다. 앱 선택에 쓴다. */
+    /**
+     * Apps on the target device where the Artemis SDK has a socket open. The same app in a different user space is
+     * listed separately. Used for app selection.
+     */
     val apps: StateFlow<List<SocketName>> = _apps.asStateFlow()
 
     private val _targetApp = MutableStateFlow<SocketName?>(null)
 
-    /** 지금 연결하려는(또는 연결된) 앱. 정할 수 없으면 `null`. */
+    /** The app being connected to (or connected). `null` if it cannot be determined. */
     val targetApp: StateFlow<SocketName?> = _targetApp.asStateFlow()
 
     private val selectedSerial = MutableStateFlow<String?>(null)
@@ -77,8 +80,8 @@ class ConnectionController(
     private val retarget = Channel<Unit>(Channel.CONFLATED)
 
     /**
-     * 대상 기기를 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 새 기기로 다시 시작한다. 고른 앱은 이전 기기의
-     * 것이므로 잊는다.
+     * Chooses the target device. If it differs from the current target, drops the ongoing connection and starts over
+     * with the new device. The chosen app belongs to the previous device, so it is forgotten.
      */
     fun select(serial: String) {
         selectedSerial.value = serial
@@ -88,13 +91,16 @@ class ConnectionController(
         }
     }
 
-    /** 대상 앱을 고른다. 지금 대상과 다르면 진행 중인 연결을 끊고 그 앱으로 다시 시작한다. */
+    /**
+     * Chooses the target app. If it differs from the current target, drops the ongoing connection and starts over with
+     * it.
+     */
     fun selectApp(app: SocketName) {
         selectedApp.value = app
         if (_targetApp.value != app) retarget.trySend(Unit)
     }
 
-    /** 취소될 때까지 돈다. 취소되면 걸어 둔 포트 포워드를 지운 뒤 끝난다. */
+    /** Runs until cancelled. On cancellation, removes the port forward it set up and then returns. */
     suspend fun run(): Unit = coroutineScope {
         while (true) {
             val loop = launch { connectLoop() }
@@ -131,7 +137,10 @@ class ConnectionController(
         }
     }
 
-    /** 연결 시도 하나. 연결됐다면 세션이 끝날 때 돌아온다. 끝난 이유를 상태에 반영하고 돌려준다. */
+    /**
+     * One connection attempt. If connected, returns when the session ends. Reflects why it ended in the state and
+     * returns it.
+     */
     private suspend fun attempt(forwarding: Forwarding): ConnectionProblem {
         val devices = adbCall { adb.devices() }
         _devices.value = devices
@@ -154,13 +163,14 @@ class ConnectionController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // adb 서버가 재시작되면 포워드가 사라진다. 다음 시도에서 새로 건다.
+            // Forwards disappear when the adb server restarts. The next attempt sets up a new one.
             forwarding.release()
             abort(ConnectionProblem.ConnectFailed(e.toString()))
         }
 
         var connected = false
-        // 세션마다 새로 만들어 세션이 끝나면 닫는다. 끊긴 동안 만든 요청이 다음 세션으로 넘어가지 않는다.
+        // Created per session and closed when it ends, so requests made while disconnected do not carry over to the
+        // next session.
         val requests = Channel<Message>(REQUEST_CAPACITY)
         try {
             val end = coroutineScope {
@@ -189,7 +199,7 @@ class ConnectionController(
             return devices.find { it.serial == selected } ?: noTarget(ConnectionProblem.SelectedDeviceMissing(selected))
         }
         if (devices.size == 1) return devices.single()
-        // 여러 대 중 쓸 수 있는 기기가 하나뿐이면 그것으로 정한다. 사용자는 언제든 다른 기기를 고를 수 있다.
+        // If only one of several devices is usable, pick it. The user can choose another device at any time.
         return devices.singleOrNull { it.state == DeviceState.Online } ?: noTarget(ConnectionProblem.DeviceSelectionRequired)
     }
 
@@ -200,8 +210,8 @@ class ConnectionController(
     }
 
     /**
-     * 대상 앱을 정한다. 고른 앱이 있으면 그것, 없으면 하나뿐인 앱이다. 여러 개면 사용자가 고르기를 기다린다. 앱이 하나도
-     * 없으면 SDK를 탑재한 앱이 실행 중이 아니다.
+     * Decides the target app: the chosen app if there is one, otherwise the only app. If there are several, waits for
+     * the user to choose. If there are none, no app with the SDK is running.
      */
     private fun chooseApp(apps: List<SocketName>): SocketName {
         selectedApp.value?.let { selected ->
@@ -220,7 +230,8 @@ class ConnectionController(
     }
 
     /**
-     * 연결된 동안 새로 꽂힌 기기와 새로 뜬 앱도 선택 목록에 보이도록 목록을 갱신한다. 실패는 다음 주기에 다시 본다.
+     * Refreshes the lists while connected so newly plugged-in devices and newly started apps appear in the selection.
+     * Failures are retried on the next cycle.
      */
     private suspend fun pollDevices(device: Device) {
         while (true) {
@@ -235,7 +246,7 @@ class ConnectionController(
         }
     }
 
-    /** 지금 걸어 둔 포트 포워드. 같은 기기의 같은 앱 소켓이면 시도마다 재사용한다. */
+    /** The current port forward. Reused across attempts for the same app socket on the same device. */
     private inner class Forwarding {
         private var serial: String? = null
         private var socket: String? = null
@@ -247,8 +258,9 @@ class ConnectionController(
             port = try {
                 adbCall { adb.forward(target, socketName) }
             } catch (e: CancellationException) {
-                // adb 서버가 포워드를 만든 뒤에 취소됐을 수 있다. 포트를 받지 못해 하나만 지울 수 없으므로, 이 기기의
-                // 이 소켓으로 가는 포워드를 찾아 모두 지운다. 이 Host가 이 기기에 건 다른 포워드는 위에서 이미 지웠다.
+                // We may have been cancelled after the adb server created the forward. Without the port we cannot
+                // remove just that one, so find and remove every forward to this socket on this device. Other forwards
+                // this Host set up on this device were already removed above.
                 withContext(NonCancellable) {
                     try {
                         adb.removeForwards(target, socketName)
@@ -262,7 +274,7 @@ class ConnectionController(
             return port
         }
 
-        /** 포워드를 지운다. 정리 실패는 연결 상태와 무관하므로 무시한다. */
+        /** Removes the forward. Cleanup failures do not affect the connection state, so they are ignored. */
         suspend fun release() {
             val current = serial ?: return
             serial = null
@@ -277,12 +289,14 @@ class ConnectionController(
 }
 
 /**
- * 다음 시도까지 기다릴 시간. [unresponsiveInARow]는 앱이 핸드셰이크에 응답하지 않은 시도가 연달아 몇 번인지다.
+ * How long to wait before the next attempt. [unresponsiveInARow] is the number of consecutive attempts in which the app
+ * did not answer the handshake.
  *
- * 앱이 응답하지 않는 흔한 이유는 Android가 백그라운드로 간 앱 프로세스를 정지시킨 것이다. 정지된 앱의 소켓도
- * 커널이 접속을 대기열에 받아 두므로, 같은 간격으로 계속 시도하면 앱이 풀릴 때 처리할 접속이 쌓인다. 그래서 이때는
- * 간격을 두 배씩 [ConnectionSettings.maxUnresponsiveRetryInterval]까지 늘린다. 앱이 실행 중이 아닌 경우 등 다른
- * 실패는 앱이 뜨자마자 붙도록 [ConnectionSettings.retryInterval]을 그대로 쓴다.
+ * A common reason the app does not answer is that Android froze the app process after it went to the background. The
+ * kernel still queues connections on a frozen app's socket, so retrying at the same interval piles up connections for
+ * the app to handle when it is unfrozen. In that case the interval doubles up to
+ * [ConnectionSettings.maxUnresponsiveRetryInterval]. Other failures, such as the app not running, keep using
+ * [ConnectionSettings.retryInterval] so we attach as soon as the app starts.
  */
 internal fun ConnectionSettings.retryDelay(unresponsiveInARow: Int): Duration {
     if (unresponsiveInARow <= 1) return retryInterval
@@ -290,13 +304,13 @@ internal fun ConnectionSettings.retryDelay(unresponsiveInARow: Int): Duration {
     return minOf(doubled, maxOf(retryInterval, maxUnresponsiveRetryInterval))
 }
 
-/** 두 배로 늘리는 횟수의 상한. 넘침을 막는다. 상한 시간에는 그 전에 닿는다. */
+/** Upper bound on the number of doublings, to prevent overflow. The maximum interval is reached well before it. */
 private const val MAX_DOUBLINGS = 20
 
-/** 앱 목록의 순서. 패키지명, 그다음 사용자 ID 순이라 같은 앱의 사용자 공간들이 나란히 온다. */
+/** Order of the app list: by package name, then user ID, so the same app's user spaces sit side by side. */
 private val APP_ORDER = compareBy<SocketName>({ it.packageName }, { it.userId })
 
-/** 세션 하나에서 아직 보내지 못한 요청을 쌓아 둘 수. 요청은 사용자가 누를 때만 생기므로 작게 둔다. */
+/** How many unsent requests one session can hold. Requests only come from user clicks, so it is kept small. */
 private const val REQUEST_CAPACITY = 16
 
 private class AttemptAborted(val problem: ConnectionProblem) : Exception()

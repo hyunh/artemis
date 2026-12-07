@@ -14,7 +14,7 @@ class AdbLocatorTest {
     ) = AdbLocator(env, os, userHome, isExecutable = { it in existing })
 
     @Test
-    fun `FR-CON-01 ANDROID_HOME, ANDROID_SDK_ROOT, PATH 순서로 adb를 찾는다`() {
+    fun `FR-CON-01 looks for adb in ANDROID_HOME, ANDROID_SDK_ROOT, PATH order`() {
         val env = mapOf(
             "ANDROID_HOME" to "/sdk/home",
             "ANDROID_SDK_ROOT" to "/sdk/root",
@@ -34,13 +34,13 @@ class AdbLocatorTest {
     }
 
     @Test
-    fun `FR-CON-01 비어 있는 환경변수는 건너뛴다`() {
+    fun `FR-CON-01 skips empty environment variables`() {
         val env = mapOf("ANDROID_HOME" to "", "PATH" to "::/opt/tools")
         assertEquals(listOf(Path.of("/opt/tools/adb")), locator(env, emptySet()).candidates())
     }
 
     @Test
-    fun `FR-CON-01 Windows에서는 exe 확장자와 세미콜론 구분 PATH와 대소문자 무관한 이름을 쓴다`() {
+    fun `FR-CON-01 on Windows uses the exe extension, semicolon-separated PATH and case-insensitive names`() {
         val env = mapOf("Path" to """C:\tools;"C:\Program Files\adb"""")
         assertEquals(
             listOf(Path.of("""C:\tools""", "adb.exe"), Path.of("""C:\Program Files\adb""", "adb.exe")),
@@ -49,7 +49,7 @@ class AdbLocatorTest {
     }
 
     @Test
-    fun `FR-CON-01 환경변수에 없으면 OS별 Android Studio 기본 SDK 위치를 마지막으로 본다`() {
+    fun `FR-CON-01 checks the OS-specific default Android Studio SDK location last when not in the environment`() {
         val env = mapOf("PATH" to "/usr/bin")
         val mac = Path.of("/Users/dev/Library/Android/sdk/platform-tools/adb")
         assertEquals(
@@ -70,7 +70,7 @@ class AdbLocatorTest {
     }
 
     @Test
-    fun `FR-CON-01 환경변수나 PATH로 정한 adb가 기본 SDK 위치보다 먼저 선택된다`() {
+    fun `FR-CON-01 adb set via environment variables or PATH wins over the default SDK location`() {
         val explicit = Path.of("/opt/sdk/platform-tools/adb")
         val onPath = Path.of("/opt/tools/adb")
         val default = Path.of("/Users/dev/Library/Android/sdk/platform-tools/adb")
@@ -83,7 +83,7 @@ class AdbLocatorTest {
     }
 
     @Test
-    fun `NFR-USE-02 어디에도 adb가 없으면 찾지 못했다고 알린다`() {
+    fun `NFR-USE-02 reports not found when adb is nowhere`() {
         val env = mapOf("ANDROID_HOME" to "/sdk", "PATH" to "/usr/bin")
         assertNull(locator(env, emptySet(), HostOs.MacOs, "/Users/dev").locate())
     }

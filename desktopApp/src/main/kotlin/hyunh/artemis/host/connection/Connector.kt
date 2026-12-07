@@ -9,12 +9,15 @@ import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
 import kotlinx.coroutines.Dispatchers
 
-/** PC 로컬 포트로 접속해 [Transport]를 연다. 테스트에서는 인메모리 전송을 돌려주는 가짜로 바꾼다. */
+/**
+ * Connects to a local port on the PC and opens a [Transport]. Tests replace it with a fake that returns an in-memory
+ * transport.
+ */
 fun interface Connector {
     suspend fun connect(port: Int): Transport
 }
 
-/** `adb forward`가 연 `127.0.0.1` 포트에 TCP로 접속한다. */
+/** Connects over TCP to the `127.0.0.1` port opened by `adb forward`. */
 class TcpConnector(private val host: String = "127.0.0.1") : Connector, AutoCloseable {
     private val selector = SelectorManager(Dispatchers.IO)
 
@@ -23,7 +26,7 @@ class TcpConnector(private val host: String = "127.0.0.1") : Connector, AutoClos
     override fun close() = selector.close()
 }
 
-/** ktor 소켓을 [Transport]로 감싼다. 프레임 단위로 flush하므로 자동 flush는 끈다. */
+/** Wraps a ktor socket as a [Transport]. Auto-flush is off because we flush per frame. */
 internal fun Socket.asTransport(): Transport = SocketTransport(this)
 
 private class SocketTransport(private val socket: Socket) : Transport {

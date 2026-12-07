@@ -67,15 +67,15 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
     )
 }
 
-/** 본문에서 오가는 기능 영역. */
+/** The feature areas the main body switches between. */
 enum class Feature(val label: String) {
     Network("네트워크"),
     Layout("레이아웃"),
 }
 
 /**
- * 연결 상태와 기기·앱 정보는 상단 막대에 늘 보인다. 그 아래 탭으로 기능 영역을 고른다. 네트워크 화면은 한 번
- * 연결되기 전에는 연결 안내를 보인다.
+ * The connection state and device/app info are always visible in the top bar. Tabs below it choose the feature area.
+ * Until the first connection, the network screen shows connection guidance instead.
  */
 @Composable
 fun HostScreen(
@@ -205,8 +205,9 @@ private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevic
 }
 
 /**
- * 대상 앱과 그 정보. 기기에 SDK를 탑재한 앱이 있으면 목록에서 고를 수 있다. 목록은 소켓 이름에서 읽은 패키지명과
- * 사용자 ID이고, 버전은 연결해야 알 수 있어 연결됐거나 마지막으로 연결됐던 앱의 것을 뒤에 붙인다.
+ * The target app and its info. If the device has apps embedding the SDK, one can be picked from a list. The list shows
+ * the package name and user ID read from the socket name. The version is only known after connecting, so the version of
+ * the connected or last connected app is appended.
  */
 @Composable
 private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetApp: SocketName?, onSelectApp: (SocketName) -> Unit) {
@@ -257,7 +258,7 @@ private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
     }
 }
 
-/** 연결되지 않은 동안 네트워크 화면 위에 원인과 다음 조치를 알리는 띠. */
+/** A banner above the network screen telling the cause and next step while not connected. */
 @Composable
 private fun ProblemBanner(state: ConnectionState) {
     if (state is ConnectionState.Connected) return

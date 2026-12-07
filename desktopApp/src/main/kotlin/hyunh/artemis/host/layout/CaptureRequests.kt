@@ -2,9 +2,9 @@ package hyunh.artemis.host.layout
 
 import hyunh.artemis.core.Message
 
-/** 캡처 요청의 진행 상태. */
+/** The progress of a capture request. */
 sealed interface CaptureStatus {
-    /** 요청이 없다. 마지막 요청은 성공했거나 아직 요청한 적이 없다. */
+    /** No request. The last request succeeded, or none has been made yet. */
     data object Idle : CaptureStatus
 
     data class Pending(val requestId: Long) : CaptureStatus
@@ -12,28 +12,28 @@ sealed interface CaptureStatus {
     data class Failed(val failure: CaptureFailure) : CaptureStatus
 }
 
-/** 캡처하지 못한 이유. */
+/** Why a capture failed. */
 sealed interface CaptureFailure {
-    /** 연결된 앱이 없어 요청을 보내지 못했다. */
+    /** The request could not be sent because no app is connected. */
     data object NotConnected : CaptureFailure
 
-    /** 정한 시간 안에 응답이 오지 않았다. */
+    /** No reply arrived within the set time. */
     data object TimedOut : CaptureFailure
 
-    /** 응답을 기다리는 중에 연결이 끊겼다. */
+    /** The connection dropped while waiting for the reply. */
     data object Disconnected : CaptureFailure
 
-    /** 앱이 캡처하지 못했다고 답했다. */
+    /** The app replied that it could not capture. */
     data class Rejected(val reason: String) : CaptureFailure
 
-    /** 받은 캡처를 Host가 해석하지 못했다. */
+    /** The Host could not decode the received capture. */
     data class Unreadable(val detail: String) : CaptureFailure
 }
 
 /**
- * 캡처 요청과 응답의 짝을 맞춘다. 한 번에 요청 하나만 진행한다.
+ * Matches capture requests with their replies. Only one request is in flight at a time.
  *
- * 시간과 입출력을 모른다. 요청을 보내는 일과 시간 초과를 재는 일은 부르는 쪽이 하고, 그 결과를 여기에 알린다.
+ * Knows nothing of time or I/O. The caller sends the request and measures the timeout, and reports the outcome here.
  */
 class CaptureRequests {
     private var nextId = 1L
@@ -42,10 +42,10 @@ class CaptureRequests {
         private set
 
     /**
-     * 새 요청을 시작한다. 이미 진행 중이면 아무것도 하지 않고 `null`을 돌려준다.
+     * Starts a new request. If one is already in flight, does nothing and returns `null`.
      *
-     * @param send 요청을 보낸다. 보내지 못하면 `false`. 이때는 연결되지 않은 것으로 실패한다
-     * @return 보낸 요청의 id
+     * @param send sends the request; `false` if it could not be sent, in which case it fails as not connected
+     * @return the id of the request sent
      */
     fun start(send: (Message) -> Boolean): Long? {
         if (status is CaptureStatus.Pending) return null
@@ -59,9 +59,10 @@ class CaptureRequests {
     }
 
     /**
-     * 받은 메시지를 진행 중인 요청과 맞춘다.
+     * Matches a received message with the in-flight request.
      *
-     * @return 진행 중인 요청의 캡처면 그 캡처. 다른 요청의 응답(시간을 넘겨 늦게 온 것 등)이나 실패는 `null`
+     * @return the capture if it belongs to the in-flight request; `null` for a reply to another request (such as one
+     *   that arrived after the timeout) or for a failure
      */
     fun receive(message: Message): Message.LayoutCapture? {
         val pending = status as? CaptureStatus.Pending ?: return null
@@ -80,22 +81,22 @@ class CaptureRequests {
         }
     }
 
-    /** [requestId] 요청의 시간이 다 됐다. 이미 끝난 요청이면 아무것도 하지 않는다. */
+    /** Request [requestId] has timed out. Does nothing if the request has already finished. */
     fun timedOut(requestId: Long) {
         if ((status as? CaptureStatus.Pending)?.requestId == requestId) status = CaptureStatus.Failed(CaptureFailure.TimedOut)
     }
 
-    /** [receive]로 받은 캡처를 해석하지 못했다. */
+    /** The capture received via [receive] could not be decoded. */
     fun unreadable(detail: String) {
         status = CaptureStatus.Failed(CaptureFailure.Unreadable(detail))
     }
 
-    /** 세션이 끝났다. 진행 중인 요청은 응답을 받을 수 없으므로 실패한다. */
+    /** The session has ended. An in-flight request can no longer get a reply, so it fails. */
     fun sessionEnded() {
         if (status is CaptureStatus.Pending) status = CaptureStatus.Failed(CaptureFailure.Disconnected)
     }
 
-    /** 새 세션이 시작돼 지난 실패를 지운다. 진행 중인 요청은 그대로 둔다. */
+    /** A new session has started, so clears the last failure. An in-flight request is left as is. */
     fun reset() {
         if (status is CaptureStatus.Failed) status = CaptureStatus.Idle
     }

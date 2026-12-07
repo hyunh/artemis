@@ -52,10 +52,10 @@ import kotlinx.coroutines.withContext
 
 private enum class DetailTab(val label: String) { Request("요청"), Response("응답") }
 
-/** 한 쪽(요청 또는 응답)의 화면에 그릴 바디. */
+/** The body to draw for one side (request or response). */
 private class RenderedBody(val notes: List<String>, val lines: List<String>)
 
-/** 고른 요청의 요약과, 요청·응답의 전체 헤더와 바디. */
+/** Summary of the selected request, and all headers and bodies of the request and response. */
 @Composable
 fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier = Modifier) {
     var tab by remember { mutableStateOf(DetailTab.Request) }
@@ -66,7 +66,7 @@ fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier =
                 Tab(selected = item == tab, onClick = { tab = item }, text = { Text(item.label) })
             }
         }
-        // 행이나 탭을 바꾸면 스크롤 위치와 바디 상태를 새로 시작한다.
+        // Switching rows or tabs resets the scroll position and body state.
         key(entry.key, tab) {
             when (tab) {
                 DetailTab.Request -> HeadersAndBody(entry.requestHeaders, entry.requestBody)
@@ -87,7 +87,7 @@ fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier =
 private fun Overview(entry: NetworkEntry, onClose: () -> Unit) {
     val summary = remember(entry) { entry.summary() }
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
-        // URL이나 실패 사유가 아주 길어도 헤더와 바디가 밀려나지 않게 높이를 제한한다.
+        // Cap the height so a very long URL or failure reason does not push the headers and body away.
         SelectionContainer(Modifier.weight(1f)) {
             Column(
                 Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
@@ -109,7 +109,7 @@ private fun Overview(entry: NetworkEntry, onClose: () -> Unit) {
 
 @Composable
 private fun HeadersAndBody(headers: List<HttpHeader>, body: CapturedBody?) {
-    // 큰 바디의 해석과 정렬은 UI 스레드 밖에서 한다.
+    // Decode and format large bodies off the UI thread.
     val rendered by produceState<RenderedBody?>(null, headers, body) {
         value = withContext(Dispatchers.Default) { render(headers, body) }
     }
@@ -146,7 +146,7 @@ private fun render(headers: List<HttpHeader>, body: CapturedBody?): RenderedBody
     val lines = if (content is BodyContent.Text) displayLines(content.text) else emptyList()
     RenderedBody(bodyNotes(body, content, mimeType(headers)), lines)
 } catch (e: Exception) {
-    // 해석하지 못한 바디가 Host를 끝내지 않게 한다.
+    // Keep a body that cannot be decoded from bringing down the Host.
     RenderedBody(listOf("바디를 표시하지 못했습니다: $e"), emptyList())
 }
 

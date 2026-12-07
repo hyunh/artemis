@@ -51,7 +51,7 @@ class LayoutTextTest {
         single { it.title == section }.rows.filter { it.first == name }.map { it.second }
 
     @Test
-    fun `FR-LAY-06 View 속성을 px와 dp로 보인다`() {
+    fun `FR-LAY-06 shows View properties in px and dp`() {
         val sections = propertySections(button, "MainActivity", density = 3f)
         assertEquals(listOf("노드", "위치와 크기", "View"), sections.map { it.title })
         assertEquals(listOf("48, 96px (16, 32dp)"), sections.value("위치와 크기", "x, y"))
@@ -67,7 +67,7 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `FR-LAY-06 없는 속성은 없다고 보이고 밀도를 모르면 px만 보인다`() {
+    fun `FR-LAY-06 missing properties show as absent and only px is shown when density is unknown`() {
         val bare = button.copy(view = button.view!!.copy(resourceId = null, margin = null, background = null))
         val sections = propertySections(bare, "Main", density = 0f)
         assertEquals(listOf("없음"), sections.value("View", "id"))
@@ -78,7 +78,7 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `FR-LAY-08 Compose 노드의 semantics를 보인다`() {
+    fun `FR-LAY-08 shows semantics of Compose nodes`() {
         val sections = propertySections(text, "Main", density = 2f)
         assertEquals(listOf("노드", "위치와 크기", "Semantics"), sections.map { it.title })
         assertEquals(listOf("확인", "OK"), sections.value("Semantics", "text"))
@@ -89,13 +89,13 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `NFR-REL-05 터무니없는 좌표도 넘치지 않고 보인다`() {
+    fun `NFR-REL-05 absurd coordinates are shown without overflow`() {
         val huge = button.copy(bounds = Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 1))
         assertEquals(listOf("4294967295 × 1px"), propertySections(huge, "Main", 0f).value("위치와 크기", "너비 × 높이"))
     }
 
     @Test
-    fun `FR-LAY-05 FR-LAY-08 트리 행 이름에 id나 testTag나 글자를 덧붙인다`() {
+    fun `FR-LAY-05 FR-LAY-08 tree row names get the id, testTag or text appended`() {
         assertEquals("MaterialButton #submit", nodeLabel(button))
         assertEquals("Button [confirm]", nodeLabel(text))
         assertEquals("Button \"확인\"", nodeLabel(text.copy(semantics = text.semantics!!.copy(testTag = null))))
@@ -103,7 +103,7 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `FR-LAY-01 시간 초과와 끊김에는 앱이 백그라운드에서 정지됐을 수 있다고 안내한다`() {
+    fun `FR-LAY-01 timeouts and disconnects explain that the app may be frozen in the background`() {
         val timedOut = CaptureFailure.TimedOut.toMessage(5.seconds)
         assertEquals("앱이 5초 안에 캡처를 보내지 않았습니다.", timedOut.cause)
         assertTrue("백그라운드" in timedOut.action)
@@ -115,7 +115,7 @@ class LayoutTextTest {
     }
 
     @Test
-    fun `FR-LAY-06 dp는 소수 첫째 자리까지 쓴다`() {
+    fun `FR-LAY-06 dp is written to one decimal place`() {
         assertEquals("16", dpText(16f))
         assertEquals("2.7", dpText(8f / 3f))
         assertEquals("-1.5", dpText(-1.5f))
