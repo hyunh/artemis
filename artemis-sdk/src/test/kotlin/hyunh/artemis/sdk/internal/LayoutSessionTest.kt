@@ -50,13 +50,13 @@ class LayoutSessionTest {
                     ),
                     LayoutNode(
                         2, 1, NodeKind.Compose, "Button", Rect(10, 10, 100, 60),
-                        semantics = SemanticsAttributes(listOf("확인"), null, "ok", "Button", listOf("OnClick" to "(action)")),
+                        semantics = SemanticsAttributes(listOf("OK"), null, "ok", "Button", listOf("OnClick" to "(action)")),
                     ),
                 ),
             ),
             WindowCapture("Dialog", Rect(100, 800, 980, 1600), null, emptyList()),
         ),
-        notes = listOf("스크린샷이 없는 창: Dialog"),
+        notes = listOf("window without screenshot: Dialog"),
     )
 
     @AfterTest
@@ -126,13 +126,13 @@ class LayoutSessionTest {
     fun `NFR-REL-01 when a capture fails the session continues and the Host gets the reason`() {
         val attempts = AtomicInteger()
         startServer {
-            if (attempts.incrementAndGet() == 1) throw LayoutCaptureException("보이는 창이 없다")
+            if (attempts.incrementAndGet() == 1) throw LayoutCaptureException("no visible window")
             sample
         }
         val connected = connectHost()
 
         connected.request(1)
-        assertEquals(Message.LayoutCaptureFailed(1, "보이는 창이 없다"), connected.next())
+        assertEquals(Message.LayoutCaptureFailed(1, "no visible window"), connected.next())
 
         connected.request(2)
         assertEquals(2, (connected.next() as Message.LayoutCapture).requestId)

@@ -63,5 +63,5 @@ internal class SlicedWork<T>(
     }
 
     /** Result of the finished work. An exception thrown by [work] is rethrown here. */
-    fun result(): T = checkNotNull(result) { "작업이 아직 끝나지 않았다" }.getOrThrow()
+    fun result(): T = checkNotNull(result) { "work has not finished yet" }.getOrThrow()
 }

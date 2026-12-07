@@ -100,7 +100,7 @@ class EventBufferTest {
     @Test
     fun `NFR-REL-04 FR-LAY-01 layout capture replies the Host waits for are kept even on count overflow`() {
         val buffer = EventBuffer(maxEvents = 3)
-        buffer.offer(Message.LayoutCaptureFailed(1, "이전 캡처가 아직 끝나지 않았다"))
+        buffer.offer(Message.LayoutCaptureFailed(1, "previous capture still running"))
         buffer.offer(layoutCapture(2, screenshotSize = 0))
         (10L..13L).forEach { buffer.offer(response(it, 0)) }
 
