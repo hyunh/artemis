@@ -59,8 +59,8 @@ class CaptureRequestsTest {
     fun `FR-LAY-01 fails with the reason when the app replies it could not capture`() {
         val requests = CaptureRequests()
         val id = requests.start(send)!!
-        assertNull(requests.receive(Message.LayoutCaptureFailed(id, "창이 없습니다")))
-        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("창이 없습니다")), requests.status)
+        assertNull(requests.receive(Message.LayoutCaptureFailed(id, "no window")))
+        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("no window")), requests.status)
     }
 
     @Test

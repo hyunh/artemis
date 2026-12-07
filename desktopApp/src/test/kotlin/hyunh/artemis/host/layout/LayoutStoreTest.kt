@@ -94,9 +94,9 @@ class LayoutStoreTest {
         val store = started()
         store.capture()
         runCurrent()
-        store.onMessage(Message.LayoutCaptureFailed(store.requestedId(), "보이는 창이 없습니다"))
+        store.onMessage(Message.LayoutCaptureFailed(store.requestedId(), "no visible window"))
         runCurrent()
-        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("보이는 창이 없습니다")), store.state.value.status)
+        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("no visible window")), store.state.value.status)
     }
 
     @Test

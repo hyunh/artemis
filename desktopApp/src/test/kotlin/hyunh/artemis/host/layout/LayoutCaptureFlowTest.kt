@@ -132,11 +132,11 @@ class LayoutCaptureFlowTest {
 
     @Test
     fun `FR-LAY-01 fails with the reason when the SDK reports a failure`() = runTest {
-        val f = Fixture(this, FakeSdk { Message.LayoutCaptureFailed(it.requestId, "창이 없습니다") })
+        val f = Fixture(this, FakeSdk { Message.LayoutCaptureFailed(it.requestId, "no window") })
         runCurrent()
         f.layout.capture()
         advance(10.milliseconds)
-        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("창이 없습니다")), f.layout.state.value.status)
+        assertEquals(CaptureStatus.Failed(CaptureFailure.Rejected("no window")), f.layout.state.value.status)
     }
 
     @Test
