@@ -6,18 +6,22 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 
 /**
- * 세션 하나의 전송 대기 이벤트. 개수와 바디 총량에 상한이 있다.
+ * Events of one session waiting to be sent. Both the count and the total body size are bounded.
  *
- * 넘칠 때 짝을 깨지 않는다. 요청 이벤트를 이미 보낸 요청의 끝 이벤트(응답·실패)를 버리면 Host에서 그 요청이
- * 끝나지 않은 것으로 남기 때문이다.
- * - 바디 총량을 넘으면 오래된 이벤트의 **바디만** 떼어 낸다. 이벤트는 크기만 남긴 잘린 바디로 남는다
- * - 개수를 넘으면 아직 보내지 않은 가장 오래된 **요청 이벤트**를 버리고, 그 요청의 끝 이벤트도 함께 버린다.
- *   끝 이벤트가 아직 오지 않았으면 올 때 버린다. 큐에 끝 이벤트만 남았으면 그때는 가장 오래된 것을 버린다
- * - **레이아웃 캡처 응답은 버리지 않는다.** Host가 그 응답을 기다리고 있고, 캡처는 한 번에 하나라 큐에 많아야 한두
- *   개다. 스크린샷 크기는 바디 총량에 넣되 떼어 내지 않고, 대신 네트워크 바디를 떼어 자리를 만든다
+ * Overflow never breaks pairs: dropping the end event (response or failure) of a request whose request event was
+ * already sent would leave that request unfinished in the Host.
+ * - Over the total body size, **only the bodies** of old events are stripped. The events remain, with a truncated body
+ *   that keeps only the size
+ * - Over the count, the oldest unsent **request event** is dropped along with that request's end event. If the end
+ *   event has not arrived yet, it is dropped when it arrives. If only end events are left in the queue, the oldest one
+ *   is dropped then
+ * - **Layout capture replies are never dropped.** The Host is waiting for them, and since only one capture runs at a
+ *   time there are at most one or two in the queue. Screenshot sizes count toward the total body size but are not
+ *   stripped; network bodies are stripped instead to make room
  *
- * Host가 느리거나 멈춰 전송이 밀려도 메모리가 계속 늘지 않게 한다. [offer]는 앱의 스레드에서 불리므로
- * 짧은 잠금 안에서 큐에 넣기만 하고 기다리지 않는다. 직렬화와 전송은 [forwardTo]를 돌리는 쪽에서 한다.
+ * Keeps memory from growing without bound even when the Host is slow or stalled and sending falls behind. [offer] is
+ * called on app threads, so it only enqueues under a short lock and never waits. Serialization and sending happen on
+ * the side running [forwardTo].
  */
 internal class EventBuffer(
     private val maxEvents: Int = MAX_EVENTS,
@@ -28,10 +32,10 @@ internal class EventBuffer(
     private var bodyBytes = 0L
     private var closed = false
 
-    /** 요청 이벤트를 버려서, 나중에 오는 끝 이벤트도 버려야 하는 요청 id. */
+    /** Ids of requests whose request event was dropped, so their later end events must be dropped too. */
     private val droppedRequests = LinkedHashSet<Long>()
 
-    /** 큐에 꺼낼 것이 생겼다는 신호. 여러 번 보내도 하나로 합쳐진다. */
+    /** Signal that the queue has something to take. Multiple sends merge into one. */
     private val signal = Channel<Unit>(Channel.CONFLATED)
 
     override fun offer(event: Message) {
@@ -46,7 +50,7 @@ internal class EventBuffer(
         signal.trySend(Unit)
     }
 
-    /** 바디 총량이 상한 안에 들 때까지 오래된 이벤트부터 바디를 떼어 낸다. 레이아웃 응답의 스크린샷은 남긴다. */
+    /** Strips bodies from the oldest events until the total fits the limit. Screenshots in layout replies are kept. */
     private fun stripBodiesOverLimit() {
         val events = queue.listIterator()
         while (bodyBytes > maxBodyBytes && events.hasNext()) {
@@ -62,7 +66,7 @@ internal class EventBuffer(
     private fun dropOldestRequest() {
         val index = queue.indexOfFirst { it is Message.NetworkRequest }
         if (index < 0) {
-            // 레이아웃 응답은 남긴다. 그 밖에 버릴 것이 없으면 상한을 잠시 넘긴 채 둔다(많아야 한두 개다).
+            // Layout replies stay. If nothing else can be dropped, the limit is briefly exceeded (by one or two at most).
             val oldest = queue.indexOfFirst { !isLayoutReply(it) }
             if (oldest >= 0) bodyBytes -= bodySizeOf(queue.removeAt(oldest))
             return
@@ -74,18 +78,18 @@ internal class EventBuffer(
             bodyBytes -= bodySizeOf(queue.removeAt(finish))
         } else {
             droppedRequests += request.id
-            // 끝 이벤트가 끝내 오지 않는 요청(세션이 먼저 끝남 등)이 쌓이지 않게 오래된 것부터 잊는다.
+            // Forget the oldest first so requests whose end event never comes (the session ended first, etc.) do not pile up.
             if (droppedRequests.size > maxEvents) droppedRequests.remove(droppedRequests.first())
         }
     }
 
-    /** 가장 오래된 이벤트를 꺼낸다. 비어 있으면 `null`. */
+    /** Takes the oldest event. `null` if empty. */
     fun poll(): Message? = synchronized(lock) { if (queue.isEmpty()) null else removeOldest() }
 
     /**
-     * 이벤트를 넣은 순서대로 [out]에 보낸다. [close]할 때까지 돌아오지 않는다.
+     * Sends events to [out] in the order they were offered. Does not return until [close].
      *
-     * [out]이 받을 때까지 기다리는 동안 이벤트는 큐에 남아 상한의 적용을 받는다.
+     * While waiting for [out] to receive, events stay in the queue and remain subject to the limits.
      */
     suspend fun forwardTo(out: SendChannel<Message>) {
         for (unused in signal) {
@@ -93,7 +97,7 @@ internal class EventBuffer(
         }
     }
 
-    /** 남은 이벤트를 버리고, 이후의 [offer]도 버린다. */
+    /** Discards remaining events, and discards later [offer]s too. */
     fun close() {
         synchronized(lock) {
             closed = true
@@ -112,7 +116,7 @@ internal class EventBuffer(
         else -> null
     }
 
-    /** 바디를 떼어 낸 이벤트. 원래 크기는 남기고 잘렸다고 표시한다. */
+    /** The event with its body stripped. Keeps the original size and marks it truncated. */
     private fun withoutBody(event: Message): Message {
         fun HttpBody.stripped() = HttpBody(ByteArray(0), totalSize, truncated = true)
         return when (event) {
@@ -124,7 +128,7 @@ internal class EventBuffer(
 
     private fun isLayoutReply(event: Message) = event is Message.LayoutCapture || event is Message.LayoutCaptureFailed
 
-    /** 이벤트가 담은 큰 데이터의 크기. 네트워크 바디와 레이아웃 캡처의 스크린샷이다. */
+    /** Size of the large data an event carries: network bodies and layout capture screenshots. */
     private fun bodySizeOf(event: Message): Long = when (event) {
         is Message.NetworkRequest -> event.body?.data?.size?.toLong()
         is Message.NetworkResponse -> event.body?.data?.size?.toLong()
@@ -133,7 +137,7 @@ internal class EventBuffer(
     } ?: 0L
 
     companion object {
-        // 둘 다 실측 전의 잠정값이다.
+        // Both are provisional values, not yet measured.
         const val MAX_EVENTS = 1_000
         const val MAX_BODY_BYTES: Long = 16L * 1024 * 1024
     }

@@ -9,10 +9,12 @@ import hyunh.artemis.core.Rect
 import hyunh.artemis.core.ViewAttributes
 
 /**
- * View 트리를 값으로 복사한다. 메인 스레드에서 부르고, 값을 읽기만 한다. 가공은 메인 스레드 밖의 [TreeAssembler]가 한다.
+ * Copies the View tree into values. Called on the main thread and only reads values. Processing happens in
+ * [TreeAssembler], off the main thread.
  *
- * @param notes 캡처의 참고 사항을 더할 곳
- * @param checkpoint 노드를 하나 읽기 전마다 부른다. 메인 스레드를 오래 붙잡지 않도록 여기서 멈췄다 이어 할 수 있다
+ * @param notes where to add the capture's notes
+ * @param checkpoint called before reading each node. Work can pause here and resume later so the main thread is not
+ *   held for long
  */
 internal class ViewSnapshotter(
     private val budget: NodeBudget,
@@ -22,7 +24,7 @@ internal class ViewSnapshotter(
     private val composeAvailable = ComposeSupport.available
     private val onScreen = IntArray(2)
 
-    /** [view]와 그 자손. 노드 수 상한에 닿았으면 `null`. */
+    /** [view] and its descendants. `null` if the node limit was reached. */
     suspend fun snapshot(view: View): RawView? {
         checkpoint.checkpoint()
         if (!budget.take()) return null
@@ -52,7 +54,7 @@ internal class ViewSnapshotter(
                 semantics = ComposeSemantics.snapshot(view, budget, checkpoint) { detached++ }
                 if (detached > 0) notes += "캡처하는 동안 화면에서 사라진 Compose 노드 ${detached}개를 뺐다"
             } catch (t: Throwable) {
-                // 지원 하한과 다른 Compose 버전에서 API가 달라진 경우 등. View 트리는 그대로 보낸다.
+                // For example, the API changed in a Compose version other than the minimum supported one. The View tree is still sent.
                 role = ViewRole.Plain
                 notes += "Compose semantics를 읽지 못했다: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
             }
@@ -85,7 +87,7 @@ internal class ViewSnapshotter(
         else -> ViewRole.Plain
     }
 
-    /** `title`, 프레임워크 id는 `android:content`. 실행 중에 만든 id(`View.generateViewId`)는 이름이 없다. */
+    /** `title`; framework ids are `android:content`. Ids created at runtime (`View.generateViewId`) have no name. */
     private fun resourceName(view: View): String? {
         val id = view.id
         if (id == View.NO_ID || id ushr 24 == 0) return null
@@ -99,7 +101,7 @@ internal class ViewSnapshotter(
     }
 
     private companion object {
-        /** Compose 안에 넣은 View들을 담는 컨테이너. Compose 내부 클래스라 이름으로 알아본다. */
+        /** Container holding Views placed inside Compose. It is a Compose internal class, so it is recognized by name. */
         const val INTEROP_CONTAINER = "androidx.compose.ui.platform.AndroidViewsHandler"
     }
 }

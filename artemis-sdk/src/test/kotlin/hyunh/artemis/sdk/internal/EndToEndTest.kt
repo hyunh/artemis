@@ -48,11 +48,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 실제 SDK 서버([ArtemisServer])와 실제 Host 연결 루프([ConnectionController] + [TcpConnector])를
- * 루프백 TCP로 붙인다. 기기와 adb만 가짜다.
+ * Connects the real SDK server ([ArtemisServer]) and the real Host connection loop ([ConnectionController] +
+ * [TcpConnector]) over loopback TCP. Only the device and adb are fake.
  *
- * 가짜 adb([FakeAdbForward])는 실측한 adb forward의 동작을 따른다. PC 쪽 포트는 SDK가 없어도 접속을
- * 받아 주고, 기기 쪽 소켓에 닿지 못하면 곧바로 끊는다.
+ * The fake adb ([FakeAdbForward]) follows the measured behavior of adb forward: the PC-side port accepts connections
+ * even without the SDK, and disconnects right away if it cannot reach the device-side socket.
  */
 class EndToEndTest {
     private val device = Device("emulator-5554", DeviceState.Online)
@@ -61,10 +61,10 @@ class EndToEndTest {
     private val hostScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var app: RunningApp? = null
 
-    /** Host의 네트워크 화면이 보는 목록. */
+    /** The list the Host's network screen sees. */
     private val network = NetworkStore(publishInterval = 10.milliseconds)
 
-    /** 앱 쪽 HTTP. 공개 API 그대로 인터셉터를 붙인다. */
+    /** App-side HTTP. Attaches the interceptor through the public API as is. */
     private val web = MockWebServer().apply { start() }
     private val okHttp = OkHttpClient.Builder().addInterceptor(ArtemisInterceptor()).build()
 
@@ -83,13 +83,13 @@ class EndToEndTest {
         listener = network,
     )
 
-    /** Host가 거친 상태. StateFlow는 빠르게 지나간 값을 건너뛸 수 있어, 순서만 느슨하게 확인한다. */
+    /** States the Host went through. StateFlow can skip values that pass quickly, so only the order is loosely checked. */
     private val history: MutableList<ConnectionState> = Collections.synchronizedList(mutableListOf())
 
-    /** 기기에서 SDK를 탑재한 앱이 떠 있는 상태. */
+    /** An SDK-enabled app running on the device. */
     private inner class RunningApp : AutoCloseable {
         private val binder = LoopbackBinder()
-        // 공개 인터셉터가 보는 것과 같은 SDK 전역 수집기를 쓴다. 앱에서와 같은 경로다.
+        // Uses the same global SDK collector the public interceptor sees. Same path as in an app.
         private val server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, RecordingLog(), Artemis.collector, testTimings)
 
         init {
@@ -97,7 +97,7 @@ class EndToEndTest {
             forward.devicePort = binder.port
         }
 
-        /** 앱 프로세스가 죽는다. 기기 쪽 소켓과 진행 중인 세션이 함께 사라진다. */
+        /** The app process dies. The device-side socket and the ongoing session disappear with it. */
         override fun close() {
             forward.devicePort = null
             server.close()
@@ -120,10 +120,11 @@ class EndToEndTest {
         hostScope.launch { controller.run() }
     }
 
-    /** Host가 연결됨을 보고, SDK도 수집을 시작할 때까지 기다린다. 둘은 핸드셰이크 직후 거의 동시에 일어난다. */
+    /** Waits until the Host sees Connected and the SDK starts capturing. Both happen almost together right after the
+     * handshake. */
     private fun awaitCollecting() {
         awaitState { it is ConnectionState.Connected }
-        assertTrue(eventually { Artemis.collector.current != null }, "SDK가 수집을 시작하지 않았다")
+        assertTrue(eventually { Artemis.collector.current != null }, "SDK did not start capturing")
     }
 
     private fun awaitEntries(timeout: Duration = 5.seconds, predicate: (List<NetworkEntry>) -> Boolean): List<NetworkEntry> =
@@ -142,7 +143,7 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-NET-07 FR-NET-06 앱의 OkHttp 요청이 민감 헤더가 가려진 채 Host 목록에 요청과 응답 한 행으로 나타난다`() {
+    fun `FR-NET-07 FR-NET-06 an app OkHttp request appears in the Host list as one request and response row with sensitive headers masked`() {
         startApp()
         startHost()
         awaitCollecting()
@@ -155,8 +156,8 @@ class EndToEndTest {
         okHttp.newCall(
             Request.Builder().url(web.url("/items")).header("Authorization", "Bearer secret")
                 .post(requestJson.toRequestBody("application/json".toMediaType())).build(),
-        ).execute().use { assertEquals("""{"ok":true}""", it.body.string(), "앱이 받는 응답은 그대로다") }
-        assertEquals("Bearer secret", web.takeRequest().headers["Authorization"], "서버에는 원래 헤더가 간다")
+        ).execute().use { assertEquals("""{"ok":true}""", it.body.string(), "the response the app receives is unchanged") }
+        assertEquals("Bearer secret", web.takeRequest().headers["Authorization"], "the server receives the original header")
 
         val entry = awaitEntries { entries -> entries.any { it.outcome is Outcome.Completed } }.single()
         assertEquals("POST", entry.method)
@@ -174,11 +175,11 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-NET-05 응답을 받지 못한 요청은 실패 사유와 함께 Host 목록에 나타난다`() {
+    fun `FR-NET-05 a request without a response appears in the Host list with the failure reason`() {
         startApp()
         startHost()
         awaitCollecting()
-        // 아무도 듣지 않는 포트. 접속이 거부된다.
+        // A port nobody listens on. The connection is refused.
         val closedPort = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
 
         assertFailsWith<java.io.IOException> {
@@ -191,7 +192,7 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-CON-07 Host와 연결되지 않은 동안의 요청은 연결된 뒤에도 Host 목록에 나타나지 않는다`() {
+    fun `FR-CON-07 requests made while not connected to the Host do not appear in the Host list after connecting`() {
         startApp()
         web.enqueue(MockResponse.Builder().body("before").build())
         web.enqueue(MockResponse.Builder().body("after").build())
@@ -206,7 +207,7 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-CON-11 FR-GUI-02 실제 SDK와 Host가 붙으면 Host가 기기와 앱 정보를 받아 연결됨이 된다`() {
+    fun `FR-CON-11 FR-GUI-02 when the real SDK and Host connect the Host receives device and app info and becomes Connected`() {
         startApp()
         startHost()
 
@@ -216,33 +217,33 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-CON-10 heartbeat가 오가는 동안 연결이 유지된다`() {
+    fun `FR-CON-10 the connection stays up while heartbeats go back and forth`() {
         startApp()
         startHost()
         awaitState { it is ConnectionState.Connected }
 
-        // SDK의 무수신 한도(1초)와 Host의 Pong 대기(0.5초)를 여러 번 넘길 만큼 기다린다.
+        // Wait long enough to exceed the SDK's idle limit (1s) and the Host's Pong wait (0.5s) several times.
         Thread.sleep(3_000)
-        assertTrue(controller.state.value is ConnectionState.Connected, "끊겼다: ${controller.state.value}")
+        assertTrue(controller.state.value is ConnectionState.Connected, "disconnected: ${controller.state.value}")
     }
 
     @Test
-    fun `FR-CON-09 SDK가 없으면 접속이 돼도 연결됨이 아니라 앱 미실행으로 판정한다`() {
+    fun `FR-CON-09 without the SDK a successful connect is judged app not running rather than Connected`() {
         startHost()
 
         awaitState { it == ConnectionState.Waiting(ConnectionProblem.AppNotRunning) }
         assertTrue(history.none { it is ConnectionState.Connected })
-        assertTrue(forward.acceptedConnections > 0, "Host가 포워드한 포트에 접속하지 않았다")
+        assertTrue(forward.acceptedConnections > 0, "Host did not connect to the forwarded port")
     }
 
     @Test
-    fun `FR-CON-04 FR-CON-05 앱이 죽으면 끊김과 재연결 중을 거쳐 앱이 다시 뜰 때 자동으로 연결된다`() {
+    fun `FR-CON-04 FR-CON-05 when the app dies the Host goes through disconnected and reconnecting and connects automatically when the app returns`() {
         startApp()
         startHost()
         awaitState { it is ConnectionState.Connected }
 
         killApp()
-        // 앱이 없는 동안: 마지막 앱 정보를 유지한 채 재연결 중이며, 원인은 앱 미실행이다.
+        // While the app is gone: reconnecting with the last app info kept, and the cause is app not running.
         val reconnecting = awaitState {
             it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.AppNotRunning
         } as ConnectionState.Reconnecting
@@ -250,7 +251,7 @@ class EndToEndTest {
         assertTrue(
             history.any { it is ConnectionState.Disconnected && it.problem == ConnectionProblem.ConnectionClosed } ||
                 history.any { it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.ConnectionClosed },
-            "연결을 잃은 원인(상대가 닫음)이 상태에 드러나지 않았다: $history",
+            "the cause of the lost connection (peer closed) is not reflected in the state: $history",
         )
 
         history.clear()
@@ -259,33 +260,34 @@ class EndToEndTest {
     }
 
     @Test
-    fun `FR-CON-10 FR-CON-06 연결이 응답 없이 멈추면 Host는 끊김으로 판정하고 SDK가 멈춘 세션을 정리하면 다시 연결된다`() {
+    fun `FR-CON-10 FR-CON-06 when the connection stalls the Host judges it disconnected and reconnects once the SDK cleans up the stalled session`() {
         startApp()
         startHost()
         awaitState { it is ConnectionState.Connected }
 
-        // 케이블 정체나 프로세스 정지처럼, 연결은 열린 채 바이트만 흐르지 않는다.
+        // Like a congested cable or a stopped process: the connection stays open but no bytes flow.
         forward.stallOpenConnections()
 
         awaitState { it !is ConnectionState.Connected }
-        // Host는 Pong 대기 시간 안에 끊김을 판정한다. 그동안 SDK는 멈춘 세션을 아직 들고 있으므로
-        // 새 접속은 받자마자 닫힌다(세션은 하나만). SDK가 무수신 한도로 세션을 정리하면 다시 연결된다.
+        // The Host judges the disconnect within the Pong wait time. Meanwhile the SDK still holds the stalled session,
+        // so new connections are closed as soon as they are accepted (one session only). Once the SDK cleans up the
+        // session at its idle limit, it reconnects.
         awaitState { it is ConnectionState.Connected }
         assertTrue(
             history.any {
                 (it is ConnectionState.Disconnected && it.problem == ConnectionProblem.HeartbeatTimeout) ||
                     (it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.HeartbeatTimeout)
             },
-            "끊김 원인이 heartbeat 타임아웃으로 드러나지 않았다: $history",
+            "the disconnect cause is not reflected as a heartbeat timeout: $history",
         )
     }
 }
 
 /**
- * `adb forward tcp:<port> localabstract:<소켓 이름>`을 흉내 낸다.
+ * Mimics `adb forward tcp:<port> localabstract:<socket name>`.
  *
- * PC 쪽 포트는 늘 열려 있다. 접속이 오면 [devicePort]가 있을 때 그쪽으로 바이트를 넘기고,
- * 없으면(앱이 실행 중이 아니면) 받자마자 닫는다.
+ * The PC-side port is always open. On a connection, it forwards bytes to [devicePort] if there is one; otherwise
+ * (the app is not running) it closes the connection as soon as it is accepted.
  */
 private class FakeAdbForward : AutoCloseable {
     private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -314,7 +316,7 @@ private class FakeAdbForward : AutoCloseable {
         }
     }
 
-    /** 지금 열린 연결들에서 바이트가 더 흐르지 않게 한다. 소켓은 열린 채로 둔다. 이후 연결은 정상이다. */
+    /** Stops bytes from flowing on the currently open connections. The sockets stay open. Later connections are normal. */
     fun stallOpenConnections() {
         synchronized(pipes) { pipes.forEach { it.stalled = true } }
     }
@@ -324,7 +326,7 @@ private class FakeAdbForward : AutoCloseable {
         synchronized(pipes) { pipes.forEach { it.close() } }
     }
 
-    /** 두 소켓을 양방향으로 잇는다. 한쪽이 끝나면 양쪽을 닫는다. */
+    /** Bridges two sockets in both directions. When one side ends, both are closed. */
     private class Pipe(private val a: Socket, private val b: Socket) {
         @Volatile var stalled = false
 
@@ -339,7 +341,7 @@ private class FakeAdbForward : AutoCloseable {
                 while (true) {
                     val n = from.read(buffer)
                     if (n < 0) break
-                    if (stalled) continue // 받은 바이트를 버려 상대에게 아무것도 닿지 않게 한다.
+                    if (stalled) continue // Drop received bytes so nothing reaches the peer.
                     to.write(buffer, 0, n)
                     to.flush()
                 }

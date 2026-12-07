@@ -20,7 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 실제 OkHttp 요청 → 인터셉터 → SDK 서버 → Host 세션까지 잇는다. */
+/** Connects a real OkHttp request → interceptor → SDK server → Host session. */
 class NetworkSessionTest {
     private val web = MockWebServer().apply { start() }
     private val client = OkHttpClient.Builder().addInterceptor(ArtemisInterceptor()).build()
@@ -29,7 +29,7 @@ class NetworkSessionTest {
     private var server: ArtemisServer? = null
     private val hosts = mutableListOf<TestHost>()
 
-    /** 이벤트를 직렬화한 스레드 이름. */
+    /** Name of the thread that serialized the event. */
     private val encodeThreads = Collections.synchronizedSet(mutableSetOf<String>())
 
     private val codec = object : MessageCodec by ProtobufMessageCodec {
@@ -47,7 +47,7 @@ class NetworkSessionTest {
         binder.close()
         hosts.forEach { it.close() }
         web.close()
-        assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK 스레드가 남았다: ${liveThreadNames("artemis-")}")
+        assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK threads left: ${liveThreadNames("artemis-")}")
     }
 
     private fun startServer() {
@@ -58,7 +58,7 @@ class NetworkSessionTest {
         fun next(): Message = host.run { received.receive() }
     }
 
-    /** Host를 연결하고, SDK가 수집을 켤 때까지 기다린다. 이전 세션이 정리 중이면 다시 접속한다. */
+    /** Connects a Host and waits until the SDK turns capture on. Reconnects if the previous session is still being cleaned up. */
     private fun connectHost(): ConnectedHost {
         repeat(50) {
             assertTrue(eventually { liveThreadNames("artemis-session").isEmpty() })
@@ -70,7 +70,7 @@ class NetworkSessionTest {
             if (eventually { Artemis.collector.current != null }) return ConnectedHost(host, received)
             host.close()
         }
-        error("연결하지 못했다")
+        error("could not connect")
     }
 
     private fun get(path: String): String {
@@ -81,7 +81,7 @@ class NetworkSessionTest {
     }
 
     @Test
-    fun `FR-NET-01 FR-NET-06 연결된 Host가 요청과 응답 이벤트를 받고 민감 헤더는 가려져 온다`() {
+    fun `FR-NET-01 FR-NET-06 the connected Host receives request and response events with sensitive headers masked`() {
         startServer()
         val connected = connectHost()
 
@@ -97,7 +97,7 @@ class NetworkSessionTest {
     }
 
     @Test
-    fun `NFR-PERF-01 NFR-PERF-02 직렬화는 요청을 보낸 스레드가 아니라 세션 스레드에서 한다`() {
+    fun `NFR-PERF-01 NFR-PERF-02 serialization runs on the session thread, not the thread that sent the request`() {
         startServer()
         val connected = connectHost()
 
@@ -108,7 +108,7 @@ class NetworkSessionTest {
     }
 
     @Test
-    fun `NFR-ISO-05 이벤트를 보내도 앱과 공유하는 코루틴 스레드를 쓰지 않는다`() {
+    fun `NFR-ISO-05 sending events does not use coroutine threads shared with the app`() {
         startServer()
         val connected = connectHost()
 
@@ -120,12 +120,12 @@ class NetworkSessionTest {
     }
 
     @Test
-    fun `FR-CON-07 끊긴 동안의 요청은 재연결한 Host에 전달되지 않는다`() {
+    fun `FR-CON-07 requests made while disconnected are not delivered to the reconnected Host`() {
         startServer()
         val first = connectHost()
         assertNotNull(Artemis.collector.current)
         first.host.close()
-        assertTrue(eventually { Artemis.collector.current == null }, "세션이 끝났는데 계속 수집한다")
+        assertTrue(eventually { Artemis.collector.current == null }, "still capturing after the session ended")
         assertNull(Artemis.collector.current)
 
         assertEquals("reply to /offline", get("/offline"))

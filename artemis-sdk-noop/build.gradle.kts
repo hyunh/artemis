@@ -2,9 +2,9 @@ plugins {
     alias(libs.plugins.android.library)
 }
 
-// release 빌드용 Artemis. artemis-sdk와 같은 공개 API를 갖되 아무 일도 하지 않는다.
-// 사용자는 debug에 artemis-sdk, release에 이 모듈을 붙이고 앱 코드는 그대로 둔다.
-// 매니페스트 provider·소켓·수집 코드가 없고, core·proto·protobuf에도 의존하지 않는다.
+// Artemis for release builds. Same public API as artemis-sdk, but does nothing.
+// Users add artemis-sdk to debug and this module to release, keeping app code unchanged.
+// It has no manifest provider, socket or capture code, and does not depend on core, proto or protobuf.
 android {
     namespace = "hyunh.artemis.sdk.noop"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -25,7 +25,7 @@ kotlin {
 }
 
 dependencies {
-    // artemis-sdk와 같은 이유로 compileOnly다. 사용자 앱의 OkHttp 버전을 끌어올리지 않는다.
+    // compileOnly for the same reason as in artemis-sdk: it does not bump the user app's OkHttp version.
     compileOnly(libs.okhttp.min)
 
     testImplementation(libs.kotlin.test.junit)
@@ -34,14 +34,15 @@ dependencies {
 }
 
 /**
- * 이 모듈과 artemis-sdk의 공개 API가 같은지 검사한다.
+ * Checks that this module and artemis-sdk have the same public API.
  *
- * 사용자 앱은 debug에 SDK, release에 이 모듈을 붙이고 같은 코드로 컴파일한다. 한쪽에만 있는 공개 API를
- * 앱이 쓰면 그 빌드 타입만 깨지므로, 두 모듈의 공개 API는 늘 같아야 한다.
+ * User apps add the SDK to debug and this module to release and compile the same code against both. If the app uses
+ * public API present in only one of them, only that build type breaks, so the two modules' public APIs must always match.
  *
- * 컴파일된 클래스를 읽어 `hyunh.artemis.sdk` 패키지(하위 패키지 제외)의 공개 클래스와 그 public·protected
- * 멤버를 비교한다. Kotlin `internal` 멤버는 바이트코드에서 public이지만 이름에 `$`가 붙으므로 제외한다.
- * 단 `internal` 생성자는 이름이 바뀌지 않아 비교에 들어간다. 두 모듈에서 같은 모양으로 둔다.
+ * Reads the compiled classes and compares the public classes of the `hyunh.artemis.sdk` package (excluding
+ * subpackages) and their public and protected members. Kotlin `internal` members are public in bytecode but their
+ * names carry a `$`, so they are excluded. `internal` constructors keep their names, however, and are compared; keep
+ * them in the same shape in both modules.
  */
 abstract class CheckSameApiAsSdk : DefaultTask() {
     @get:InputDirectory
@@ -52,7 +53,7 @@ abstract class CheckSameApiAsSdk : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val noopClasses: DirectoryProperty
 
-    /** 비교할 패키지의 클래스 경로 (예: `hyunh/artemis/sdk`). */
+    /** Class path of the package to compare (e.g. `hyunh/artemis/sdk`). */
     @get:Input
     abstract val apiPackage: Property<String>
 
@@ -64,16 +65,16 @@ abstract class CheckSameApiAsSdk : DefaultTask() {
         val sdk = publicApi(sdkClasses.get().asFile)
         val noop = publicApi(noopClasses.get().asFile)
         if (sdk.isEmpty() || noop.isEmpty()) {
-            throw GradleException("공개 API를 찾지 못했다 (SDK ${sdk.size}개, no-op ${noop.size}개). 클래스 경로가 잘못 연결되었을 수 있다.")
+            throw GradleException("No public API found (SDK ${sdk.size}, no-op ${noop.size}). The class paths may be wired incorrectly.")
         }
         val onlySdk = sdk - noop
         val onlyNoop = noop - sdk
         if (onlySdk.isNotEmpty() || onlyNoop.isNotEmpty()) {
             val detail = buildString {
-                onlySdk.forEach { appendLine("  SDK에만 있음:   $it") }
-                onlyNoop.forEach { appendLine("  no-op에만 있음: $it") }
+                onlySdk.forEach { appendLine("  only in SDK:   $it") }
+                onlyNoop.forEach { appendLine("  only in no-op: $it") }
             }
-            throw GradleException("artemis-sdk와 artemis-sdk-noop의 공개 API가 다르다:\n$detail")
+            throw GradleException("artemis-sdk and artemis-sdk-noop have different public APIs:\n$detail")
         }
         report.get().asFile.writeText(sdk.joinToString("\n", postfix = "\n"))
     }
@@ -119,8 +120,9 @@ abstract class CheckSameApiAsSdk : DefaultTask() {
 
 val checkSameApiAsSdk by tasks.registering(CheckSameApiAsSdk::class) {
     group = "verification"
-    description = "artemis-sdk와 공개 API가 같은지 검사한다."
-    // 두 모듈 모두 release 변형을 비교한다. 다른 모듈의 산출물 위치를 직접 가리키므로 컴파일 태스크에 의존한다.
+    description = "Checks that the public API matches artemis-sdk."
+    // Compares the release variant of both modules. It points directly at another module's output location, so it
+    // depends on the compile tasks.
     dependsOn(":artemis-sdk:compileReleaseKotlin", "compileReleaseKotlin")
     sdkClasses.set(rootProject.layout.projectDirectory.dir("artemis-sdk/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes"))
     noopClasses.set(layout.buildDirectory.dir("intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes"))

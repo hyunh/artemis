@@ -25,7 +25,7 @@ class LayoutRequestsTest {
     private val window = WindowCapture("MainActivity", Rect(0, 0, 10, 10), null, emptyList())
 
     @Test
-    fun `FR-LAY-01 요청 id와 캡처 시각을 붙여 결과를 보낸다`() = runIsolated {
+    fun `FR-LAY-01 the result is sent with the request id and capture time`() = runIsolated {
         val requests = LayoutRequests({ CapturedLayout(2.75f, listOf(window), listOf("참고")) }, sink, log, clock = { 1234L })
         val worker = launch { requests.run() }
 
@@ -36,7 +36,7 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 캡처를 마친 뒤에는 다음 요청을 받는다`() = runIsolated {
+    fun `FR-LAY-01 the next request is accepted after a capture finishes`() = runIsolated {
         var count = 0
         val requests = LayoutRequests({ CapturedLayout(1f, listOf(window.copy(title = "${++count}"))) }, sink, log)
         val worker = launch { requests.run() }
@@ -51,7 +51,7 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 캡처 중에 온 요청은 기다리게 하지 않고 바로 실패로 답한다`() = runIsolated {
+    fun `FR-LAY-01 a request arriving mid-capture is answered with a failure right away instead of waiting`() = runIsolated {
         val release = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
         val requests = LayoutRequests({
@@ -72,7 +72,7 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `FR-SDK-03 레이아웃 캡처를 끄면 화면을 읽지 않고 꺼져 있다고 답하며 다시 켜면 캡처한다`() = runIsolated {
+    fun `FR-SDK-03 with layout capture off the screen is not read and the reply says disabled and turning it back on captures again`() = runIsolated {
         var enabled = false
         var captures = 0
         val requests = LayoutRequests({ captures++; CapturedLayout(1f, listOf(window)) }, sink, log, enabled = { enabled })
@@ -90,8 +90,8 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 레이아웃 요청이 아닌 메시지는 무시한다`() = runIsolated {
-        val requests = LayoutRequests({ error("불리면 안 된다") }, sink, log)
+    fun `FR-LAY-01 messages other than layout requests are ignored`() = runIsolated {
+        val requests = LayoutRequests({ error("must not be called") }, sink, log)
         val worker = launch { requests.run() }
 
         requests.submit(Message.Ping(1))
@@ -102,9 +102,9 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `NFR-REL-01 캡처의 예외는 밖으로 나가지 않고 사유를 담은 실패가 된다`() = runIsolated {
+    fun `NFR-REL-01 capture exceptions do not escape and become failures carrying the reason`() = runIsolated {
         val failures = ArrayDeque<Throwable>(
-            listOf(LayoutCaptureException("보이는 창이 없다"), IllegalStateException("깨졌다"), OutOfMemoryError()),
+            listOf(LayoutCaptureException("보이는 창이 없다"), IllegalStateException("broken"), OutOfMemoryError()),
         )
         val requests = LayoutRequests({ throw failures.removeFirst() }, sink, log)
         val worker = launch { requests.run() }
@@ -112,17 +112,17 @@ class LayoutRequestsTest {
         requests.submit(Message.LayoutCaptureRequest(1))
         assertEquals(Message.LayoutCaptureFailed(1, "보이는 창이 없다"), sent.receive())
         requests.submit(Message.LayoutCaptureRequest(2))
-        assertEquals(Message.LayoutCaptureFailed(2, "IllegalStateException: 깨졌다"), sent.receive())
+        assertEquals(Message.LayoutCaptureFailed(2, "IllegalStateException: broken"), sent.receive())
         requests.submit(Message.LayoutCaptureRequest(3))
         assertEquals(Message.LayoutCaptureFailed(3, "OutOfMemoryError"), sent.receive())
 
-        // 실패한 뒤에도 계속 요청을 받는다.
+        // Requests keep being accepted after a failure.
         assertTrue(worker.isActive)
         worker.cancelAndJoin()
     }
 
     @Test
-    fun `NFR-REL-01 캡처 안쪽의 시간 초과가 새어 나와도 처리를 멈추지 않고 실패로 답한다`() = runIsolated {
+    fun `NFR-REL-01 a timeout leaking out of the capture does not stop processing and is answered with a failure`() = runIsolated {
         val requests = LayoutRequests({ withTimeout(1.milliseconds) { awaitCancellation() } }, sink, log)
         val worker = launch { requests.run() }
 
@@ -135,7 +135,7 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `NFR-PERF-04 시간 안에 끝나지 않는 캡처는 실패로 답한다`() = runIsolated {
+    fun `NFR-PERF-04 a capture that does not finish in time is answered with a failure`() = runIsolated {
         val requests = LayoutRequests({ awaitCancellation() }, sink, log, timeout = 50.milliseconds)
         val worker = launch { requests.run() }
 
@@ -148,7 +148,7 @@ class LayoutRequestsTest {
     }
 
     @Test
-    fun `FR-LAY-01 세션이 끝나 취소되면 진행 중인 캡처도 멈추고 결과를 보내지 않는다`() = runIsolated {
+    fun `FR-LAY-01 when the session ends and is cancelled the ongoing capture stops and sends no result`() = runIsolated {
         val started = CompletableDeferred<Unit>()
         val stopped = CompletableDeferred<Unit>()
         val requests = LayoutRequests({

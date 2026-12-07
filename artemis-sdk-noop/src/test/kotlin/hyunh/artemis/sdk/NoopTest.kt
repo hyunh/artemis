@@ -10,19 +10,19 @@ import kotlin.test.assertFalse
 
 class NoopTest {
     @Test
-    fun `FR-SDK-02 no-op의 설정은 아무 일도 하지 않는다`() {
+    fun `FR-SDK-02 configuring the no-op does nothing`() {
         var ran = false
         Artemis.configure { ran = true }
-        assertFalse(ran, "no-op은 설정 블록을 실행하지 않는다")
+        assertFalse(ran, "the no-op does not run the configuration block")
     }
 
     @Test
-    fun `FR-SDK-02 no-op은 꺼져 있다고 알린다`() {
+    fun `FR-SDK-02 the no-op reports itself as disabled`() {
         assertFalse(Artemis.isEnabled)
     }
 
     @Test
-    fun `FR-SDK-02 no-op 인터셉터는 요청과 응답을 그대로 통과시킨다`() {
+    fun `FR-SDK-02 the no-op interceptor passes requests and responses through unchanged`() {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse.Builder().code(200).body("ok").build())

@@ -16,56 +16,59 @@ import kotlin.coroutines.EmptyCoroutineContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
-/** 지금 화면을 캡처한다. */
+/** Captures the current screen. */
 internal fun interface LayoutCapturer {
     /**
-     * 실패하면 예외를 던진다. 예외의 메시지가 Host에 보이는 실패 사유가 된다.
-     * 취소되면 기다리던 것을 그만두고 바로 끝나야 한다.
+     * Throws on failure. The exception message becomes the failure reason shown in the Host.
+     * When cancelled, it must stop waiting and end right away.
      */
     suspend fun capture(): CapturedLayout
 
     companion object {
-        /** 캡처할 수 없는 환경(테스트 등). 요청마다 실패로 답한다. */
+        /** Environment where capture is impossible (tests, etc.). Answers every request with a failure. */
         val Unsupported = LayoutCapturer { throw LayoutCaptureException("이 환경에서는 레이아웃을 캡처할 수 없다") }
     }
 }
 
-/** 캡처 한 번의 결과. 요청 id와 시각은 [LayoutRequests]가 붙인다. */
+/** Result of one capture. [LayoutRequests] adds the request id and time. */
 internal class CapturedLayout(
     val density: Float,
     val windows: List<WindowCapture>,
     val notes: List<String> = emptyList(),
 )
 
-/** 캡처하지 못한 이유를 Host에 그대로 보여 줄 수 있는 실패. */
+/** A failure whose reason can be shown in the Host as is. */
 internal class LayoutCaptureException(message: String) : Exception(message)
 
 /**
- * 세션 하나의 레이아웃 캡처 요청을 처리한다.
+ * Handles one session's layout capture requests.
  *
- * - [submit]은 세션이 Host의 메시지를 읽는 코루틴에서 불린다. 요청을 넘기기만 하고 바로 돌아온다
- * - [run]을 돌리는 코루틴이 요청을 하나씩 캡처한다. 캡처는 한 번에 하나다. 캡처 중에 온 요청에는 기다리게 하지 않고
- *   바로 실패로 답한다. 요청이 쌓이지 않고, Host는 응답이 늦어지는 대신 이유를 본다
- * - 결과와 실패는 모두 [sink](세션의 이벤트 버퍼)로 보낸다. 세션이 끝난 뒤의 결과는 버퍼가 버린다
- * - 캡처의 어떤 예외도 밖으로 나가지 않고 [Message.LayoutCaptureFailed]가 된다
+ * - [submit] is called from the coroutine where the session reads Host messages. It only hands the request over and
+ *   returns right away
+ * - The coroutine running [run] captures requests one at a time. Only one capture runs at once. A request arriving
+ *   mid-capture is not made to wait but answered with a failure right away. Requests do not pile up, and the Host sees
+ *   a reason instead of a delayed reply
+ * - Results and failures all go to [sink] (the session's event buffer). The buffer discards results after the session
+ *   ends
+ * - No exception from a capture escapes; each becomes a [Message.LayoutCaptureFailed]
  */
 internal class LayoutRequests(
     private val capturer: LayoutCapturer,
     private val sink: EventSink,
     private val log: ArtemisLog,
-    /** 캡처를 돌릴 곳. 요청을 기다리는 일은 [run]을 부른 곳에서 한다. */
+    /** Where captures run. Waiting for requests happens where [run] was called. */
     private val workContext: CoroutineContext = EmptyCoroutineContext,
     private val timeout: Duration = CAPTURE_TIMEOUT,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** 캡처를 허용하는지. 요청이 올 때마다 본다. 꺼져 있으면 캡처하지 않고 [DISABLED]로 답한다. */
+    /** Whether capture is allowed. Checked on every request. When off, no capture happens and the reply is [DISABLED]. */
     private val enabled: () -> Boolean = { true },
 ) {
     private val busy = AtomicBoolean(false)
 
-    /** [busy]가 막으므로 많아야 하나가 들어 있다. */
+    /** Holds at most one, since [busy] guards it. */
     private val pending = Channel<Long>(Channel.UNLIMITED)
 
-    /** Host가 보낸 메시지 하나. 레이아웃 캡처 요청이 아니면 무시한다. 예외를 던지지 않는다. */
+    /** One message from the Host. Ignored unless it is a layout capture request. Never throws. */
     fun submit(message: Message) {
         if (message !is Message.LayoutCaptureRequest) return
         try {
@@ -77,11 +80,11 @@ internal class LayoutRequests(
                 sink.offer(Message.LayoutCaptureFailed(message.requestId, BUSY))
             }
         } catch (t: Throwable) {
-            runCatching { log.warn("레이아웃 캡처 요청을 받지 못했다", t) }
+            runCatching { log.warn("Failed to accept a layout capture request", t) }
         }
     }
 
-    /** 요청을 차례로 처리한다. 취소될 때까지 돌아오지 않는다. */
+    /** Handles requests in turn. Does not return until cancelled. */
     suspend fun run() {
         for (requestId in pending) {
             try {
@@ -101,7 +104,8 @@ internal class LayoutRequests(
             Message.LayoutCapture(requestId, capturedAt, layout.density, layout.windows, layout.notes)
         }
     } catch (e: CancellationException) {
-        // 세션이 끝나 취소된 것이면 그대로 끝낸다. 캡처 안쪽의 시간 초과 등이 새어 나온 것이면 실패로 답한다.
+        // If cancelled because the session ended, just end. If it leaked out of the capture (a timeout, etc.), reply with a
+        // failure.
         currentCoroutineContext().ensureActive()
         failure(requestId, e)
     } catch (t: Throwable) {
@@ -109,14 +113,14 @@ internal class LayoutRequests(
     }
 
     private fun failure(requestId: Long, t: Throwable): Message {
-        runCatching { log.warn("레이아웃을 캡처하지 못했다", t) }
+        runCatching { log.warn("Failed to capture the layout", t) }
         val reason = (t as? LayoutCaptureException)?.message
             ?: "${t::class.java.simpleName}: ${t.message.orEmpty()}".trimEnd(' ', ':')
         return Message.LayoutCaptureFailed(requestId, reason)
     }
 
     companion object {
-        /** 캡처 하나를 기다리는 최대 시간. 안쪽 단계마다 더 짧은 시간 제한이 따로 있다. */
+        /** Maximum time to wait for one capture. Each inner step has its own shorter time limit. */
         val CAPTURE_TIMEOUT: Duration = LayoutCaptureTimeouts.CAPTURE
 
         const val BUSY = "이전 캡처가 아직 끝나지 않았다"

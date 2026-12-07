@@ -7,35 +7,36 @@ import hyunh.artemis.core.SemanticsAttributes
 import hyunh.artemis.core.ViewAttributes
 
 /*
- * 메인 스레드에서 복사해 온 값(원시 스냅샷)과, 그것을 Host로 보낼 평평한 노드 목록으로 바꾸는 일.
- * Android 타입을 쓰지 않으므로 메인 스레드 밖에서 돌고, 기기 없이 테스트한다.
+ * Values copied from the main thread (raw snapshots), and turning them into the flat node list sent to the Host.
+ * Uses no Android types, so it runs off the main thread and is tested without a device.
  */
 
-/** View 하나에서 복사한 값. 좌표는 이미 화면 기준이다. */
+/** Values copied from one View. Coordinates are already in screen space. */
 internal class RawView(
     val bounds: Rect,
     val attributes: ViewAttributes,
     val role: ViewRole = ViewRole.Plain,
     val children: List<RawView> = emptyList(),
-    /** [role]이 [ViewRole.ComposeRoot]일 때 semantics 트리의 루트들. 좌표는 이 View 기준이다. */
+    /** Roots of the semantics tree when [role] is [ViewRole.ComposeRoot]. Coordinates are relative to this View. */
     val semantics: List<RawSemantics> = emptyList(),
 )
 
-/** 트리를 이을 때 따로 다루는 View. */
+/** Views handled specially when joining the tree. */
 internal enum class ViewRole {
     Plain,
 
-    /** Compose를 그리는 View(AndroidComposeView). semantics 트리를 자식으로 붙인다. */
+    /** View that draws Compose (AndroidComposeView). Its semantics tree is attached as children. */
     ComposeRoot,
 
-    /** Compose 안에 넣은 View들을 담는 중간 컨테이너(AndroidViewsHandler). 트리에 넣지 않는다. */
+    /** Intermediate container holding Views placed inside Compose (AndroidViewsHandler). Left out of the tree. */
     InteropContainer,
 }
 
 /**
- * Compose semantics 노드 하나에서 복사한 값. 좌표는 Compose를 그리는 View 기준 실수다.
+ * Values copied from one Compose semantics node. Coordinates are floats relative to the View drawing Compose.
  *
- * @property attributes 속성을 만든다. 메인 스레드에서 떠 온 사본을 읽어 문자열로 바꾸는 일이라 메인 스레드 밖에서 부른다
+ * @property attributes builds the attributes. It reads the copy taken on the main thread and turns it into strings, so
+ *   it is called off the main thread
  */
 internal class RawSemantics(
     val left: Float,
@@ -47,15 +48,16 @@ internal class RawSemantics(
 )
 
 /**
- * 원시 스냅샷을 [LayoutNode] 목록으로 바꾼다. 부모가 자식보다 먼저 나온다.
+ * Turns raw snapshots into a [LayoutNode] list. Parents come before children.
  *
- * id는 캡처 전체(여러 창)에서 겹치지 않게 1부터 매긴다. 한 캡처에 인스턴스 하나를 쓴다.
+ * Ids are numbered from 1 so they do not collide across the whole capture (several windows). Use one instance per
+ * capture.
  *
- * View와 Compose를 한 트리로 잇는다.
- * - View 안의 Compose: Compose를 그리는 View 노드 아래에 semantics 루트를 붙인다
- * - Compose 안의 View: 중간 컨테이너는 빼고, 넣은 View를 그 View를 감싸는 가장 작은 semantics 노드 아래에 둔다.
- *   그런 노드가 없으면 Compose를 그리는 View 아래에 둔다. Compose 내부 구조를 읽지 않고 좌표로 판단하므로
- *   Compose 버전에 묶이지 않는다
+ * Joins View and Compose into one tree.
+ * - Compose inside a View: semantics roots are attached under the View node that draws Compose
+ * - A View inside Compose: the intermediate container is dropped, and the embedded View goes under the smallest
+ *   semantics node enclosing it. Without such a node, it goes under the View drawing Compose. This decides by
+ *   coordinates without reading Compose internals, so it is not tied to a Compose version
  */
 internal class TreeAssembler {
     private var lastId = 0
@@ -100,7 +102,7 @@ internal class TreeAssembler {
         for (child in semantics.children) addSemantics(child, node.id, root, collected)
     }
 
-    /** [bounds]를 감싸는 노드 중 가장 작은 것. 넓이가 같으면 나중에 나온(더 깊은) 것. */
+    /** The smallest node enclosing [bounds]. On equal area, the later (deeper) one. */
     private fun smallestContaining(nodes: List<LayoutNode>, bounds: Rect): LayoutNode? {
         var best: LayoutNode? = null
         for (node in nodes) {
@@ -116,7 +118,7 @@ internal class TreeAssembler {
     private val Rect.area: Long get() = width.toLong() * height.toLong()
 
     companion object {
-        /** 역할이 없는 Compose 노드의 이름. */
+        /** Name of a Compose node without a role. */
         const val COMPOSE_NODE_NAME = "Node"
     }
 }

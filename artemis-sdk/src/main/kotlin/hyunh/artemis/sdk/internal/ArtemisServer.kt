@@ -20,24 +20,25 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Host의 접속을 기다리고, 접속마다 [AppSession]을 하나씩 돌린다.
+ * Waits for the Host to connect and runs one [AppSession] per connection.
  *
- * 스레드 구성:
- * - 대기 중에는 `artemis-accept` 스레드 하나가 `accept()`에 블록되어 있을 뿐이다.
- * - 세션 하나에 세 개를 더 쓴다. 세션 로직을 돌리는 스레드와 [StreamTransport]의 펌프 두 개다.
- *   세션이 끝나면 셋 다 종료된다.
+ * Threads:
+ * - While waiting, there is just one `artemis-accept` thread blocked in `accept()`.
+ * - Each session uses three more: one running the session logic and the two pumps of [StreamTransport].
+ *   All three end when the session ends.
  *
- * 세션은 한 번에 하나만 연다. 세션 중에 온 접속은 먼저 연결된 쪽을 지키기 위해 바로 닫는다.
- * 비정상적으로 남은 세션도 heartbeat 타임아웃 안에 끝나므로, Host가 재접속하면 그 뒤에 연결된다.
+ * Only one session is open at a time. A connection arriving during a session is closed right away to protect the one
+ * connected first. Even a session left over abnormally ends within the heartbeat timeout, so a reconnecting Host gets
+ * connected after that.
  *
- * 핸드셰이크를 마친 동안에는 세션의 [EventBuffer]를 [EventCollector]에 붙여 이벤트를 받는다. 세션이 끝나면
- * 떼고 남은 이벤트를 버린다.
+ * Once the handshake is done, the session's [EventBuffer] is attached to the [EventCollector] to receive events. When
+ * the session ends, it is detached and the remaining events are discarded.
  *
- * Host가 레이아웃 캡처를 요청하면 [layout]으로 캡처해 같은 버퍼로 보낸다. 캡처는 세션 전용 `artemis-layout`
- * 스레드에서 한다. 이 스레드는 세션에서 처음 캡처할 때 생기고 세션과 함께 끝난다.
+ * When the Host requests a layout capture, it is captured with [layout] and sent through the same buffer. Captures run
+ * on a session-only `artemis-layout` thread, created on the session's first capture and ended with the session.
  *
- * 어떤 실패도 앱으로 나가지 않는다. 시작 단계(앱 정보 조회, 바인드)나 `accept()`가 실패하면
- * 기록만 남기고 조용히 비활성화한다. 세션의 실패는 그 세션만 끝낸다.
+ * No failure reaches the app. If startup (reading app info, binding) or `accept()` fails, it only logs and quietly
+ * disables itself. A session failure ends only that session.
  */
 internal class ArtemisServer(
     private val binder: EndpointBinder,
@@ -47,29 +48,29 @@ internal class ArtemisServer(
     private val collector: EventCollector,
     private val timings: SessionTimings = SessionTimings(),
     private val layout: LayoutCapturer = LayoutCapturer.Unsupported,
-    /** 사용자 설정. 레이아웃 캡처를 허용하는지 요청마다 본다. */
+    /** User settings. Checked on every request for whether layout capture is allowed. */
     private val settings: SettingsStore = SettingsStore(),
 ) {
-    /** 진행 중인 세션의 전송. 비어 있어야 새 세션을 연다. */
+    /** Transport of the ongoing session. A new session opens only when this is empty. */
     private val session = AtomicReference<StreamTransport?>(null)
 
     @Volatile private var endpoint: ServerEndpoint? = null
 
     @Volatile private var stopped = false
 
-    /** accept 스레드를 띄우고 바로 돌아온다. 예외를 던지지 않는다. 시작하지 못하면 `null`. */
+    /** Starts the accept thread and returns right away. Never throws. `null` if it could not start. */
     fun start(): Thread? = try {
         artemisThread("artemis-accept", log, ::serve).also { it.start() }
     } catch (t: Throwable) {
-        runCatching { log.warn("Artemis 스레드를 시작하지 못했다. Artemis를 비활성화한다", t) }
+        runCatching { log.warn("Failed to start the Artemis thread. Disabling Artemis", t) }
         null
     }
 
     /**
-     * 대기와 진행 중인 세션을 끝낸다. 앱 실행 중에는 부르지 않는다 (서버는 프로세스와 수명을 같이한다).
+     * Ends waiting and the ongoing session. Not called while the app runs (the server lives as long as the process).
      *
-     * 실제 로컬 소켓의 `accept()`는 닫아도 깨어나지 않으므로, 이 메서드는 테스트용 엔드포인트에서만
-     * 대기 스레드를 확실히 끝낸다.
+     * A real local socket's `accept()` does not wake up on close, so this method reliably ends the waiting thread only
+     * with test endpoints.
      */
     fun close() {
         stopped = true
@@ -81,14 +82,14 @@ internal class ArtemisServer(
         val info = try {
             appInfo()
         } catch (t: Throwable) {
-            log.warn("앱 정보를 읽지 못했다. Artemis를 비활성화한다", t)
+            log.warn("Failed to read app info. Disabling Artemis", t)
             return
         }
         val server = try {
             binder.bind()
         } catch (t: Throwable) {
-            // 같은 소켓 이름을 다른 앱(또는 같은 앱의 다른 프로세스)이 이미 쓰고 있는 경우가 대표적이다.
-            log.warn("소켓을 열지 못했다. Artemis를 비활성화한다", t)
+            // Typically another app (or another process of the same app) is already using the same socket name.
+            log.warn("Failed to open the socket. Disabling Artemis", t)
             return
         }
         endpoint = server
@@ -96,14 +97,14 @@ internal class ArtemisServer(
             server.close()
             return
         }
-        log.info("Host의 접속을 기다린다")
+        log.info("Waiting for the Host to connect")
 
         try {
             while (true) {
                 handle(server.accept(), info)
             }
         } catch (t: Throwable) {
-            if (!stopped) log.warn("접속을 받지 못했다. Artemis를 비활성화한다", t)
+            if (!stopped) log.warn("Failed to accept a connection. Disabling Artemis", t)
         } finally {
             server.close()
         }
@@ -113,36 +114,36 @@ internal class ArtemisServer(
         val uid = runCatching { connection.peerUid() }.getOrNull()
         if (uid == null || !PeerPolicy.isAllowed(uid)) {
             connection.close()
-            log.warn("adb가 아닌 상대(UID $uid)의 접속을 거부했다")
+            log.warn("Rejected a connection from a non-adb peer (UID $uid)")
             return
         }
 
         val transport = StreamTransport(connection, "artemis-session", log)
         if (!session.compareAndSet(null, transport)) {
             connection.close()
-            log.info("이미 Host와 연결되어 있어 새 접속을 닫았다")
+            log.info("Already connected to a Host; closed the new connection")
             return
         }
         try {
             startSession(transport, info)
         } catch (t: Throwable) {
             endSession(transport)
-            log.warn("세션을 시작하지 못했다", t)
+            log.warn("Failed to start the session", t)
         }
     }
 
     private fun startSession(transport: StreamTransport, info: AppInfo) {
         val dispatcher = sessionExecutor("artemis-session").asCoroutineDispatcher()
-        val handler = CoroutineExceptionHandler { _, e -> log.warn("세션이 예외로 끝났다", e) }
+        val handler = CoroutineExceptionHandler { _, e -> log.warn("Session ended with an exception", e) }
 
         try {
             CoroutineScope(dispatcher + handler).launch {
                 try {
                     transport.start()
                     val end = runSession(transport, info)
-                    log.info("Host와의 연결이 끝났다: $end")
+                    log.info("Connection to the Host ended: $end")
                 } catch (t: Throwable) {
-                    log.warn("세션이 예외로 끝났다", t)
+                    log.warn("Session ended with an exception", t)
                 } finally {
                     endSession(transport)
                     dispatcher.close()
@@ -155,22 +156,22 @@ internal class ArtemisServer(
     }
 
     /**
-     * 세션 전용 스레드 하나. 스케줄 가능한 executor라야 delay·타임아웃이 이 스레드에서 돈다.
-     * 그렇지 않으면 kotlinx-coroutines가 앱과 공유하는 기본 타이머 스레드를 쓰게 된다.
-     * 스레드는 첫 작업이 들어올 때 생긴다.
+     * A single session-only thread. The executor must be schedulable so delays and timeouts run on this thread;
+     * otherwise kotlinx-coroutines falls back to the default timer thread shared with the app.
+     * The thread is created when the first task arrives.
      */
     private fun sessionExecutor(name: String): ScheduledThreadPoolExecutor =
         ScheduledThreadPoolExecutor(1) { task -> artemisThread(name, log, task::run) }.apply {
-            // 취소된 타임아웃이 큐에 남지 않게 하고, 세션이 끝나 executor를 닫으면 남은 지연 작업 때문에
-            // 스레드가 살아 있지 않게 한다.
+            // Keep cancelled timeouts from staying in the queue, and keep leftover delayed tasks from keeping the
+            // thread alive once the session ends and the executor is shut down.
             removeOnCancelPolicy = true
             executeExistingDelayedTasksAfterShutdownPolicy = false
         }
 
     private suspend fun runSession(transport: StreamTransport, info: AppInfo): SessionEnd {
-        // 캡처 작업만 이 dispatcher로 옮긴다. 요청을 기다리는 일은 세션 스레드에서 하므로, 캡처를 요청받지 않은
-        // 세션에는 이 스레드가 생기지 않는다. 코루틴이 모두 끝난 뒤에 닫는다(닫힌 executor로 재개가 거부되면
-        // kotlinx-coroutines가 전역 스레드 풀로 넘긴다).
+        // Only capture work moves to this dispatcher. Waiting for requests happens on the session thread, so a session
+        // that never receives a capture request never creates this thread. Closed after all coroutines finish (if
+        // resumption is rejected by a closed executor, kotlinx-coroutines hands it to the global thread pool).
         val layoutDispatcher = sessionExecutor("artemis-layout").asCoroutineDispatcher()
         try {
             return runSession(transport, info, layoutDispatcher)
@@ -185,16 +186,16 @@ internal class ArtemisServer(
         layoutDispatcher: CoroutineDispatcher,
     ): SessionEnd = coroutineScope {
         val events = EventBuffer()
-        // 용량이 없는 채널이다. 보내지 못한 이벤트는 상한이 있는 events에 남는다.
+        // A channel with no capacity. Events not yet sent stay in the bounded events buffer.
         val outgoing = Channel<Message>()
-        // 세션 스레드에서 돈다. 그래서 직렬화와 전송이 앱의 요청 경로 밖에서 일어난다.
+        // Runs on the session thread, so serialization and sending happen outside the app's request path.
         val forwarder = launch {
             try {
                 events.forwardTo(outgoing)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                log.warn("이벤트를 넘기지 못했다", t)
+                log.warn("Failed to forward events", t)
             }
         }
         val layoutRequests = LayoutRequests(layout, events, log, layoutDispatcher, enabled = { settings.current.layout })
@@ -204,13 +205,13 @@ internal class ArtemisServer(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                log.warn("레이아웃 캡처 요청을 처리하지 못했다", t)
+                log.warn("Failed to handle layout capture requests", t)
             }
         }
         try {
             AppSession(transport, codec, info, timings, outgoing).run(onMessage = layoutRequests::submit) {
                 collector.attach(events)
-                log.info("Host와 연결됐다")
+                log.info("Connected to the Host")
             }
         } finally {
             collector.detach(events)
