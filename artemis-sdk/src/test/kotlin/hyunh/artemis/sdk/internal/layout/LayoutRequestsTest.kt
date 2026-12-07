@@ -26,12 +26,12 @@ class LayoutRequestsTest {
 
     @Test
     fun `FR-LAY-01 the result is sent with the request id and capture time`() = runIsolated {
-        val requests = LayoutRequests({ CapturedLayout(2.75f, listOf(window), listOf("참고")) }, sink, log, clock = { 1234L })
+        val requests = LayoutRequests({ CapturedLayout(2.75f, listOf(window), listOf("note")) }, sink, log, clock = { 1234L })
         val worker = launch { requests.run() }
 
         requests.submit(Message.LayoutCaptureRequest(7))
 
-        assertEquals(Message.LayoutCapture(7, 1234L, 2.75f, listOf(window), listOf("참고")), sent.receive())
+        assertEquals(Message.LayoutCapture(7, 1234L, 2.75f, listOf(window), listOf("note")), sent.receive())
         worker.cancelAndJoin()
     }
 
@@ -104,13 +104,13 @@ class LayoutRequestsTest {
     @Test
     fun `NFR-REL-01 capture exceptions do not escape and become failures carrying the reason`() = runIsolated {
         val failures = ArrayDeque<Throwable>(
-            listOf(LayoutCaptureException("보이는 창이 없다"), IllegalStateException("broken"), OutOfMemoryError()),
+            listOf(LayoutCaptureException("no visible window"), IllegalStateException("broken"), OutOfMemoryError()),
         )
         val requests = LayoutRequests({ throw failures.removeFirst() }, sink, log)
         val worker = launch { requests.run() }
 
         requests.submit(Message.LayoutCaptureRequest(1))
-        assertEquals(Message.LayoutCaptureFailed(1, "보이는 창이 없다"), sent.receive())
+        assertEquals(Message.LayoutCaptureFailed(1, "no visible window"), sent.receive())
         requests.submit(Message.LayoutCaptureRequest(2))
         assertEquals(Message.LayoutCaptureFailed(2, "IllegalStateException: broken"), sent.receive())
         requests.submit(Message.LayoutCaptureRequest(3))
