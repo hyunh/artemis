@@ -25,10 +25,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import hyunh.artemis.R
 
 /**
- * View와 Compose를 섞은 레이아웃 시나리오 화면.
+ * Layout scenario screen mixing View and Compose.
  *
- * View 계층 → ComposeView → AndroidView(LinearLayout) → TextView와 또 하나의 ComposeView 순으로 두 방향의 끼워
- * 넣기가 모두 들어 있다.
+ * Nesting goes View hierarchy → ComposeView → AndroidView (LinearLayout) → a TextView and another ComposeView, so it
+ * contains embedding in both directions.
  */
 class MixedLayoutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +54,7 @@ class MixedLayoutActivity : ComponentActivity() {
         }
     }
 
-    /** Compose 안에 넣는 View들. 그 안에 다시 Compose를 넣는다. */
+    /** Views placed inside Compose, with Compose placed inside them again. */
     private fun embeddedViews(context: android.content.Context) = LinearLayout(context).apply {
         id = R.id.embedded_container
         orientation = LinearLayout.VERTICAL

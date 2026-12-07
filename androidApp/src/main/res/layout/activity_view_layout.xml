@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  View 시스템만으로 된 레이아웃 시나리오 화면. Compose를 쓰지 않는다.
-  속성이 서로 다른 View, 겹친 요소, 아주 작은 요소, 스크롤로 밖에 나간 요소, 별도 창을 띄우는 버튼을 담는다.
+  Layout scenario screen built with the View system only. Does not use Compose.
+  Contains Views with differing attributes, overlapping elements, tiny elements, elements scrolled out of view, and
+  buttons that open separate windows.
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -25,7 +26,7 @@
             android:text="View screen"
             android:textAppearance="@android:style/TextAppearance.Material.Headline" />
 
-        <!-- 속성 표본: id 유무, padding, margin, visibility 3종, alpha, background -->
+        <!-- Attribute samples: with and without id, padding, margin, all 3 visibilities, alpha, background -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -81,7 +82,7 @@
             android:text="GONE (takes no space)"
             android:visibility="gone" />
 
-        <!-- 겹친 요소와 아주 작은 요소 -->
+        <!-- Overlapping elements and tiny elements -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -123,7 +124,10 @@
                 android:background="#FFD32F2F" />
         </FrameLayout>
 
-        <!-- 스크롤로 밖에 나간 요소. 가로 목록은 오른쪽이, 세로 목록은 위아래가 잘린다. -->
+        <!--
+          Elements scrolled out of view. The horizontal list is cut off on the right, the vertical list at the top and
+          bottom.
+        -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -160,7 +164,7 @@
                 android:orientation="vertical" />
         </ScrollView>
 
-        <!-- 별도 창 -->
+        <!-- Separate windows -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

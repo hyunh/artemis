@@ -11,7 +11,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 
-/** 보조 프로세스 확인 결과. */
+/** Result of checking the secondary process. */
 sealed interface SecondaryProcessResult {
     data object Waiting : SecondaryProcessResult
     data class Replied(val pid: Int) : SecondaryProcessResult
@@ -19,8 +19,8 @@ sealed interface SecondaryProcessResult {
 }
 
 /**
- * [SecondaryProcessService]에 바인드해 ping을 보내고 답을 [onResult]로 넘긴다.
- * 콜백은 메인 스레드에서 불린다.
+ * Binds to [SecondaryProcessService], sends a ping and passes the reply to [onResult].
+ * The callback is called on the main thread.
  */
 class SecondaryProcessClient(
     private val context: Context,
@@ -37,7 +37,7 @@ class SecondaryProcessClient(
     private var service: Messenger? = null
     private var bound = false
 
-    /** 바인드되어 있지 않으면 먼저 바인드하고, 연결되는 대로 ping을 보낸다. */
+    /** Binds first if not bound, and sends a ping as soon as it is connected. */
     fun ping() {
         onResult(SecondaryProcessResult.Waiting)
         if (!bound) {

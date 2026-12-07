@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# git pre-commit hook: ./gradlew check 가 통과해야 커밋된다.
-# 설치: git config core.hooksPath scripts/git-hooks
-# 주의: 스테이징 여부와 관계없이 작업 트리 전체를 검증한다.
+# git pre-commit hook: a commit goes through only if ./gradlew check passes.
+# Install: git config core.hooksPath scripts/git-hooks
+# Note: verifies the whole working tree, regardless of what is staged.
 if ! "$(git rev-parse --show-toplevel)/scripts/verify.sh"; then
-    echo "pre-commit: ./gradlew check 실패로 커밋을 중단했다." >&2
+    echo "pre-commit: commit aborted because ./gradlew check failed." >&2
     exit 1
 fi

@@ -12,15 +12,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /**
- * 앱 프로세스 안에서 `127.0.0.1`로 뜨는 HTTP 서버. 모든 네트워크 시나리오가 이 서버로 요청을 보내므로
- * 기기에 외부 인터넷이 없어도 결과가 같다.
+ * HTTP server listening on `127.0.0.1` inside the app process. Every network scenario sends its requests here, so the
+ * results are the same even if the device has no internet access.
  *
- * 경로마다 정해진 응답을 돌려준다. 네트워크 접근이므로 메인 스레드가 아닌 곳에서 [start]한다.
+ * Returns a fixed response per path. It is network access, so [start] it off the main thread.
  */
 class LocalServer {
     private val server = MockWebServer()
 
-    /** 아무도 듣지 않는 포트. 연결 거부를 일으키는 데 쓴다. */
+    /** A port nobody listens on. Used to cause a connection refusal. */
     val closedPort: Int = ServerSocket(0, 1, LOOPBACK).use { it.localPort }
 
     fun start() {
@@ -29,8 +29,8 @@ class LocalServer {
     }
 
     /**
-     * 요청 URL. 호스트를 IP로 적는다. `server.url()`은 주소의 호스트 이름을 쓰는데, 기기에 따라 IPv6 루프백의
-     * `ip6-localhost`가 되어 평문 허용 목록(127.0.0.1)에 걸리지 않는다.
+     * Request URL, with the host written as an IP. `server.url()` uses the address's host name, which on some devices
+     * becomes the IPv6 loopback `ip6-localhost` and does not match the cleartext allow list (127.0.0.1).
      */
     fun url(path: String): String = "http://$HOST:${server.port}$path"
 
@@ -92,10 +92,10 @@ class LocalServer {
         const val HOST = "127.0.0.1"
         private val LOOPBACK: InetAddress = InetAddress.getByName(HOST)
 
-        /** SDK의 바디 상한 기본값(4MiB)을 넘겨 잘림을 일으키는 크기. */
+        /** A size over the SDK's default body limit (4MiB) that causes truncation. */
         const val LARGE_BODY_BYTES = 5 * 1_048_576
 
-        /** 앱의 읽기 타임아웃보다 길게 응답을 미룬다. */
+        /** Delays the response for longer than the app's read timeout. */
         const val SLOW_DELAY_SECONDS = 5L
 
         private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)

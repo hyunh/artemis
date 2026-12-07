@@ -1,18 +1,19 @@
 package hyunh.artemis.core
 
 /**
- * SDK가 기기에서 여는 abstract 소켓의 이름. `artemis_<패키지명>_<사용자 ID>`다.
+ * Name of the abstract socket the SDK opens on the device: `artemis_<package name>_<user ID>`.
  *
- * abstract 소켓 이름은 기기 전역이다. 같은 앱이 여러 사용자 공간(듀얼 메신저, 업무 프로필)에서 함께 돌거나 계측한
- * 앱이 여럿이어도 이름이 겹치지 않도록 패키지명과 사용자 ID를 넣는다. Host는 이 접두로 시작하는 소켓을 열거해 대상
- * 목록을 만들고, 이름에서 패키지명과 사용자 ID를 읽어 보여준다. 같은 앱의 여러 프로세스는 이름이 같아 먼저 연 하나만
- * 대상이 된다.
+ * Abstract socket names are device-wide. The package name and user ID are included so that names do not collide when
+ * the same app runs in several user spaces (dual messenger, work profile) or when several instrumented apps run. The
+ * Host enumerates sockets starting with this prefix to build the target list, and reads the package name and user ID
+ * from the name to display them. Multiple processes of the same app share the name, so only the one that opened it
+ * first becomes a target.
  *
- * @property packageName 패키지명. 이름이 길어 잘렸으면 앞부분만 있다
- * @property userId Android 사용자 ID. 주 사용자는 0이다
+ * @property packageName The package name. Only its leading part if the name was truncated for length
+ * @property userId Android user ID. The primary user is 0
  */
 data class SocketName(val packageName: String, val userId: Int) {
-    /** 소켓 이름. 길이 상한을 넘으면 패키지명을 뒤에서 잘라 맞춘다. */
+    /** The socket name. If it exceeds the length limit, the package name is trimmed from the end to fit. */
     val value: String
         get() {
             val suffix = "_$userId"
@@ -21,22 +22,25 @@ data class SocketName(val packageName: String, val userId: Int) {
         }
 
     companion object {
-        /** Artemis 소켓 이름의 접두. */
+        /** Prefix of Artemis socket names. */
         const val PREFIX: String = "artemis_"
 
         /**
-         * 이름의 최대 길이. Unix 소켓 주소(108바이트)에서 abstract 이름 앞의 NUL 한 바이트를 빼고 여유를 둔다.
-         * 패키지명은 ASCII라 글자 수가 바이트 수다.
+         * Maximum name length: the Unix socket address (108 bytes) minus the one NUL byte before an abstract name,
+         * with some headroom. Package names are ASCII, so the character count equals the byte count.
          */
         const val MAX_LENGTH: Int = 100
 
-        /** Android에서 UID로부터 사용자 ID를 얻는 단위(`UserHandle.PER_USER_RANGE`). */
+        /** The unit Android uses to derive a user ID from a UID (`UserHandle.PER_USER_RANGE`). */
         const val PER_USER_RANGE: Int = 100_000
 
-        /** 앱 UID로 이 앱의 소켓 이름을 만든다. */
+        /** Builds this app's socket name from its UID. */
         fun forUid(packageName: String, uid: Int): SocketName = SocketName(packageName, uid / PER_USER_RANGE)
 
-        /** Artemis 소켓 이름이면 패키지명과 사용자 ID를 읽는다. 아니면 `null`. 패키지명에 `_`가 있어도 된다. */
+        /**
+         * Reads the package name and user ID from an Artemis socket name, or `null` otherwise. The package name may
+         * contain `_`.
+         */
         fun parse(name: String): SocketName? {
             if (!name.startsWith(PREFIX)) return null
             val rest = name.removePrefix(PREFIX)

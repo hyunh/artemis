@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 네트워크 시나리오는 앱 안의 로컬 서버(127.0.0.1)로 평문 HTTP를 보낸다. 그 주소에만 평문을 허용한다. -->
+<!--
+  Network scenarios send cleartext HTTP to a local server inside the app (127.0.0.1). Cleartext is allowed for that
+  address only.
+-->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>

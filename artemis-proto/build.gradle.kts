@@ -5,9 +5,10 @@ plugins {
     alias(libs.plugins.protobuf)
 }
 
-// 순수 JVM 모듈이다. lite 런타임과 생성 코드는 Android에서도 그대로 동작하므로
-// artemis-sdk(Android)와 desktopApp(JVM)이 같은 모듈을 공유한다.
-// 생성 코드가 JVM 전용이라 artemis-core(공통 코드)와 분리해 두고, core의 MessageCodec을 여기서 구현한다.
+// A pure JVM module. The lite runtime and generated code work unchanged on Android, so
+// artemis-sdk (Android) and desktopApp (JVM) share this same module.
+// The generated code is JVM-only, so it is kept apart from artemis-core (common code), and core's MessageCodec is
+// implemented here.
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -20,10 +21,10 @@ java {
 }
 
 dependencies {
-    // ProtobufMessageCodec이 core의 Message·MessageCodec을 공개 API로 노출한다.
+    // ProtobufMessageCodec exposes core's Message and MessageCodec as public API.
     api(project(":artemis-core"))
 
-    // 생성 코드가 이 타입들을 공개 API로 노출하므로 api로 둔다.
+    // `api` because the generated code exposes these types as public API.
     api(libs.protobuf.javalite)
     api(libs.protobuf.kotlin.lite)
 
@@ -38,7 +39,7 @@ protobuf {
     generateProtoTasks {
         all().configureEach {
             builtins {
-                // java 빌트인은 기본으로 등록되어 있으므로 옵션만 바꾼다.
+                // The java builtin is registered by default, so only change its options.
                 named("java") { option("lite") }
                 id("kotlin") { option("lite") }
             }

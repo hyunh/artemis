@@ -5,15 +5,17 @@ android-minSdk = "24"
 android-targetSdk = "36"
 androidx-activity = "1.13.0"
 androidx-lifecycle = "2.11.0"
-# SDK가 컴파일하는 Compose UI. compileOnly라 사용자 앱의 Compose를 그대로 쓴다. 지원 하한이기도 하다.
+# Compose UI the SDK compiles against. It is compileOnly, so the user app's Compose is used as is. Also the minimum
+# supported version.
 androidx-compose-ui-min = "1.6.0"
 compose-multiplatform = "1.12.1"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
 ktor = "3.6.2"
-# SDK가 컴파일하는 OkHttp. compileOnly라 사용자 앱의 OkHttp를 그대로 쓴다. 지원 하한이기도 하다.
+# OkHttp the SDK compiles against. It is compileOnly, so the user app's OkHttp is used as is. Also the minimum supported
+# version.
 okhttp-min = "4.12.0"
-# 4.x로 컴파일한 SDK가 최신 OkHttp에서도 동작하는지 테스트할 때 쓰는 버전.
+# Version used to test that the SDK compiled against 4.x also works with the latest OkHttp.
 okhttp-latest = "5.5.1"
 material3 = "1.12.0-alpha03"
 protobuf = "4.36.2"

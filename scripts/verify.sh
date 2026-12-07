@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# 단일 검증 명령(./gradlew check)을 실행한다. 로컬 게이트들이 공통으로 쓴다.
-# 통과하면 아무것도 출력하지 않고 0, 실패하면 Gradle 출력을 stderr로 내보내고 1을 반환한다.
+# Runs the single verification command (./gradlew check). Shared by the local gates.
+# On success prints nothing and returns 0; on failure writes the Gradle output to stderr and returns 1.
 set -u
-# 저장소 루트는 이 스크립트의 위치로 정한다. git rev-parse를 쓰지 않는 이유: git hook 안에서는
-# GIT_DIR이 설정되어 있고, worktree에서는 그 값이 절대경로라 --show-toplevel이 현재 디렉터리를 돌려준다.
+# The repository root is derived from this script's location. Not using git rev-parse because inside a git hook
+# GIT_DIR is set, and in a worktree it is an absolute path, so --show-toplevel returns the current directory.
 cd "$(dirname "$0")/.." || exit 1
 
 out="$(./gradlew check -q 2>&1)"
 status=$?
 if [ $status -ne 0 ]; then
-    # 실패 테스트 상세가 앞쪽에 나오므로 앞부분을 남긴다.
+    # Failed test details come first, so keep the beginning.
     printf '%s\n' "$out" | head -n 120 >&2
     exit 1
 fi

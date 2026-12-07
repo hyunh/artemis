@@ -14,10 +14,10 @@ import android.widget.TextView
 import hyunh.artemis.R
 
 /**
- * View 시스템만으로 된 레이아웃 시나리오 화면. Compose를 쓰지 않으므로 창에 Compose 루트가 없다.
+ * Layout scenario screen built with the View system only. It does not use Compose, so its window has no Compose root.
  *
- * 속성이 서로 다른 View, 겹친 요소와 아주 작은 요소, 스크롤로 밖에 나간 요소를 보여 주고, 별도 창(AlertDialog,
- * PopupWindow)을 띄울 수 있다.
+ * Shows Views with differing attributes, overlapping and tiny elements, and elements scrolled out of view, and can open
+ * separate windows (AlertDialog, PopupWindow).
  */
 class ViewLayoutActivity : Activity() {
     private var popup: PopupWindow? = null
@@ -31,7 +31,7 @@ class ViewLayoutActivity : Activity() {
 
         val vertical = findViewById<LinearLayout>(R.id.scroll_vertical_items)
         repeat(SCROLL_ITEMS) { vertical.addView(item("V$it", width = ViewGroup.LayoutParams.MATCH_PARENT)) }
-        // 처음부터 가운데쯤으로 내려 두어, 위아래 모두 밖에 나간 항목이 생기게 한다.
+        // Start scrolled to about the middle, so there are items out of view both above and below.
         val verticalScroll = findViewById<ScrollView>(R.id.scroll_vertical)
         verticalScroll.post { verticalScroll.scrollTo(0, dp(ITEM_HEIGHT_DP) * (SCROLL_ITEMS / 2 - 1)) }
 

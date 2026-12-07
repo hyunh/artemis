@@ -19,8 +19,8 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalCoroutinesApi::class) // runCurrent
 class FramingTest {
     @Test
-    fun `FR-CON-02 연달아 쓴 프레임을 경계대로 나눠 읽는다`() = runTest {
-        // 빈 본문, 길이 varint가 1바이트인 본문, 2바이트 이상이 되는 본문(>= 128)을 섞는다.
+    fun `FR-CON-02 frames written back to back are read back split at their boundaries`() = runTest {
+        // Mix an empty body, a body whose length varint is 1 byte, and bodies whose varint is 2+ bytes (>= 128).
         val bodies = listOf(ByteArray(0), byteArrayOf(1, 2, 3), ByteArray(300) { it.toByte() }, ByteArray(70_000) { 7 })
         val channel = ByteChannel()
         val writer = FrameWriter(channel)
@@ -29,11 +29,11 @@ class FramingTest {
 
         val reader = FrameReader(channel)
         bodies.forEach { assertContentEquals(it, reader.read()) }
-        assertNull(reader.read(), "프레임 경계에서 스트림이 끝나면 null이다")
+        assertNull(reader.read(), "a stream ending at a frame boundary yields null")
     }
 
     @Test
-    fun `FR-CON-02 길이 접두는 Protobuf length-delimited 형식과 같다`() = runTest {
+    fun `FR-CON-02 length prefix matches the Protobuf length-delimited format`() = runTest {
         // 300 = 0b1_0010_1100 → varint ac 02
         val channel = ByteChannel()
         FrameWriter(channel).write(ByteArray(300))
@@ -43,12 +43,12 @@ class FramingTest {
     }
 
     @Test
-    fun `FR-CON-10 큰 프레임은 본문이 들어오는 만큼 진행을 알린다`() = runTest {
+    fun `FR-CON-10 a large frame reports progress as its body arrives`() = runTest {
         val channel = ByteChannel()
         var progress = 0
         val reader = FrameReader(channel, onProgress = { progress++ })
         val read = async { reader.read() }
-        // 길이 300(2바이트 varint)과 본문을 세 번에 나눠 보낸다.
+        // Send the length 300 (2-byte varint) and the body in three pieces.
         channel.writeFully(byteArrayOf(0xac.toByte(), 0x02))
         channel.flush()
         runCurrent()
@@ -58,12 +58,12 @@ class FramingTest {
             runCurrent()
         }
         assertContentEquals(ByteArray(300) { 7 }, read.await())
-        assertEquals(2 + 3, progress, "길이 바이트마다, 본문 조각마다 알린다")
+        assertEquals(2 + 3, progress, "reports once per length byte and once per body piece")
     }
 
     @Test
-    fun `FR-CON-04 이쪽이 채널을 닫으면 프레임 중간이어도 스트림의 끝이다`() = runTest {
-        // 길이 1000을 약속하고 일부만 온 상태에서 이쪽이 연결을 닫는다.
+    fun `FR-CON-04 closing the channel on this side ends the stream even mid-frame`() = runTest {
+        // This side closes the connection after a length of 1000 was announced but only part of the body arrived.
         val channel = ByteChannel()
         channel.writeFully(byteArrayOf(0xe8.toByte(), 0x07, 1, 2, 3))
         channel.flush()
@@ -73,7 +73,7 @@ class FramingTest {
         channel.cancel(ClosedLocally())
         assertNull(read.await())
 
-        // 길이 varint 중간이어도 같다.
+        // Same in the middle of the length varint.
         val half = ByteChannel()
         half.writeByte(0xe8.toByte())
         half.flush()
@@ -82,7 +82,7 @@ class FramingTest {
         half.cancel(ClosedLocally())
         assertNull(readHalf.await())
 
-        // 다른 원인으로 취소된 것은 이쪽이 닫은 것으로 보지 않는다.
+        // Cancellation with any other cause is not treated as this side closing.
         val other = ByteChannel()
         other.writeFully(byteArrayOf(5, 1))
         other.flush()
@@ -93,27 +93,27 @@ class FramingTest {
     }
 
     @Test
-    fun `NFR-REL-05 본문 중간에 스트림이 끝나면 FramingException이다`() = runTest {
-        // 길이 5를 약속하고 2바이트만 보낸다.
+    fun `NFR-REL-05 stream ending mid-body is a FramingException`() = runTest {
+        // Announce a length of 5 and send only 2 bytes.
         val reader = FrameReader(ByteReadChannel(byteArrayOf(5, 1, 2)))
         assertFailsWith<FramingException> { reader.read() }
     }
 
     @Test
-    fun `NFR-REL-05 길이 varint 중간에 스트림이 끝나면 FramingException이다`() = runTest {
+    fun `NFR-REL-05 stream ending mid length varint is a FramingException`() = runTest {
         val reader = FrameReader(ByteReadChannel(byteArrayOf(0x80.toByte())))
         assertFailsWith<FramingException> { reader.read() }
     }
 
     @Test
-    fun `NFR-REL-05 상한을 넘는 길이는 버퍼를 잡기 전에 거부한다`() = runTest {
-        // 길이 1000을 약속하지만 상한은 100이다.
+    fun `NFR-REL-05 length over the limit is rejected before allocating a buffer`() = runTest {
+        // Announce a length of 1000 while the limit is 100.
         val reader = FrameReader(ByteReadChannel(byteArrayOf(0xe8.toByte(), 0x07)), maxFrameSize = 100)
         assertFailsWith<FramingException> { reader.read() }
     }
 
     @Test
-    fun `NFR-REL-05 끝나지 않는 길이 varint는 거부한다`() = runTest {
+    fun `NFR-REL-05 unterminated length varint is rejected`() = runTest {
         val reader = FrameReader(ByteReadChannel(ByteArray(6) { 0xff.toByte() }))
         assertFailsWith<FramingException> { reader.read() }
     }

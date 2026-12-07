@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 네트워크 시나리오가 앱 안의 로컬 서버와 소켓으로 통신한다. localhost 소켓에도 이 권한이 필요하다. -->
+    <!--
+      Network scenarios talk to a local server inside the app over sockets. This permission is needed even for localhost
+      sockets.
+    -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -22,7 +25,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 레이아웃 시나리오 화면. 메인 화면의 Layout 영역에서 띄운다. -->
+        <!-- Layout scenario screens, launched from the Layout section of the main screen. -->
         <activity
             android:exported="false"
             android:name=".layout.ViewLayoutActivity" />
@@ -36,7 +39,7 @@
             android:exported="false"
             android:name=".layout.HeavyLayoutActivity" />
 
-        <!-- 관측 대상이 아닌 프로세스도 정상 동작하는지 확인하기 위한 별도 프로세스 -->
+        <!-- A separate process for checking that processes not being observed also work normally -->
         <service
             android:exported="false"
             android:name=".SecondaryProcessService"

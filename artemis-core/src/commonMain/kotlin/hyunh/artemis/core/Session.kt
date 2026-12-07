@@ -15,64 +15,65 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** 세션의 시간 상수. */
+/** Timing constants of a session. */
 data class SessionTimings(
-    /** 상대의 핸드셰이크 메시지를 기다리는 시간. */
+    /** How long to wait for the peer's handshake message. */
     val handshakeTimeout: Duration = 5.seconds,
-    /** Host가 Ping을 보내는 주기. */
+    /** Interval at which the Host sends a Ping. */
     val pingInterval: Duration = 2.seconds,
     /**
-     * Host가 Ping 하나에 대한 Pong을 기다리는 시간. 이 시간 동안 SDK에게서 아무 바이트도 오지 않으면 끊김으로 판정한다.
-     * 바이트가 오는 동안에는 기다림을 연장한다. Pong은 앞서 보낸 큰 이벤트 뒤에 줄을 서므로, 느린 연결에서는 그
-     * 이벤트를 다 받을 때까지 늦을 수 있기 때문이다.
+     * How long the Host waits for the Pong to a single Ping. If no byte arrives from the SDK during this time, the
+     * connection is judged lost. The wait is extended while bytes keep arriving, because a Pong queues behind large
+     * events sent before it and, on a slow connection, can be delayed until those events have been fully received.
      */
     val pongTimeout: Duration = 5.seconds,
     /**
-     * SDK가 Host와 아무 바이트도 주고받지 못한 채 기다리는 시간. 넘기면 Host가 사라진 것으로 본다. SDK가 큰 이벤트를
-     * 보내는 동안에는 Host가 그 뒤에 줄 선 Pong을 기다리느라 Ping을 보내지 않으므로, 보낸 바이트가 빠져나가는 것도
-     * 살아 있는 것으로 센다.
+     * How long the SDK waits without exchanging any byte with the Host. Once exceeded, the Host is considered gone.
+     * While the SDK is sending a large event, the Host sends no Ping because it is waiting for the Pong queued behind
+     * that event, so outgoing bytes draining out also count as a sign of life.
      */
     val idleTimeout: Duration = 10.seconds,
 ) {
     init {
         require(idleTimeout > pingInterval + pongTimeout) {
-            "idleTimeout은 pingInterval + pongTimeout보다 길어야 정상 연결을 끊지 않는다"
+            "idleTimeout must be longer than pingInterval + pongTimeout so that a healthy connection is not dropped"
         }
     }
 }
 
-/** 세션이 끝난 이유. 세션은 예외 대신 이 값으로 끝난다. */
+/** Why a session ended. A session ends with this value instead of an exception. */
 sealed interface SessionEnd {
-    /** 핸드셰이크 응답 전에 스트림이 끝났다. Host 쪽에서는 대상 앱이 실행 중이 아니라는 뜻이다. */
+    /** The stream ended before the handshake reply. On the Host side this means the target app is not running. */
     data object AppNotRunning : SessionEnd
 
-    /** 상대가 정해진 시간 안에 핸드셰이크 메시지를 보내지 않았다. */
+    /** The peer did not send its handshake message within the allotted time. */
     data object HandshakeTimeout : SessionEnd
 
-    /** 프로토콜 버전이 달라 연결하지 않았다. */
+    /** Not connected because the protocol versions differ. */
     data class VersionMismatch(val localVersion: Int, val remoteVersion: Int) : SessionEnd
 
-    /** 연결된 뒤 상대가 정해진 시간 안에 응답하지 않았다. */
+    /** After connecting, the peer did not respond within the allotted time. */
     data object HeartbeatTimeout : SessionEnd
 
-    /** 상대가 연결을 닫았다. */
+    /** The peer closed the connection. */
     data object Closed : SessionEnd
 
-    /** 상대가 프로토콜을 어겼다 (손상된 프레임, 해석할 수 없는 메시지, 순서에 맞지 않는 메시지). */
+    /** The peer violated the protocol (corrupted frame, undecodable message, out-of-order message). */
     data class ProtocolError(val reason: String) : SessionEnd
 
-    /** 예상하지 못한 내부 오류. */
+    /** An unexpected internal error. */
     data class Failed(val cause: Throwable) : SessionEnd
 }
 
 /**
- * Host 쪽 세션. [HostSession.run]은 [Message.HostHello]를 보내고 [Message.AppHello]를 기다린 뒤,
- * 연결이 끝날 때까지 heartbeat를 돌리고 [outgoing]의 요청을 SDK로 보낸다.
+ * Host-side session. [HostSession.run] sends [Message.HostHello], waits for [Message.AppHello], then runs the
+ * heartbeat and sends the requests from [outgoing] to the SDK until the connection ends.
  *
- * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ * Closing the [Transport] is the caller's responsibility.
  *
- * @param outgoing 연결된 동안 SDK로 보낼 요청(레이아웃 캡처 등). 핸드셰이크가 끝난 뒤부터 읽고, 세션이 끝나면
- *   더 읽지 않는다. 채널을 닫는 것은 호출한 쪽의 몫이며, 닫혀도 세션은 끝나지 않는다
+ * @param outgoing Requests to send to the SDK while connected (layout capture, etc.). Read only after the handshake
+ *   completes, and no longer read once the session ends. Closing the channel is the caller's responsibility, and
+ *   closing it does not end the session
  */
 class HostSession(
     transport: Transport,
@@ -81,18 +82,19 @@ class HostSession(
     private val timings: SessionTimings = SessionTimings(),
     private val outgoing: ReceiveChannel<Message>? = null,
 ) {
-    /** SDK에게서 바이트가 들어왔다는 신호. 쌓지 않고 하나만 남긴다. */
+    /** Signal that bytes arrived from the SDK. Conflated: only one is kept, not queued. */
     private val activity = Channel<Unit>(Channel.CONFLATED)
     private val io = MessageIO(transport, codec, onProgress = { activity.trySend(Unit) })
 
     /**
-     * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
+     * Runs until the connection ends and returns why it ended. Throws nothing except cancellation.
      *
-     * @param onMessage 연결된 뒤 SDK가 보낸 이벤트(네트워크 요청 등)마다 불린다. heartbeat 응답을 읽는
-     *   코루틴에서 불리므로 오래 붙잡으면 Pong이 늦어 끊김으로 판정될 수 있다. 받은 것을 큐에 넘기고 바로
-     *   돌아와야 한다. 여기서 던진 예외는 세션을 [SessionEnd.Failed]로 끝낸다
-     * @param onConnected 핸드셰이크가 성공하면 상대 앱 정보와 함께 한 번 불린다. 마지막 인자라
-     *   `run { app -> … }`처럼 뒤따르는 람다로 넘기면 이 인자가 된다
+     * @param onMessage Called for each event the SDK sends after connecting (network requests, etc.). It is called on
+     *   the coroutine that reads heartbeat replies, so holding it long delays Pongs and can get the connection judged
+     *   lost. Hand off what was received to a queue and return immediately. An exception thrown here ends the session
+     *   with [SessionEnd.Failed]
+     * @param onConnected Called once with the peer app's info when the handshake succeeds. Being the last parameter,
+     *   a trailing lambda such as `run { app -> … }` binds to it
      */
     suspend fun run(
         onMessage: suspend (Message) -> Unit = {},
@@ -126,7 +128,7 @@ class HostSession(
                 while (true) {
                     when (val message = io.receive() ?: return@race SessionEnd.Closed) {
                         is Message.Pong -> pongs.send(message.sequence)
-                        Message.Unknown -> Unit // 새 버전의 SDK가 보낸, 이쪽이 모르는 이벤트는 무시한다.
+                        Message.Unknown -> Unit // Ignore events from a newer SDK that this side does not know.
                         else -> onMessage(message)
                     }
                 }
@@ -138,8 +140,8 @@ class HostSession(
                 while (true) {
                     sequence++
                     io.send(Message.Ping(sequence))
-                    // Pong을 기다린다. 그사이 바이트가 들어오면(큰 이벤트를 받는 중) 상대가 살아 있으므로 다시 기다린다.
-                    // 이전 Ping에 대한 늦은 Pong도 들어온 것이므로 다시 기다린다.
+                    // Wait for the Pong. If bytes arrive meanwhile (a large event is being received), the peer is
+                    // alive, so wait again. A late Pong for an earlier Ping also counts as arrival, so wait again.
                     while (true) {
                         val answered = withTimeoutOrNull(timings.pongTimeout) {
                             select<Boolean> {
@@ -155,7 +157,7 @@ class HostSession(
                 SessionEnd.Closed
             },
             {
-                // 요청과 Ping이 같은 스트림으로 나가지만 FrameWriter가 프레임 단위로 직렬화한다.
+                // Requests and Pings go out on the same stream, but FrameWriter serializes them frame by frame.
                 outgoing?.let { channel -> for (request in channel) io.send(request) }
                 awaitCancellation()
             },
@@ -164,14 +166,14 @@ class HostSession(
 }
 
 /**
- * SDK 쪽 세션. [AppSession.run]은 [Message.HostHello]를 기다려 [Message.AppHello]로 답한 뒤,
- * Ping에 Pong으로 답하고 [outgoing]의 이벤트를 Host로 보내며 연결이 끝날 때까지 돈다.
+ * SDK-side session. [AppSession.run] waits for [Message.HostHello] and replies with [Message.AppHello], then answers
+ * Pings with Pongs and sends the events from [outgoing] to the Host until the connection ends.
  *
- * [Transport]를 닫는 것은 호출한 쪽의 몫이다.
+ * Closing the [Transport] is the caller's responsibility.
  *
- * @param outgoing 연결된 동안 Host로 보낼 이벤트. 핸드셰이크가 끝난 뒤부터 읽고, 세션이 끝나면 더 읽지
- *   않는다. 채널을 닫는 것도, 버퍼 크기와 넘칠 때의 정책을 정하는 것도 호출한 쪽의 몫이다. 채널이 닫혀도
- *   세션은 끝나지 않는다
+ * @param outgoing Events to send to the Host while connected. Read only after the handshake completes, and no longer
+ *   read once the session ends. Closing the channel, as well as choosing its buffer size and overflow policy, is the
+ *   caller's responsibility. Closing the channel does not end the session
  */
 class AppSession(
     transport: Transport,
@@ -180,17 +182,19 @@ class AppSession(
     private val timings: SessionTimings = SessionTimings(),
     private val outgoing: ReceiveChannel<Message>? = null,
 ) {
-    /** Host와 바이트를 주고받았다는 신호(받은 것과 보낸 것 모두). 쌓지 않고 하나만 남긴다. */
+    /** Signal that bytes were exchanged with the Host (both received and sent). Conflated: only one is kept. */
     private val activity = Channel<Unit>(Channel.CONFLATED)
     private val io = MessageIO(transport, codec, onProgress = { activity.trySend(Unit) }, onSendProgress = { activity.trySend(Unit) })
 
     /**
-     * 연결이 끝날 때까지 돌고, 끝난 이유를 돌려준다. 취소 외에는 예외를 던지지 않는다.
+     * Runs until the connection ends and returns why it ended. Throws nothing except cancellation.
      *
-     * @param onMessage 연결된 뒤 Host가 보낸 요청(레이아웃 캡처 등)마다 불린다. Ping은 세션이 직접 답한다.
-     *   heartbeat를 읽는 코루틴에서 불리므로 오래 붙잡으면 Pong이 늦는다. 받은 것을 넘기고 바로 돌아와야 한다.
-     *   여기서 던진 예외는 세션을 [SessionEnd.Failed]로 끝낸다
-     * @param onConnected 핸드셰이크가 성공하면 한 번 불린다. 마지막 인자라 뒤따르는 람다로 넘기면 이 인자가 된다
+     * @param onMessage Called for each request the Host sends after connecting (layout capture, etc.). The session
+     *   answers Pings itself. It is called on the coroutine that reads the heartbeat, so holding it long delays Pongs.
+     *   Hand off what was received and return immediately. An exception thrown here ends the session with
+     *   [SessionEnd.Failed]
+     * @param onConnected Called once when the handshake succeeds. Being the last parameter, a trailing lambda binds
+     *   to it
      */
     suspend fun run(
         onMessage: suspend (Message) -> Unit = {},
@@ -204,7 +208,7 @@ class AppSession(
             else -> return@guarded SessionEnd.ProtocolError("HostHello 대신 ${message::class.simpleName}을(를) 받았다")
         }
 
-        // 버전이 달라도 AppHello는 보낸다. 그래야 Host가 양쪽 버전을 사용자에게 보여줄 수 있다.
+        // Send AppHello even if the versions differ, so the Host can show both versions to the user.
         io.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
         if (hello.protocolVersion != ArtemisProtocol.VERSION) {
             return@guarded SessionEnd.VersionMismatch(ArtemisProtocol.VERSION, hello.protocolVersion)
@@ -220,7 +224,7 @@ class AppSession(
                 while (true) {
                     when (val message = io.receive() ?: return@race SessionEnd.Closed) {
                         is Message.Ping -> io.send(Message.Pong(message.sequence))
-                        Message.Unknown -> Unit // 새 버전의 Host가 보낸, 이쪽이 모르는 요청은 무시한다.
+                        Message.Unknown -> Unit // Ignore requests from a newer Host that this side does not know.
                         else -> onMessage(message)
                     }
                 }
@@ -228,7 +232,7 @@ class AppSession(
                 SessionEnd.Closed
             },
             {
-                // Host와 바이트를 주고받지 못한 채 idleTimeout이 지나면 Host가 사라진 것으로 본다.
+                // If idleTimeout passes without exchanging any byte with the Host, the Host is considered gone.
                 while (true) {
                     withTimeoutOrNull(timings.idleTimeout) { activity.receive() } ?: return@race SessionEnd.HeartbeatTimeout
                 }
@@ -236,7 +240,7 @@ class AppSession(
                 SessionEnd.Closed
             },
             {
-                // 이벤트와 Pong이 같은 스트림으로 나가지만 FrameWriter가 프레임 단위로 직렬화한다.
+                // Events and Pongs go out on the same stream, but FrameWriter serializes them frame by frame.
                 outgoing?.let { channel -> for (event in channel) io.send(event) }
                 awaitCancellation()
             },
@@ -244,14 +248,14 @@ class AppSession(
     }
 }
 
-/** `withTimeoutOrNull`의 시간 초과(null)와 스트림 끝(null 메시지)을 구분하기 위한 상자. */
+/** Box that distinguishes a `withTimeoutOrNull` timeout (null) from the end of the stream (null message). */
 private class Received(val message: Message?)
 
 /**
- * 프레임과 코덱을 묶어 메시지 단위로 주고받는다.
+ * Combines framing and the codec to exchange whole messages.
  *
- * @param onProgress 상대에게서 바이트를 받을 때마다 불린다([FrameReader] 참조)
- * @param onSendProgress 보내는 프레임의 조각이 빠져나갈 때마다 불린다([FrameWriter] 참조)
+ * @param onProgress Called whenever bytes are received from the peer (see [FrameReader])
+ * @param onSendProgress Called whenever a chunk of an outgoing frame drains out (see [FrameWriter])
  */
 private class MessageIO(
     transport: Transport,
@@ -262,7 +266,7 @@ private class MessageIO(
     private val reader = FrameReader(transport.input, onProgress = onProgress)
     private val writer = FrameWriter(transport.output, onSendProgress)
 
-    /** 다음 메시지. 스트림이 프레임 경계에서 끝나면 `null`. */
+    /** The next message, or `null` if the stream ends at a frame boundary. */
     suspend fun receive(): Message? {
         val frame = try {
             reader.read()
@@ -277,7 +281,7 @@ private class MessageIO(
         }
     }
 
-    /** [Message.Unknown]을 건너뛴 다음 메시지. */
+    /** The next message, skipping [Message.Unknown]. */
     suspend fun receiveKnown(): Message? {
         while (true) {
             val message = receive() ?: return null
@@ -287,8 +291,8 @@ private class MessageIO(
 
     suspend fun send(message: Message) {
         val bytes = codec.encode(message)
-        // 이쪽이 만든 메시지가 상한을 넘는 것은 상대가 떠난 것이 아니라 내부 오류다. 아래의 쓰기 실패
-        // 처리(PeerClosed)에 섞이지 않도록 쓰기 전에 확인한다.
+        // A message built by this side exceeding the limit is an internal error, not the peer leaving. Check before
+        // writing so that it does not get mixed into the write-failure handling (PeerClosed) below.
         check(bytes.size <= Framing.MAX_FRAME_SIZE) {
             "보낼 메시지가 프레임 상한을 넘는다: ${bytes.size}바이트 (상한 ${Framing.MAX_FRAME_SIZE})"
         }
@@ -305,7 +309,7 @@ private class ProtocolViolation(val reason: String) : Exception(reason)
 
 private class PeerClosed : Exception()
 
-/** 세션 본문의 예외를 [SessionEnd]로 바꾼다. 취소는 그대로 전파한다. */
+/** Turns exceptions from the session body into a [SessionEnd]. Cancellation propagates as is. */
 private suspend inline fun guarded(block: () -> SessionEnd): SessionEnd = try {
     block()
 } catch (e: ProtocolViolation) {
@@ -317,7 +321,7 @@ private suspend inline fun guarded(block: () -> SessionEnd): SessionEnd = try {
     SessionEnd.Failed(e)
 }
 
-/** 먼저 끝나는 쪽의 결과를 돌려주고 나머지는 취소한다. */
+/** Returns the result of whichever block finishes first and cancels the rest. */
 private suspend fun CoroutineScope.race(vararg blocks: suspend () -> SessionEnd): SessionEnd {
     val racers = blocks.map { block -> async { guarded { block() } } }
     val winner = select { racers.forEach { racer -> racer.onAwait { it } } }

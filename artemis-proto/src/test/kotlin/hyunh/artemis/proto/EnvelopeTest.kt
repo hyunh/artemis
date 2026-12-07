@@ -8,7 +8,7 @@ class EnvelopeTest {
     private fun roundTrip(envelope: Envelope): Envelope = Envelope.parseFrom(envelope.toByteArray())
 
     @Test
-    fun `FR-CON-02 모든 payload가 직렬화 후 같은 값으로 복원된다`() {
+    fun `FR-CON-02 every payload is restored to the same value after serialization`() {
         val samples = listOf(
             envelope { hostHello = hostHello { protocolVersion = 1; hostVersion = "0.1.0" } },
             envelope {
@@ -46,16 +46,17 @@ class EnvelopeTest {
         )
         samples.forEach { assertEquals(it, roundTrip(it)) }
 
-        // payload를 추가하고 샘플을 빠뜨리지 않도록, oneof의 모든 종류를 다뤘는지 확인한다.
+        // Check that every case of the oneof is covered, so a sample is not forgotten when a payload is added.
         val covered = samples.map { it.payloadCase }.toSet()
         val all = Envelope.PayloadCase.entries.toSet() - Envelope.PayloadCase.PAYLOAD_NOT_SET
         assertEquals(all, covered)
     }
 
     @Test
-    fun `FR-CON-03 버전 필드의 와이어 표현은 바뀌지 않는다`() {
-        // Envelope 필드 1(HostHello) / 2(AppHello) 안의 필드 1(protocol_version) = 1.
-        // 이 바이트가 바뀌면 다른 버전의 상대와 버전 교환 자체가 실패해 불일치 원인을 알릴 수 없다.
+    fun `FR-CON-03 wire representation of the version field does not change`() {
+        // Field 1 (protocol_version) = 1 inside Envelope field 1 (HostHello) / 2 (AppHello).
+        // If these bytes change, the version exchange itself fails with a peer on another version, and the cause of the
+        // mismatch cannot be reported.
         val host = envelope { hostHello = hostHello { protocolVersion = 1 } }
         val app = envelope { appHello = appHello { protocolVersion = 1 } }
         assertEquals("0a020801", host.toByteArray().toHex())
@@ -63,24 +64,24 @@ class EnvelopeTest {
     }
 
     @Test
-    fun `FR-CON-03 모르는 payload를 받아도 파싱은 성공하고 무시할 수 있다`() {
-        // 새 버전의 상대가 보낸, 이쪽은 모르는 필드 번호 99의 메시지를 흉내낸다.
-        // tag = (99 << 3) | 2 = 794 → varint 9a 06, 길이 0
+    fun `FR-CON-03 an unknown payload still parses successfully and can be ignored`() {
+        // Imitate a message with field number 99, sent by a newer peer and unknown to this side.
+        // tag = (99 << 3) | 2 = 794 → varint 9a 06, length 0
         val fromNewerPeer = byteArrayOf(0x9a.toByte(), 0x06, 0x00)
         val parsed = Envelope.parseFrom(fromNewerPeer)
         assertEquals(Envelope.PayloadCase.PAYLOAD_NOT_SET, parsed.payloadCase)
     }
 
     @Test
-    fun `FR-CON-11 AppHello는 패키지명 앱 버전 SDK 버전을 전달한다`() {
+    fun `FR-CON-11 AppHello carries the package name, app version and SDK version`() {
         val info = appInfo { packageName = "com.example.app"; versionName = "2.3.4"; versionCode = 20304; sdkVersion = "0.1.0" }
         val parsed = roundTrip(envelope { appHello = appHello { protocolVersion = ArtemisProtocol.VERSION; appInfo = info } })
         assertEquals(info, parsed.appHello.appInfo)
     }
 
     @Test
-    fun `FR-CON-10 Pong은 Ping의 순번을 그대로 실어 나른다`() {
-        // uint64 최댓값(Kotlin에서는 -1L로 표현)까지 손실 없이 오가는지 본다.
+    fun `FR-CON-10 Pong carries the Ping sequence number unchanged`() {
+        // Check that values up to the uint64 maximum (represented as -1L in Kotlin) round-trip without loss.
         val pong = roundTrip(envelope { pong = pong { sequence = -1L } })
         assertEquals(-1L, pong.pong.sequence)
     }

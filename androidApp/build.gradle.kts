@@ -14,19 +14,19 @@ kotlin {
     }
 }
 dependencies {
-    // Artemis는 디버그 전용이다. debug에는 SDK를, release에는 같은 공개 API를 가진 no-op을 붙인다.
-    // 앱 코드는 두 빌드 타입에서 같고, release 산출물에는 수집 코드와 그 의존성이 들어가지 않는다.
+    // Artemis is debug-only. debug gets the SDK, and release gets the no-op with the same public API.
+    // App code is the same in both build types, and the release output contains no collection code or its dependencies.
     debugImplementation(project(":artemis-sdk"))
     releaseImplementation(project(":artemis-sdk-noop"))
 
-    // SDK(debug 전용)가 끌어오는 코루틴 버전에 release도 맞춘다. 맞추지 않으면 debug만 Compose가 고른
-    // 버전보다 높은 코루틴으로 올라가, debug와 release가 서로 다른 코루틴 위에서 돈다.
+    // Align release with the coroutines version pulled in by the SDK (debug only). Otherwise only debug moves to a
+    // coroutines version higher than the one Compose picked, and debug and release run on different coroutines.
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.androidx.activity.compose)
 
-    // 네트워크 시나리오. 앱 안에서 로컬 HTTP 서버(MockWebServer)를 띄우고 OkHttp로 요청한다.
-    // 사용자 앱처럼 최신 OkHttp를 쓴다. SDK는 하한 버전으로 컴파일되어 있다.
+    // Network scenarios. Starts a local HTTP server (MockWebServer) inside the app and sends requests with OkHttp.
+    // Uses the latest OkHttp like a user app would. The SDK is compiled against the minimum version.
     implementation(libs.okhttp.latest)
     implementation(libs.okhttp.mockwebserver.latest)
 
@@ -37,7 +37,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
-    // 안드로이드 모듈은 kotlin-test-junit을 직접 지정한다 (artemis-sdk 주석 참조).
+    // Android modules specify kotlin-test-junit directly (see the comment in artemis-sdk).
     testImplementation(libs.kotlin.test.junit)
 }
 
@@ -72,24 +72,26 @@ android {
     }
     buildFeatures {
         compose = true
-        // 화면에 표시하는 패키지명·버전을 빌드 시점 값으로 읽는다.
+        // Read the package name and version shown on screen from build-time values.
         buildConfig = true
     }
 }
 /**
- * release 산출물에 Artemis의 수집 코드와 그 의존성이 들어가지 않았는지 검사한다.
+ * Checks that the release output contains no Artemis collection code and none of its dependencies.
  *
- * release에는 no-op이 붙으므로 `hyunh.artemis.sdk` 패키지의 공개 API 클래스는 있어도 된다. SDK의 동작 코드는
- * 모두 `hyunh.artemis.sdk.internal`에 있으므로, 그 패키지와 core·proto·protobuf가 없는지로 판정한다.
+ * release gets the no-op, so public API classes in the `hyunh.artemis.sdk` package are allowed. All of the SDK's
+ * working code lives in `hyunh.artemis.sdk.internal`, so the check is that this package and core, proto and protobuf
+ * are absent.
  *
- * dex로 바뀌기 직전의 release 전체 클래스(앱 코드 + 모든 의존성)를 훑으므로 APK에 들어갈 내용과
- * 같다. APK를 패키징하지 않아 `check`에 넣어도 무겁지 않다. SDK를 실수로 `implementation`으로
- * 붙이는 식의 누출을 잡는 것이 목적이다.
+ * It scans all release classes (app code + every dependency) right before dexing, which matches what goes into the
+ * APK. No APK is packaged, so it is cheap enough to include in `check`. The goal is to catch leaks such as attaching
+ * the SDK with `implementation` by mistake.
  *
- * 같은 클래스 목록으로 release에 Artemis가 보태는 크기도 잰다(NFR-ISO-02). [artemisPrefix] 아래 클래스(no-op의
- * 공개 API)의 압축 전 `.class` 크기 합이 [maxArtemisBytes]를 넘으면 실패한다. APK에서는 dex로 바뀌고 압축되므로
- * 실제 증가분은 이보다 작다. 즉 보수적인 상한이다. no-op이 함께 끌어오는 것은 kotlin-stdlib뿐이고 Kotlin 앱이면 원래
- * 있는 것이라 세지 않는다. 다른 의존성이 끌려오면 위의 금지 접두나 공개 API 일치 검사에서 드러난다.
+ * The same class list is used to measure the size Artemis adds to release (NFR-ISO-02). The task fails if the total
+ * uncompressed `.class` size of classes under [artemisPrefix] (the no-op's public API) exceeds [maxArtemisBytes]. In
+ * the APK they are dexed and compressed, so the actual increase is smaller; this is a conservative limit. The only
+ * thing the no-op pulls in is kotlin-stdlib, which a Kotlin app already has, so it is not counted. Any other pulled-in
+ * dependency shows up in the forbidden prefix check above or in the public API match check.
  */
 abstract class CheckReleaseExcludesArtemis : DefaultTask() {
     @get:Classpath
@@ -98,19 +100,19 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
     @get:Classpath
     abstract val allDirectories: ListProperty<Directory>
 
-    /** release에 있으면 안 되는 클래스의 경로 접두. */
+    /** Path prefixes of classes that must not be in release. */
     @get:Input
     abstract val forbiddenPrefixes: ListProperty<String>
 
-    /** release에 남는 Artemis 클래스(no-op의 공개 API)의 경로 접두. 크기를 잰다. */
+    /** Path prefix of the Artemis classes that remain in release (the no-op's public API). Their size is measured. */
     @get:Input
     abstract val artemisPrefix: Property<String>
 
-    /** [artemisPrefix] 아래 클래스 크기 합의 상한(바이트). */
+    /** Upper limit, in bytes, of the total size of classes under [artemisPrefix]. */
     @get:Input
     abstract val maxArtemisBytes: Property<Long>
 
-    /** 검사 대상이 비어 있어 아무것도 못 보고 통과하는 일을 막기 위해, 반드시 있어야 하는 앱 클래스. */
+    /** An app class that must be present, so the check cannot pass by seeing nothing when its input is empty. */
     @get:Input
     abstract val requiredClass: Property<String>
 
@@ -119,8 +121,8 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
 
     @TaskAction
     fun run() {
-        val classes = mutableListOf<Pair<String, String>>() // 클래스 경로 to 출처
-        val sizes = mutableMapOf<String, Long>() // 클래스 경로 to 압축 전 크기
+        val classes = mutableListOf<Pair<String, String>>() // class path to source
+        val sizes = mutableMapOf<String, Long>() // class path to uncompressed size
         allJars.get().forEach { jar ->
             ZipFile(jar.asFile).use { zip ->
                 zip.entries().asSequence()
@@ -142,7 +144,7 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
 
         if (classes.none { it.first == requiredClass.get() }) {
             throw GradleException(
-                "release 클래스에서 ${requiredClass.get()}를 찾지 못했다. 검사 대상이 잘못 연결되었을 수 있다.",
+                "${requiredClass.get()} not found among release classes. The check input may be wired incorrectly.",
             )
         }
 
@@ -153,33 +155,33 @@ abstract class CheckReleaseExcludesArtemis : DefaultTask() {
         if (leaked.isNotEmpty()) {
             val detail = leaked.entries.joinToString("\n") { (prefix, found) ->
                 val sources = found.map { it.second }.distinct().joinToString(", ")
-                "  $prefix — ${found.size}개 (출처: $sources), 예: ${found.first().first}"
+                "  $prefix — ${found.size} classes (from: $sources), e.g. ${found.first().first}"
             }
-            throw GradleException("release 산출물에 Artemis 관련 클래스가 들어 있다:\n$detail")
+            throw GradleException("The release output contains Artemis classes:\n$detail")
         }
 
         val artemis = sizes.filterKeys { it.startsWith(artemisPrefix.get()) }
         val artemisBytes = artemis.values.sum()
         if (artemis.isEmpty()) {
-            throw GradleException("release 클래스에서 ${artemisPrefix.get()} 아래 클래스를 찾지 못했다. no-op이 붙지 않았거나 접두가 잘못됐다.")
+            throw GradleException("No classes under ${artemisPrefix.get()} found among release classes. The no-op is not attached or the prefix is wrong.")
         }
         if (artemisBytes > maxArtemisBytes.get()) {
             val largest = artemis.entries.sortedByDescending { it.value }.take(5).joinToString { "${it.key} ${it.value}B" }
             throw GradleException(
-                "release에 Artemis가 보태는 클래스가 ${artemisBytes}바이트로 상한 ${maxArtemisBytes.get()}바이트를 넘는다 (NFR-ISO-02). 큰 것: $largest",
+                "Artemis classes add ${artemisBytes} bytes to release, over the limit of ${maxArtemisBytes.get()} bytes (NFR-ISO-02). Largest: $largest",
             )
         }
 
         report.get().asFile.writeText(
-            "${classes.size}개 클래스 검사, 금지 접두 없음\n" +
-                "Artemis 클래스 ${artemis.size}개, ${artemisBytes}바이트 (상한 ${maxArtemisBytes.get()}바이트, 압축 전 .class 기준)\n",
+            "Checked ${classes.size} classes, no forbidden prefixes\n" +
+                "${artemis.size} Artemis classes, ${artemisBytes} bytes (limit ${maxArtemisBytes.get()} bytes, uncompressed .class)\n",
         )
     }
 }
 
 val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("checkReleaseExcludesArtemis") {
     group = "verification"
-    description = "release 산출물에 Artemis의 수집 코드와 그 의존성이 없는지 검사한다."
+    description = "Checks that the release output contains no Artemis collection code or its dependencies."
     forbiddenPrefixes.set(
         listOf(
             "hyunh/artemis/sdk/internal/",
@@ -190,7 +192,7 @@ val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("c
     )
     requiredClass.set("hyunh/artemis/MainActivity.class")
     artemisPrefix.set("hyunh/artemis/sdk/")
-    // NFR-ISO-02의 잠정 목표(50KB 미만).
+    // Provisional target of NFR-ISO-02 (under 50KB).
     maxArtemisBytes.set(50L * 1024)
     report.set(layout.buildDirectory.file("reports/checkReleaseExcludesArtemis.txt"))
 }
