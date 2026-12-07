@@ -38,7 +38,7 @@ private const val MAX_CAUSE_DEPTH = 8
  * [FrameReader] treats a read that ended with this cause as the end of the stream rather than an error, even in the
  * middle of a frame, because it does not mean the peer left before sending the whole frame.
  */
-class ClosedLocally : Exception("이쪽이 연결을 닫았다")
+class ClosedLocally : Exception("Closed by this side")
 
 /** The stream violated the frame format. Nothing more can be read from this connection. */
 class FramingException(message: String) : Exception(message)
