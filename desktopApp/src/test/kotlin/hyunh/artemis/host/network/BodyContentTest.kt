@@ -20,7 +20,7 @@ class BodyContentTest {
     private fun json(text: String) = BodyContent.Text(text, TextKind.Json)
 
     @Test
-    fun `FR-NET-10 바디 없음과 빈 바디와 버린 바디를 구분한다`() {
+    fun `FR-NET-10 distinguishes no body, empty body and discarded body`() {
         assertEquals<BodyContent>(BodyContent.None, bodyContent(null, emptyList()))
         assertEquals<BodyContent>(BodyContent.Empty, content("", "application/json"))
         val discarded = CapturedBody.of(HttpBody(byteArrayOf(1), 1, false)).discard()
@@ -28,23 +28,23 @@ class BodyContentTest {
     }
 
     @Test
-    fun `FR-NET-04 내용 없이 잘렸다고 온 바디는 빈 바디와 구분한다`() {
+    fun `FR-NET-04 a body that arrives truncated with no content is distinguished from an empty body`() {
         val body = CapturedBody.of(HttpBody(ByteArray(0), 5_000, truncated = true))
         assertEquals<BodyContent>(BodyContent.NotCaptured, bodyContent(body, headers("application/json")))
     }
 
     @Test
-    fun `FR-NET-11 JSON 바디는 정렬해 보여준다`() {
+    fun `FR-NET-11 JSON bodies are shown formatted`() {
         val expected = json("{\n  \"a\": 1\n}")
         assertEquals<BodyContent>(expected, content("{\"a\":1}", "application/json; charset=utf-8"))
         assertEquals<BodyContent>(expected, content("{\"a\":1}", "application/problem+json"))
-        // 알리지 않았거나 잘못 알렸어도 내용이 JSON이면 정렬한다.
+        // Formatted if the content is JSON, even if undeclared or declared wrongly.
         assertEquals<BodyContent>(expected, content("{\"a\":1}", null))
         assertEquals<BodyContent>(expected, content("\uFEFF{\"a\":1}", "text/plain"))
     }
 
     @Test
-    fun `FR-NET-11 NFR-REL-05 잘못된 JSON은 원문을 보여주고 JSON이라 알린 때만 오류로 표시한다`() {
+    fun `FR-NET-11 NFR-REL-05 invalid JSON shows the original text and is marked as an error only when declared as JSON`() {
         assertEquals<BodyContent>(BodyContent.Text("{oops", TextKind.InvalidJson), content("{oops", "application/json"))
         assertEquals<BodyContent>(BodyContent.Text("{\"a\":", TextKind.InvalidJson), content("{\"a\":", "application/json"))
         assertEquals<BodyContent>(BodyContent.Text("[INFO] started", TextKind.Plain), content("[INFO] started", "text/plain"))
@@ -53,16 +53,16 @@ class BodyContentTest {
     }
 
     @Test
-    fun `FR-NET-04 FR-NET-11 잘린 JSON은 받은 부분까지 정렬하며 끊긴 마지막 글자는 오류가 아니다`() {
+    fun `FR-NET-04 FR-NET-11 truncated JSON is formatted up to what was received and a cut-off last character is not an error`() {
         val data = "{\"name\":\"가".encodeToByteArray()
         val cut = data.copyOf(data.size - 1)
         assertEquals<BodyContent>(json("{\n  \"name\": \""), content(cut, "application/json", truncated = true))
-        // 잘리지 않은 바디의 끊긴 글자는 깨진 것이다.
+        // A cut-off character in a body that was not truncated is broken.
         assertEquals<BodyContent>(BodyContent.Binary("text/plain"), content(cut, "text/plain"))
     }
 
     @Test
-    fun `FR-NET-10 텍스트 바디는 Content-Type의 문자 집합으로 읽는다`() {
+    fun `FR-NET-10 text bodies are read with the Content-Type charset`() {
         val korean = "안녕"
         assertEquals<BodyContent>(BodyContent.Text(korean, TextKind.Plain), content(korean, "text/plain"))
         val latin1 = "café".toByteArray(Charsets.ISO_8859_1)
@@ -72,7 +72,7 @@ class BodyContentTest {
     }
 
     @Test
-    fun `FR-NET-10 텍스트가 아닌 바디는 내용 대신 종류를 알린다`() {
+    fun `FR-NET-10 non-text bodies report their kind instead of content`() {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00)
         assertEquals<BodyContent>(BodyContent.Binary("image/png"), content(png, "image/png"))
         assertEquals<BodyContent>(BodyContent.Binary("application/octet-stream"), content("abc", "application/octet-stream"))
@@ -81,7 +81,7 @@ class BodyContentTest {
     }
 
     @Test
-    fun `FR-NET-10 NFR-REL-05 텍스트라고 알렸어도 압축된 채로 온 바디는 깨진 글자로 보이지 않는다`() {
+    fun `FR-NET-10 NFR-REL-05 a body declared as text but still compressed is not shown as garbled text`() {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write("{\"a\":1}".repeat(100).encodeToByteArray()) }
         assertEquals<BodyContent>(BodyContent.Binary("application/json"), content(out.toByteArray(), "application/json"))
@@ -92,16 +92,16 @@ class BodyContentTest {
     }
 
     @Test
-    fun `NFR-SEC-03 FR-NET-06 가려진 Content-Type은 종류를 알 수 없는 것으로 본다`() {
+    fun `NFR-SEC-03 FR-NET-06 a masked Content-Type is treated as unknown kind`() {
         assertNull(mimeType(listOf(HttpHeader("Content-Type", "<masked>", masked = true))))
         assertEquals("text/html", mimeType(listOf(HttpHeader("CONTENT-TYPE", "Text/HTML; charset=utf-8"))))
         assertNull(mimeType(listOf(HttpHeader("Content-Type", "garbage"))))
     }
 
     @Test
-    fun `NFR-PERF-08 큰 바디는 줄과 길이 상한으로 나눠 그린다`() {
+    fun `NFR-PERF-08 large bodies are drawn split by lines and a length cap`() {
         assertEquals(listOf("ab", "cd", "e", "", "f"), displayLines("abcde\r\n\nf", maxLength = 2))
-        // 보조 문자는 갈라놓지 않는다.
+        // Surrogate pairs are not split.
         assertEquals(listOf("a", "😀"), displayLines("a😀", maxLength = 2))
     }
 }

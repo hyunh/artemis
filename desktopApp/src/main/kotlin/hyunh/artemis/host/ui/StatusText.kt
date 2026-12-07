@@ -8,7 +8,7 @@ import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
 import hyunh.artemis.host.connection.ConnectionState
 
-/** 사용자에게 보일 실패 안내. [cause]는 무엇이 문제인지, [action]은 무엇을 하면 되는지다. */
+/** A failure message shown to the user. [cause] is what went wrong; [action] is what to do about it. */
 data class ProblemMessage(val cause: String, val action: String)
 
 fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
@@ -91,12 +91,13 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
 }
 
 /**
- * 앱이 응답하지 않을 때 가장 흔한 원인. Android 12부터는 백그라운드로 간 앱 프로세스를 시스템이 수 초 안에 정지시킨다.
- * 앱은 살아 있고 연결도 정상이라 사용자가 원인을 짐작하기 어렵다.
+ * The most common cause when the app does not respond. Since Android 12, the system freezes an app process within
+ * seconds of it going to the background. The app is alive and the connection is fine, so the user can hardly guess
+ * the cause.
  */
 private const val BACKGROUND_FROZEN = "앱이 백그라운드에 있으면 Android가 앱을 일시 정지시켜 응답하지 못합니다. 앱을 화면에 띄우세요."
 
-/** 연결 상태 이름. 요구사항이 정한 네 가지 중 하나다. */
+/** The connection state name: one of the four states the requirements define. */
 val ConnectionState.label: String
     get() = when (this) {
         is ConnectionState.Waiting -> "연결 대기"
@@ -113,7 +114,7 @@ val ConnectionState.problem: ConnectionProblem?
         is ConnectionState.Reconnecting -> problem
     }
 
-/** 연결됐거나 마지막으로 연결됐던 앱. */
+/** The connected or last connected app. */
 val ConnectionState.app: AppInfo?
     get() = when (this) {
         is ConnectionState.Waiting -> null
@@ -131,30 +132,33 @@ val DeviceState.label: String
         DeviceState.Unknown -> "알 수 없음"
     }
 
-/** 앱 목록 항목 표기. 같은 앱의 사용자 공간을 구분하도록 사용자 ID를 붙인다. 예: `com.example.app · 사용자 95` */
+/**
+ * The label of an app list item. Appends the user ID so the same app's user spaces can be told apart, e.g.
+ * `com.example.app` followed by a user label with ID 95.
+ */
 val SocketName.label: String get() = "$packageName · 사용자 $userId"
 
 /**
- * 앱 선택 메뉴를 보여줄지. 앱이 하나라도 있으면 보여준다. 기기 선택과 같은 이유로, 고른 앱이 사라져 하나만 남았을 때도
- * 남은 앱을 고를 수 있어야 한다.
+ * Whether to show the app picker. Shown if there is at least one app. For the same reason as the device picker, the
+ * remaining app must be selectable even when the chosen app is gone and only one is left.
  */
 fun showsAppPicker(apps: List<SocketName>): Boolean = apps.isNotEmpty()
 
 /**
- * 앱 버전 표기. 예: `2.3.4 (20304)`. 앱이 `versionName`을 두지 않았으면 이름 없이 `버전 코드 1`처럼 보인다.
- * 그대로 두면 `(1)`만 남아 무엇인지 알아보기 어렵다.
+ * The app version label, e.g. `2.3.4 (20304)`. If the app has no `versionName`, the version code is shown alone with a
+ * "version code" label. Left as is, only `(1)` would remain and it would be hard to tell what it is.
  */
 val AppInfo.versionText: String
     get() = versionName.trim().takeIf { it.isNotEmpty() }?.let { "$it ($versionCode)" } ?: "버전 코드 $versionCode"
 
 /**
- * 기기 선택 메뉴를 보여줄지. 기기가 한 대라도 있으면 보여준다.
+ * Whether to show the device picker. Shown if there is at least one device.
  *
- * 여러 대일 때만 보여주면, 고른 기기가 빠져 한 대만 남았을 때 고른 기기를 기다리는 상태에서 벗어날
- * 방법이 없다. 남은 기기를 고를 수 있어야 한다.
+ * If it were shown only for several devices, then when the chosen device is unplugged and only one remains, there would
+ * be no way out of waiting for the chosen device. The remaining device must be selectable.
  */
 fun showsDevicePicker(devices: List<Device>): Boolean = devices.isNotEmpty()
 
-/** 기기 목록 항목 표기. 쓸 수 없는 기기는 상태를 덧붙인다. */
+/** The label of a device list item. Unusable devices get their state appended. */
 val Device.menuLabel: String
     get() = if (state == DeviceState.Online) displayName else "$displayName — ${state.label}"

@@ -20,10 +20,11 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
 /**
- * 받은 레이아웃 캡처 하나와 그 해석 결과. 화면은 이것만 보고 그린다.
+ * One received layout capture and its decoded result. The screen draws from this alone.
  *
- * @property images [Message.LayoutCapture.windows]와 같은 순서. 스크린샷이 없거나 해석하지 못한 창은 `null`
- * @property notes SDK가 보낸 참고 사항과, Host가 창을 그리지 못한 이유
+ * @property images in the same order as [Message.LayoutCapture.windows]. `null` for a window with no screenshot or
+ *   one that could not be decoded
+ * @property notes notes sent by the SDK, plus why the Host could not draw a window
  */
 class LayoutSnapshot(
     val capture: Message.LayoutCapture,
@@ -33,12 +34,13 @@ class LayoutSnapshot(
 ) {
     companion object {
         /**
-         * 1440×3120 화면 몇 장을 넉넉히 넘는 픽셀 수. 캡처 하나의 모든 창을 합쳐 이만큼(약 256MB)까지만 해석한다.
-         * 손상된 캡처가 창마다 터무니없는 크기를 적어 보내도 Host가 메모리를 다 쓰지 않는다.
+         * A pixel count comfortably above several 1440×3120 screens. Only up to this much (about 256MB) is decoded
+         * across all windows of one capture, so a corrupt capture declaring absurd sizes per window cannot exhaust the
+         * Host's memory.
          */
         const val MAX_TOTAL_PIXELS: Long = 64L * 1024 * 1024
 
-        /** @param maxTotalPixels 모든 창의 스크린샷을 합쳐 해석할 픽셀 수 */
+        /** @param maxTotalPixels the number of pixels to decode across the screenshots of all windows */
         fun of(
             capture: Message.LayoutCapture,
             decoder: ScreenshotDecoder,
@@ -62,18 +64,19 @@ class LayoutSnapshot(
     }
 }
 
-/** 레이아웃 화면의 상태. */
+/** The state of the layout screen. */
 data class LayoutState(val status: CaptureStatus = CaptureStatus.Idle, val snapshot: LayoutSnapshot? = null)
 
 /**
- * 캡처를 요청하고 응답을 받아 마지막 캡처 하나를 메모리에 둔다.
+ * Requests captures, receives the replies, and keeps the last capture in memory.
  *
- * 받는 쪽 함수와 [capture]는 큐에 넣기만 하고 바로 돌아온다. 상태는 [run]을 돌리는 코루틴 하나만 고친다.
- * 스크린샷 해석도 그 코루틴에서 하므로, [run]은 UI 스레드가 아닌 곳에서 돌린다.
+ * The receiving functions and [capture] only enqueue and return right away. State is changed only by the single
+ * coroutine running [run]. Screenshots are decoded on that coroutine too, so run [run] off the UI thread.
  *
- * 마지막 캡처는 연결이 끊겨도 남기고, 다른 앱이나 기기와 연결이 성립하면 버린다.
+ * The last capture is kept when the connection drops, and discarded once a connection to another app or device is
+ * established.
  *
- * @param timeout 요청을 보낸 뒤 응답을 기다리는 시간
+ * @param timeout how long to wait for a reply after sending a request
  */
 class LayoutStore(
     val timeout: Duration = DEFAULT_TIMEOUT,
@@ -91,7 +94,8 @@ class LayoutStore(
 
     override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) = enqueue {
         sender = requests
-        // 지난 세션의 실패(연결 안 됨, 끊김 등)는 새 세션과 상관없으므로 지운다.
+        // Failures from the previous session (not connected, disconnected, etc.) do not apply to the new one, so clear
+        // them.
         this@LayoutStore.requests.reset()
         val next = Triple(device.serial, app.packageName, userId)
         if (source != null && source != next) snapshot = null
@@ -109,7 +113,7 @@ class LayoutStore(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // 해석하지 못한 캡처는 실패로 알린다. 직전 캡처는 그대로 둔다.
+                        // Report a capture that cannot be decoded as a failure. Keep the previous capture.
                         requests.unreadable(e.toString())
                     }
                 }
@@ -123,7 +127,7 @@ class LayoutStore(
         stopTimer()
     }
 
-    /** 지금 화면의 캡처를 요청한다. 이미 기다리는 요청이 있으면 무시한다. */
+    /** Requests a capture of the current screen. Ignored if a request is already pending. */
     fun capture() = enqueue {
         val id = requests.start { sender?.send(it) ?: false } ?: return@enqueue
         timer = launch {
@@ -132,7 +136,7 @@ class LayoutStore(
         }
     }
 
-    /** 취소될 때까지 큐를 처리한다. */
+    /** Processes the queue until cancelled. */
     suspend fun run(): Unit = coroutineScope {
         for (command in queue) {
             try {
@@ -140,8 +144,8 @@ class LayoutStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // 캡처 하나를 처리하지 못해도 Host는 계속 동작하고 다음 캡처를 받는다.
-                System.err.println("Artemis Host: 레이아웃 캡처를 처리하지 못했다: $e")
+                // Even if one capture cannot be processed, the Host keeps running and accepts the next capture.
+                System.err.println("Artemis Host: failed to process layout capture: $e")
             }
             _state.value = LayoutState(requests.status, snapshot)
         }
@@ -157,7 +161,7 @@ class LayoutStore(
     }
 
     companion object {
-        /** SDK의 캡처 상한보다 길다. [LayoutCaptureTimeouts] 참조. */
+        /** Longer than the SDK's capture limit. See [LayoutCaptureTimeouts]. */
         val DEFAULT_TIMEOUT: Duration = LayoutCaptureTimeouts.RESPONSE
     }
 }

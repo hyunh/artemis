@@ -11,7 +11,7 @@ import kotlin.test.assertFailsWith
 class AdbClientTest {
     private val adbPath = Path.of("/sdk/platform-tools/adb")
 
-    /** 받은 명령을 기록하고 정해 둔 결과를 돌려주는 가짜 실행기. */
+    /** A fake runner that records the commands it receives and returns preset results. */
     private class FakeRunner(var result: CommandResult = CommandResult(0, "", "")) : CommandRunner {
         val commands = mutableListOf<List<String>>()
         var failure: IOException? = null
@@ -25,7 +25,7 @@ class AdbClientTest {
     private fun client(runner: CommandRunner, path: Path? = adbPath) = AdbClient(locate = { path }, runner = runner)
 
     @Test
-    fun `FR-CON-01 adb devices 출력에서 기기마다 serial과 상태와 모델을 읽는다`() = runTest {
+    fun `FR-CON-01 reads serial, state and model of each device from adb devices output`() = runTest {
         val output = """
             * daemon not running; starting now at tcp:5037
             * daemon started successfully
@@ -53,13 +53,13 @@ class AdbClientTest {
     }
 
     @Test
-    fun `FR-CON-01 기기가 없으면 빈 목록이다`() = runTest {
+    fun `FR-CON-01 no devices yields an empty list`() = runTest {
         val runner = FakeRunner(CommandResult(0, "List of devices attached\n\n", ""))
         assertEquals(emptyList(), client(runner).devices())
     }
 
     @Test
-    fun `FR-CON-01 forward는 기기를 지정해 abstract 소켓에 잇고 할당된 포트를 돌려준다`() = runTest {
+    fun `FR-CON-01 forward targets the device, connects to the abstract socket and returns the assigned port`() = runTest {
         val runner = FakeRunner(CommandResult(0, "55065\n", ""))
 
         val port = client(runner).forward("emulator-5554", "artemis")
@@ -72,7 +72,7 @@ class AdbClientTest {
     }
 
     @Test
-    fun `FR-CON-01 forward 제거는 기기와 포트를 지정한다`() = runTest {
+    fun `FR-CON-01 removing a forward specifies the device and port`() = runTest {
         val runner = FakeRunner()
         client(runner).removeForward("emulator-5554", 55065)
         assertEquals(
@@ -82,7 +82,7 @@ class AdbClientTest {
     }
 
     @Test
-    fun `FR-CON-06 기기의 unix 소켓 목록에서 listen 중인 abstract 소켓만 읽는다`() = runTest {
+    fun `FR-CON-06 reads only listening abstract sockets from the device unix socket list`() = runTest {
         val output = """
             Num       RefCount Protocol Flags    Type St Inode Path
             0000000000000000: 00000002 00000000 00010000 0001 01 8926025 @artemis_com.example.app_0
@@ -103,7 +103,7 @@ class AdbClientTest {
     }
 
     @Test
-    fun `FR-CON-01 포트를 모르는 포워드는 목록에서 그 기기의 그 소켓으로 가는 것만 찾아 지운다`() = runTest {
+    fun `FR-CON-01 a forward with unknown port is removed by finding only those to that socket on that device in the list`() = runTest {
         val list = """
             R58M123 tcp:55065 localabstract:artemis
             R58M123 tcp:9222 localabstract:chrome_devtools_remote
@@ -132,14 +132,14 @@ class AdbClientTest {
     }
 
     @Test
-    fun `NFR-USE-02 adb가 실패하면 adb가 남긴 메시지를 담아 알린다`() = runTest {
+    fun `NFR-USE-02 an adb failure is reported with the message adb left`() = runTest {
         val runner = FakeRunner(CommandResult(1, "", "error: device 'xyz' not found\n"))
         val e = assertFailsWith<AdbException.CommandFailed> { client(runner).forward("xyz", "artemis") }
         assertEquals("error: device 'xyz' not found", e.message)
     }
 
     @Test
-    fun `NFR-USE-02 해석할 수 없는 출력이나 실행 실패도 adb 실패로 알린다`() = runTest {
+    fun `NFR-USE-02 unparseable output and launch failures are also reported as adb failures`() = runTest {
         val garbage = FakeRunner(CommandResult(0, "something else\n", ""))
         assertFailsWith<AdbException.CommandFailed> { client(garbage).devices() }
         assertFailsWith<AdbException.CommandFailed> { client(FakeRunner(CommandResult(0, "oops", ""))).forward("s", "artemis") }
@@ -150,7 +150,7 @@ class AdbClientTest {
     }
 
     @Test
-    fun `NFR-USE-02 adb를 찾지 못하면 실행하지 않고 NotFound를 알린다`() = runTest {
+    fun `NFR-USE-02 when adb is not found it does not run and reports NotFound`() = runTest {
         val runner = FakeRunner()
         assertFailsWith<AdbException.NotFound> { client(runner, path = null).devices() }
         assertEquals(emptyList(), runner.commands)

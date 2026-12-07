@@ -19,14 +19,14 @@ class NetworkLogTest {
     private val NetworkLog.ids get() = snapshot().map { it.requestId }
 
     @Test
-    fun `FR-NET-07 응답이 아직 없는 요청은 진행 중인 행으로 바로 보인다`() {
+    fun `FR-NET-07 a request without a response yet shows right away as a pending row`() {
         val entry = log().receiveAll(request(1, method = "POST")).snapshot().single()
         assertEquals("POST", entry.method)
         assertEquals(Outcome.Pending, entry.outcome)
     }
 
     @Test
-    fun `FR-NET-07 FR-NET-10 응답은 같은 id의 요청과 짝지어 한 행이 되고 행 순서는 요청 순서다`() {
+    fun `FR-NET-07 FR-NET-10 a response pairs with the request of the same id into one row and rows follow request order`() {
         val requestHeaders = listOf(HttpHeader("Accept", "application/json"))
         val responseHeaders = listOf(HttpHeader("Content-Type", "application/json"))
         val log = log().receiveAll(
@@ -49,13 +49,13 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `FR-NET-05 실패는 사유와 함께 요청의 행에 기록한다`() {
+    fun `FR-NET-05 a failure is recorded with its reason on the request row`() {
         val log = log().receiveAll(request(1), failure(1, "UnknownHostException: nope", durationMs = 3))
         assertEquals(listOf<Outcome>(Outcome.Failed("UnknownHostException: nope", 3)), log.outcomes)
     }
 
     @Test
-    fun `NFR-REL-05 짝이 맞지 않거나 중복된 응답과 네트워크 이벤트가 아닌 메시지는 버린다`() {
+    fun `NFR-REL-05 drops unmatched or duplicate responses and messages that are not network events`() {
         val log = log().receiveAll(
             response(9),
             failure(9),
@@ -70,14 +70,14 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `NFR-REL-05 같은 id의 요청이 또 오면 앞의 행은 중단되고 응답은 뒤의 행과 짝짓는다`() {
+    fun `NFR-REL-05 a repeated request id interrupts the earlier row and the response pairs with the later one`() {
         val log = log().receiveAll(request(1), request(1), response(1))
         assertEquals(Outcome.Interrupted, log.outcomes.first())
         assertIs<Outcome.Completed>(log.outcomes.last())
     }
 
     @Test
-    fun `FR-NET-07 세션이 끝나면 진행 중인 행만 중단으로 바꾼다`() {
+    fun `FR-NET-07 session end turns only pending rows into interrupted`() {
         val log = log().receiveAll(request(1), response(1), request(2))
         log.sessionEnded()
         assertIs<Outcome.Completed>(log.outcomes.first())
@@ -85,8 +85,8 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `FR-CON-07 새 세션의 응답은 이전 세션의 요청과 짝짓지 않는다`() {
-        // 앱이 다시 시작하면 id가 겹친다.
+    fun `FR-CON-07 responses in a new session do not pair with requests from the previous session`() {
+        // Ids overlap when the app restarts.
         val log = log().receiveAll(request(1))
         log.sessionEnded()
         log.sessionStarted("device", "com.example.app")
@@ -95,7 +95,7 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `FR-CON-05 FR-NET-07 같은 앱에 다시 연결하면 목록을 남긴다`() {
+    fun `FR-CON-05 FR-NET-07 reconnecting to the same app keeps the list`() {
         val log = log().receiveAll(request(1), response(1))
         log.sessionEnded()
         log.sessionStarted("device", "com.example.app")
@@ -104,7 +104,7 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `FR-CON-06 FR-NET-07 다른 앱이나 다른 기기에 연결되면 이전 목록을 비운다`() {
+    fun `FR-CON-06 FR-NET-07 connecting to another app or device clears the previous list`() {
         val log = log().receiveAll(request(1))
         log.sessionEnded()
         log.sessionStarted("device", "com.example.other")
@@ -115,7 +115,7 @@ class NetworkLogTest {
         log.sessionStarted("tablet", "com.example.other")
         assertEquals(emptyList(), log.snapshot())
 
-        // 같은 패키지라도 다른 사용자 공간(듀얼 앱, 업무 프로필)의 앱이면 다른 앱이다.
+        // The same package in another user space (dual app, work profile) is a different app.
         log.receive(request(3))
         log.sessionEnded()
         log.sessionStarted("tablet", "com.example.other", userId = 95)
@@ -123,21 +123,21 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `NFR-PERF-08 NFR-REL-04 목록은 10000건까지만 남기고 오래된 것부터 버린다`() {
+    fun `NFR-PERF-08 NFR-REL-04 the list keeps at most 10000 rows dropping the oldest first`() {
         val log = log()
         for (id in 1L..10_002L) log.receive(request(id))
         assertEquals(10_000, log.snapshot().size)
         assertEquals(3L, log.ids.first())
         assertEquals(10_002L, log.ids.last())
 
-        // 버린 요청의 응답이 늦게 와도 아무 일도 없다.
+        // A late response to a dropped request has no effect.
         log.receive(response(1))
         assertEquals(10_000, log.snapshot().size)
         assertTrue(log.outcomes.all { it == Outcome.Pending })
     }
 
     @Test
-    fun `NFR-REL-04 바디 합계가 상한을 넘으면 오래된 행의 바디만 버리고 행과 헤더는 남긴다`() {
+    fun `NFR-REL-04 over the body total cap only bodies of the oldest rows are dropped while rows and headers stay`() {
         val headers = listOf(HttpHeader("Accept", "*/*"))
         val log = log(maxBodyBytes = 10).receiveAll(
             request(1, headers = headers, body = body("aaaa")),
@@ -155,10 +155,10 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `NFR-REL-04 늦게 온 응답 바디도 합계에 넣고 버린 행의 바디는 합계에서 뺀다`() {
+    fun `NFR-REL-04 late response bodies count toward the total and bodies of dropped rows are subtracted`() {
         val log = log(maxEntries = 2, maxBodyBytes = 8)
         log.receiveAll(request(1, body = body("aaaa")), request(2), request(3, body = body("cccc")))
-        // 1번 행은 건수 상한으로 버려졌으므로 남은 바디는 4바이트뿐이라 4바이트를 더 담을 수 있다.
+        // Row 1 was dropped by the row cap, so only 4 bytes of body remain and 4 more bytes fit.
         log.receive(response(3, body = body("dddd")))
         val last = log.snapshot().last()
         assertFalse(last.requestBody!!.discarded)
@@ -170,7 +170,7 @@ class NetworkLogTest {
     }
 
     @Test
-    fun `FR-NET-12 비우면 목록이 비고 비우기 전 요청의 응답은 버린다`() {
+    fun `FR-NET-12 clearing empties the list and drops responses to requests made before clearing`() {
         val log = log(maxBodyBytes = 8).receiveAll(request(1, body = body("aaaaaaaa")))
         log.clear()
         assertEquals(emptyList(), log.snapshot())
@@ -178,7 +178,7 @@ class NetworkLogTest {
         log.receive(response(1))
         assertEquals(emptyList(), log.snapshot())
 
-        // 비우기는 바디 합계도 되돌린다.
+        // Clearing also resets the body total.
         log.receive(request(2, body = body("bbbbbbbb")))
         assertFalse(log.snapshot().single().requestBody!!.discarded)
         assertNull(log.snapshot().single().outcome.takeIf { it != Outcome.Pending })

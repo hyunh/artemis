@@ -14,10 +14,10 @@ import java.util.Locale
 
 private const val NONE = "—"
 
-/** 목록에 그리는 URL의 길이 상한. 전체 URL은 상세 화면에 있다. */
+/** Maximum length of the URL drawn in the list. The full URL is in the details. */
 private const val MAX_ROW_URL = 1_000
 
-/** 목록 한 행에 보일 문자열. */
+/** The strings shown in one list row. */
 data class RowSummary(
     val time: String,
     val method: String,
@@ -51,7 +51,7 @@ val Outcome.durationMs: Long?
         Outcome.Pending, Outcome.Interrupted -> null
     }
 
-/** 상태 아래에 덧붙이는 설명. 설명할 것이 없으면 `null`. */
+/** An explanation added under the status. `null` if there is nothing to explain. */
 val Outcome.explanation: String?
     get() = when (this) {
         Outcome.Pending -> "응답을 기다리는 중입니다."
@@ -77,7 +77,10 @@ fun byteText(bytes: Long): String = when {
     else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1_024.0 * 1_024))
 }
 
-/** 바디의 원래 크기. 알 수 없는데 잘렸으면 받은 크기 이상이라는 것만 안다. 받은 것도 없으면 모른다. */
+/**
+ * The original size of the body. If unknown and truncated, we only know it is at least the received size. If nothing
+ * was received either, it is unknown.
+ */
 val CapturedBody.sizeText: String
     get() = when {
         totalSize != HttpBody.UNKNOWN_SIZE && totalSize >= 0 -> byteText(totalSize)
@@ -86,21 +89,21 @@ val CapturedBody.sizeText: String
         else -> byteText(capturedSize.toLong())
     }
 
-/** 바디 위에 보일 안내. 첫 줄은 크기와 종류다. */
+/** The notice shown above the body. The first line is the size and kind. */
 fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): List<String> = buildList {
     if (body == null) {
         add("바디 없음")
         return@buildList
     }
     add(listOfNotNull(body.sizeText, mimeType).joinToString(" · "))
-    // 하나도 받지 못한 바디는 아래에서 따로 알린다.
+    // A body with nothing received is reported separately below.
     if (body.truncated && body.capturedSize > 0) {
         val captured = byteText(body.capturedSize.toLong())
         if (body.totalSize >= 0) {
             add("잘림: 전체 ${byteText(body.totalSize)} 중 앞 ${captured}만 받았습니다.")
         } else {
-            // 길이를 모르는 바디다. 앱이 끝까지 읽기 전에 닫았거나 바디 상한에 닿은 경우로, SDK도 뒤에 남은 것이
-            // 있었는지 모른다. 잘렸다고 단정하지 않는다.
+            // A body of unknown length: the app closed it before reading to the end, or it hit the body limit, and the
+            // SDK does not know whether anything was left. Do not claim it was truncated.
             add("앞 ${captured}까지 받았습니다. 전체 크기를 알 수 없어 뒤에 내용이 더 있었는지는 모릅니다(앱이 끝까지 읽기 전에 닫았거나 바디 상한에 닿음).")
         }
     }
@@ -120,9 +123,10 @@ fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): Lis
 }
 
 /**
- * 본문에 네트워크 화면을 보일지. 아직 한 번도 연결되지 않았고 보일 목록도 없으면 연결 안내를 보인다.
+ * Whether the main body shows the network screen. If never connected yet and there is no list to show, connection
+ * guidance is shown instead.
  */
 fun showsNetworkScreen(state: ConnectionState, hasEntries: Boolean): Boolean = hasEntries || state.app != null
 
-/** 표시 중인 건수. 필터로 거른 때에는 전체 건수도 함께 보인다. */
+/** The number of rows shown. When filtered, the total count is shown too. */
 fun countText(shown: Int, total: Int, filtered: Boolean): String = if (filtered) "$shown / ${total}건" else "${total}건"

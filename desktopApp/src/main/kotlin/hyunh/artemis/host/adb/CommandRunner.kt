@@ -11,21 +11,23 @@ import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** 외부 명령 하나의 실행 결과. */
+/** The result of running one external command. */
 data class CommandResult(val exitCode: Int, val stdout: String, val stderr: String)
 
-/** 외부 명령을 실행한다. 테스트에서 가짜로 바꿔 adb 없이 출력 해석을 검증한다. */
+/** Runs external commands. Tests replace it with a fake to verify output parsing without adb. */
 fun interface CommandRunner {
-    /** @throws IOException 명령을 시작하지 못했거나 시간 안에 끝나지 않았을 때 */
+    /** @throws IOException if the command could not be started or did not finish in time */
     suspend fun run(command: List<String>): CommandResult
 }
 
 /**
- * [ProcessBuilder]로 실행한다. [timeout] 안에 끝나지 않거나 취소되면 프로세스를 강제 종료한다.
+ * Runs commands with [ProcessBuilder]. Kills the process forcibly if it does not finish within [timeout] or is
+ * cancelled.
  *
- * 명령이 끝나도, 그 명령이 띄운 자식 프로세스가 출력 파이프를 물려받아 열어 두면 출력이 끝나지 않는다. adb
- * 클라이언트가 adb 서버를 띄울 때가 그렇다. 그래서 명령이 끝난 뒤에는 출력을 [outputGrace]만큼만 더 기다리고,
- * 그때까지 읽은 내용으로 결과를 낸다. 명령 자체는 성공했으므로 실패로 보지 않는다.
+ * Even after a command ends, its output does not end if a child process it spawned inherited the output pipe and keeps
+ * it open. That happens when the adb client starts the adb server. So after the command ends we wait only [outputGrace]
+ * more for output and build the result from what has been read by then. The command itself succeeded, so this is not
+ * treated as a failure.
  */
 class ProcessCommandRunner(
     private val timeout: Duration = 10.seconds,
@@ -35,9 +37,9 @@ class ProcessCommandRunner(
         val process = ProcessBuilder(command).start()
         try {
             process.outputStream.close()
-            // 출력 파이프가 차서 프로세스가 멈추지 않도록 stdout·stderr를 따로 읽는다.
-            // 읽기는 블로킹이므로 코루틴 밖(future)에서 하고, 취소 시에는 프로세스를 죽여 읽기를 끝낸다.
-            // 읽은 만큼 버퍼에 쌓아, 출력이 끝나지 않아도 그때까지의 내용을 꺼낼 수 있게 한다.
+            // Read stdout and stderr separately so the process does not stall on a full output pipe. Reads block, so
+            // they run outside the coroutine (in futures); on cancellation, killing the process ends them. Accumulate
+            // what is read in buffers so the content so far can be taken even if the output never ends.
             val executor = Dispatchers.IO.asExecutor()
             val stdout = ByteArrayOutputStream()
             val stderr = ByteArrayOutputStream()
@@ -49,11 +51,12 @@ class ProcessCommandRunner(
                 stdoutDone.await()
                 stderrDone.await()
             }
-            // ByteArrayOutputStream은 동기화되어 있어, 아직 쓰는 중이어도 읽은 데까지 안전하게 꺼낸다.
+            // ByteArrayOutputStream is synchronized, so what has been read can be taken safely even while still
+            // writing.
             CommandResult(exited.exitValue(), stdout.toString(Charsets.UTF_8), stderr.toString(Charsets.UTF_8))
         } finally {
             if (process.isAlive) process.destroyForcibly()
-            // 읽기가 끝나지 않은 채 남았다면 파이프를 닫아 읽기 스레드가 풀려날 수 있게 한다.
+            // If reads are still pending, close the pipes so the reader threads can be released.
             runCatching { process.inputStream.close() }
             runCatching { process.errorStream.close() }
         }

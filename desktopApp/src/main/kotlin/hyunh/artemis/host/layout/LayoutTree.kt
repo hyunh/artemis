@@ -4,15 +4,16 @@ import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.core.WindowCapture
 
-/** 캡처 안의 노드 하나를 가리킨다. 노드 id는 창마다 따로 본다. */
+/** Points to one node in a capture. Node ids are scoped per window. */
 data class NodeRef(val window: Int, val id: Int)
 
 /**
- * 캡처의 창들을 트리로 만든 것. [windows]는 받은 순서(아래 창부터 위 창)다.
+ * The windows of a capture built into trees. [windows] is in the order received (bottom window to top window).
  *
- * SDK가 보낸 목록이 어긋나 있어도 만들 수 있다. 부모가 목록에 없는 노드와, 순환에 걸려 어느 루트에서도
- * 닿지 않는 노드는 그 창의 루트로 올리고 [WindowTree.isDetached]로 표시한다. 같은 id가 다시 나오면 앞의 것만
- * 쓴다. 재귀를 쓰지 않으므로 아무리 깊어도 스택이 넘치지 않는다.
+ * It can be built even if the list from the SDK is inconsistent. A node whose parent is not in the list, and a node
+ * caught in a cycle and unreachable from any root, is promoted to a root of its window and marked with
+ * [WindowTree.isDetached]. If the same id appears again, only the first is used. No recursion is used, so the stack
+ * cannot overflow however deep the tree is.
  */
 class LayoutTree(captured: List<WindowCapture>) {
     val windows: List<WindowTree> = captured.mapIndexed(::WindowTree)
@@ -21,7 +22,7 @@ class LayoutTree(captured: List<WindowCapture>) {
 
     val nodeCount: Int get() = windows.sumOf { it.size }
 
-    /** [ref]의 조상들. 루트가 앞이고 [ref] 자신은 넣지 않는다. */
+    /** The ancestors of [ref], root first. [ref] itself is not included. */
     fun ancestors(ref: NodeRef): List<NodeRef> {
         val window = windows.getOrNull(ref.window) ?: return emptyList()
         val path = ArrayList<NodeRef>()
@@ -34,7 +35,8 @@ class LayoutTree(captured: List<WindowCapture>) {
     }
 
     /**
-     * 화면에 보일 행. 창마다 머리 행 하나와 그 아래 노드들이다. [collapsed]에 든 노드의 자손은 넣지 않는다.
+     * The rows to show: for each window, one header row followed by its nodes. Descendants of nodes in [collapsed] are
+     * left out.
      */
     fun visibleRows(collapsed: Set<NodeRef>): List<TreeRow> = buildList {
         for (window in windows) {
@@ -57,8 +59,8 @@ sealed interface TreeRow {
     data class Window(val index: Int, val title: String) : TreeRow
 
     /**
-     * @property depth 창의 루트가 0
-     * @property detached 부모를 찾지 못했거나 순환에 걸려 루트로 올린 노드
+     * @property depth 0 for a root of the window
+     * @property detached a node promoted to a root because its parent was not found or it was caught in a cycle
      */
     data class Node(
         val ref: NodeRef,
@@ -70,7 +72,7 @@ sealed interface TreeRow {
     ) : TreeRow
 }
 
-/** 창 하나의 트리. */
+/** The tree of one window. */
 class WindowTree(val index: Int, val capture: WindowCapture) {
     private val byId = LinkedHashMap<Int, LayoutNode>()
     private val children = HashMap<Int, MutableList<Int>>()
@@ -80,7 +82,7 @@ class WindowTree(val index: Int, val capture: WindowCapture) {
     private val hidden = HashSet<Int>()
     private val detached = HashSet<Int>()
 
-    /** 루트들. 정상 루트가 앞이고, 루트로 올린 노드가 그 뒤다. */
+    /** The roots. Real roots come first, followed by nodes promoted to roots. */
     val roots: List<Int>
 
     init {
@@ -101,7 +103,8 @@ class WindowTree(val index: Int, val capture: WindowCapture) {
         }
 
         var visitOrder = 0
-        // 루트에서 내려가며 실제로 닿은 간선만 트리에 남긴다. 이미 방문한 노드로 가는 간선은 순환이므로 버린다.
+        // Walk down from the roots and keep only the edges actually reached. An edge to an already visited node is a
+        // cycle and is dropped.
         fun visit(root: Int) {
             val stack = ArrayDeque<Int>()
             stack.addLast(root)
@@ -122,7 +125,7 @@ class WindowTree(val index: Int, val capture: WindowCapture) {
             }
         }
         roots.forEach(::visit)
-        // 남은 것은 순환에 걸린 노드다. 목록에서 먼저 나온 것을 루트로 올려 순환을 끊는다.
+        // What remains is caught in cycles. Promote the one that came first in the list to a root to break the cycle.
         for (id in byId.keys) {
             if (id !in depths) {
                 roots += id
@@ -143,10 +146,10 @@ class WindowTree(val index: Int, val capture: WindowCapture) {
 
     fun depthOf(id: Int): Int = depths[id] ?: 0
 
-    /** 트리를 위에서부터 훑은 순서. 클수록 나중에 그려진다. */
+    /** The order of a top-down walk of the tree. Larger means drawn later. */
     fun orderOf(id: Int): Int = order[id] ?: 0
 
-    /** 자신이나 조상이 보이지 않는 상태(INVISIBLE·GONE)인가. */
+    /** Whether the node or one of its ancestors is not visible (INVISIBLE or GONE). */
     fun isHidden(id: Int): Boolean = id in hidden
 
     fun isDetached(id: Int): Boolean = id in detached

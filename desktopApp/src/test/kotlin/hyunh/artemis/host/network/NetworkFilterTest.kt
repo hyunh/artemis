@@ -29,26 +29,26 @@ class NetworkFilterTest {
     private fun ids(filter: NetworkFilter) = filter.apply(entries).map { it.requestId.toInt() }
 
     @Test
-    fun `FR-NET-09 필터가 비어 있으면 모두 보인다`() {
+    fun `FR-NET-09 an empty filter shows everything`() {
         assertSame(entries, NetworkFilter().apply(entries))
         assertSame(entries, NetworkFilter(url = "  ").apply(entries))
     }
 
     @Test
-    fun `FR-NET-09 URL은 대소문자를 가리지 않는 부분 일치로 검색한다`() {
+    fun `FR-NET-09 URL search is a case-insensitive substring match`() {
         assertEquals(listOf(1, 3), ids(NetworkFilter(url = "users")))
         assertEquals(listOf(3), ids(NetworkFilter(url = " CDN.example ")))
         assertEquals(emptyList(), ids(NetworkFilter(url = "nothing")))
     }
 
     @Test
-    fun `FR-NET-09 메서드는 여러 개를 골라 거를 수 있다`() {
+    fun `FR-NET-09 several methods can be selected to filter`() {
         assertEquals(listOf(2, 4), ids(NetworkFilter(methods = setOf("POST"))))
         assertEquals(listOf(2, 3, 4), ids(NetworkFilter(methods = setOf("POST", "DELETE"))))
     }
 
     @Test
-    fun `FR-NET-09 상태 묶음으로 거르며 중단은 실패에 넣는다`() {
+    fun `FR-NET-09 filters by status group and counts interrupted as failed`() {
         assertEquals(listOf(1), ids(NetworkFilter(statuses = setOf(StatusGroup.Success))))
         assertEquals(listOf(2), ids(NetworkFilter(statuses = setOf(StatusGroup.Redirect))))
         assertEquals(listOf(3, 4), ids(NetworkFilter(statuses = setOf(StatusGroup.ClientError, StatusGroup.ServerError))))
@@ -57,20 +57,20 @@ class NetworkFilterTest {
     }
 
     @Test
-    fun `FR-NET-09 상태 코드는 정확히 일치하는 것을 찾고 상태 묶음과는 OR이다`() {
+    fun `FR-NET-09 status code matches exactly and is ORed with status groups`() {
         assertEquals(listOf(3), ids(NetworkFilter(statusCode = "404")))
         assertEquals(emptyList(), ids(NetworkFilter(statusCode = "40")))
         assertEquals(listOf(1, 3), ids(NetworkFilter(statusCode = "404", statuses = setOf(StatusGroup.Success))))
     }
 
     @Test
-    fun `FR-NET-09 서로 다른 항목은 모두 맞아야 한다`() {
+    fun `FR-NET-09 different fields must all match`() {
         val filter = NetworkFilter(url = "example.com", methods = setOf("POST"), statuses = setOf(StatusGroup.ServerError))
         assertEquals(listOf(4), ids(filter))
     }
 
     @Test
-    fun `FR-NET-09 메서드 선택지는 목록에 나온 것과 골라 둔 것이다`() {
+    fun `FR-NET-09 method choices are those in the list plus those selected`() {
         assertEquals(listOf("DELETE", "GET", "POST"), methodOptions(entries, emptySet()))
         assertEquals(listOf("PUT"), methodOptions(emptyList(), setOf("PUT")))
     }

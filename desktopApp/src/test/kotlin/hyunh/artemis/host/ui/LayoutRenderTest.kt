@@ -27,14 +27,17 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 레이아웃 화면을 화면 밖 장면에 실제로 그려, 그려야만 드러나는 오류(라이브러리 버전 불일치, 그리기 중 예외)가
- * 없는지 확인한다. 화면 내용을 픽셀로 대조하지는 않는다.
+ * Actually draws the layout screen into an offscreen scene to check for errors that only show up when drawing (library
+ * version mismatch, exceptions while drawing). Screen content is not compared pixel by pixel.
  */
 class LayoutRenderTest {
     private val phone = Device("emulator-5554", DeviceState.Online, "Pixel")
     private val app = AppInfo("com.example.app", "1.0", 1, "0.1.0")
 
-    /** 정상 창, 깨진 JPEG 창, 고아·순환 노드, 창 밖 좌표, 절반 해상도 스크린샷이 섞인 캡처. */
+    /**
+     * A capture mixing a normal window, a broken-JPEG window, orphan and cyclic nodes, off-window coordinates and a
+     * half-resolution screenshot.
+     */
     private fun messyCapture() = capture(
         1,
         window(
@@ -42,8 +45,8 @@ class LayoutRenderTest {
             Rect(0, 0, 1080, 2400),
             view(1, 0, Rect(0, 0, 1080, 2400), resourceId = "content"),
             view(2, 1, Rect(100, 100, 900, 900)),
-            view(3, 99, Rect(-5000, -5000, -4000, -4000)), // 부모 없음, 창 밖
-            view(4, 5, Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 10)), // 4 ↔ 5 순환, 터무니없는 좌표
+            view(3, 99, Rect(-5000, -5000, -4000, -4000)), // no parent, outside the window
+            view(4, 5, Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 10)), // 4 ↔ 5 cycle, absurd coordinates
             view(5, 4, Rect(0, 0, 0, 0)),
             compose(6, 1, Rect(200, 1000, 800, 1100), SemanticsAttributes(text = listOf("확인"), testTag = "ok")),
             screenshot = Screenshot(jpeg(540, 1200), 540, 1200, 0.5f),
@@ -66,7 +69,7 @@ class LayoutRenderTest {
     }
 
     @Test
-    fun `FR-GUI-01 FR-LAY-03 FR-LAY-04 NFR-REL-05 손상된 캡처도 레이아웃 화면을 그리고 스크린샷을 눌러 고를 수 있다`() {
+    fun `FR-GUI-01 FR-LAY-03 FR-LAY-04 NFR-REL-05 the layout screen draws even a corrupt capture and nodes can be picked by tapping the screenshot`() {
         val snapshot = LayoutSnapshot.of(messyCapture(), SkiaScreenshotDecoder)
         ImageComposeScene(width = 1400, height = 900).use { scene ->
             scene.setContent {
@@ -86,13 +89,13 @@ class LayoutRenderTest {
                 }
             }
             scene.render()
-            // 스크린샷 영역 여기저기를 누른다. 같은 곳을 두 번 눌러 다음 후보로도 넘어간다.
+            // Tap around the screenshot area. Tapping the same spot twice also moves to the next candidate.
             for ((x, y) in listOf(700f to 400f, 700f to 400f, 690f to 600f, 1000f to 850f, 360f to 200f)) scene.click(x, y)
         }
     }
 
     @Test
-    fun `FR-GUI-01 FR-LAY-01 캡처가 없을 때와 실패했을 때도 그린다`() {
+    fun `FR-GUI-01 FR-LAY-01 draws when there is no capture and when it failed`() {
         for (layout in listOf(
             LayoutState(),
             LayoutState(CaptureStatus.Pending(1)),

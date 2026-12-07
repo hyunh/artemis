@@ -3,9 +3,12 @@ package hyunh.artemis.host.adb
 import java.io.IOException
 import java.nio.file.Path
 
-/** `adb devices`가 보고하는 기기 하나. */
+/** One device as reported by `adb devices`. */
 data class Device(val serial: String, val state: DeviceState, val model: String? = null) {
-    /** 화면에 보일 이름. 모델명을 알면 함께 쓴다. 무선 연결은 긴 serial 대신 기기 serial과 "무선"을 보인다. */
+    /**
+     * The name shown on screen. Includes the model name when known. A wireless connection shows the device serial and a
+     * wireless marker instead of the long serial.
+     */
     val displayName: String
         get() {
             val id = wirelessLabel(serial) ?: serial
@@ -14,11 +17,12 @@ data class Device(val serial: String, val state: DeviceState, val model: String?
 }
 
 /**
- * 무선 adb 연결의 serial이면 보일 이름. 아니면 `null`.
+ * The name to show if [serial] belongs to a wireless adb connection; otherwise `null`.
  *
- * - 무선 디버깅(Android 11+)은 mDNS 이름을 serial로 쓴다: `adb-<기기 serial>-<임의 문자>._adb-tls-connect._tcp`.
- *   기기 serial만 남긴다
- * - `adb tcpip`/`adb connect`로 붙인 연결은 `<주소>:<포트>`다. 그대로 두고 무선임만 덧붙인다
+ * - Wireless debugging (Android 11+) uses an mDNS name as the serial:
+ *   `adb-<device serial>-<random chars>._adb-tls-connect._tcp`. Only the device serial is kept
+ * - A connection made with `adb tcpip`/`adb connect` is `<address>:<port>`. It is kept as is, with only the wireless
+ *   marker appended
  */
 internal fun wirelessLabel(serial: String): String? {
     MDNS_SERIAL.matchEntire(serial)?.let { return "${it.groupValues[1]}, 무선" }
@@ -30,43 +34,43 @@ private val MDNS_SERIAL = Regex("""adb-(.+)-[^-]+\._adb-tls-connect\._tcp\.?""")
 private val TCP_SERIAL = Regex("""[\w.\-\[\]:]+:\d+""")
 
 enum class DeviceState {
-    /** 정상 연결 (`device`). */
+    /** Connected normally (`device`). */
     Online,
 
-    /** 기기에서 이 PC의 USB 디버깅을 아직 허용하지 않았다. */
+    /** The device has not yet allowed USB debugging from this PC. */
     Unauthorized,
 
     Offline,
 
-    /** PC 쪽 USB 접근 권한이 없다 (주로 Linux udev 규칙). */
+    /** The PC lacks USB access permission (usually Linux udev rules). */
     NoPermissions,
 
     Unknown,
 }
 
-/** adb 호출 실패. */
+/** An adb call failed. */
 sealed class AdbException(message: String) : Exception(message) {
-    /** adb 실행 파일을 찾지 못했다. */
+    /** The adb executable was not found. */
     class NotFound : AdbException("adb를 찾지 못했다")
 
-    /** adb가 실패했거나 출력을 해석할 수 없다. [message]에 adb가 남긴 내용을 담는다. */
+    /** adb failed or its output could not be parsed. [message] holds what adb reported. */
     class CommandFailed(message: String) : AdbException(message)
 }
 
-/** Host가 쓰는 adb 기능. 테스트에서 가짜로 바꿔 기기 없이 연결 로직을 검증한다. */
+/** The adb features the Host uses. Tests replace it with a fake to verify connection logic without a device. */
 interface Adb {
     /** @throws AdbException */
     suspend fun devices(): List<Device>
 
     /**
-     * [serial] 기기에서 접속을 기다리고 있는 abstract 소켓의 이름들(앞의 `@` 없이).
+     * Names of the abstract sockets waiting for connections on device [serial] (without the leading `@`).
      *
      * @throws AdbException
      */
     suspend fun listeningSockets(serial: String): List<String>
 
     /**
-     * PC의 빈 TCP 포트를 기기의 abstract 소켓 [socketName]에 잇고 그 포트를 돌려준다.
+     * Connects a free TCP port on the PC to the device's abstract socket [socketName] and returns that port.
      *
      * @throws AdbException
      */
@@ -76,8 +80,9 @@ interface Adb {
     suspend fun removeForward(serial: String, port: Int)
 
     /**
-     * [serial] 기기의 abstract 소켓 [socketName]으로 가는 포워드를 모두 지운다. 포트를 모르는 포워드(만들다 취소되어
-     * 포트를 받지 못한 것)를 치울 때 쓴다. 다른 기기나 다른 소켓으로 가는 포워드는 건드리지 않는다.
+     * Removes all forwards to the abstract socket [socketName] on device [serial]. Used to clean up forwards whose port
+     * is unknown (cancelled while being created, before the port was received). Forwards to other devices or other
+     * sockets are left alone.
      *
      * @throws AdbException
      */
@@ -85,10 +90,10 @@ interface Adb {
 }
 
 /**
- * [CommandRunner]로 adb를 실행하는 [Adb].
+ * An [Adb] that runs adb through a [CommandRunner].
  *
- * adb 위치는 호출할 때마다 [locate]로 다시 찾는다. Host가 떠 있는 동안 사용자가 adb를 설치해도
- * 재시작 없이 이어진다.
+ * The adb location is looked up again with [locate] on every call, so if the user installs adb while the Host is
+ * running, it carries on without a restart.
  */
 class AdbClient(
     private val locate: () -> Path?,
@@ -132,8 +137,8 @@ class AdbClient(
 }
 
 /**
- * 기기의 `/proc/net/unix`에서 접속을 기다리는(listen) abstract 소켓의 이름을 읽는다. Chrome DevTools가 기기의 브라우저를
- * 찾는 방식과 같다.
+ * Reads the names of listening abstract sockets from the device's `/proc/net/unix`. This is the same way Chrome
+ * DevTools finds browsers on a device.
  *
  * ```
  * Num       RefCount Protocol Flags    Type St Inode Path
@@ -141,8 +146,8 @@ class AdbClient(
  * 0000000000000000: 00000003 00000000 00000000 0001 03 8926100 @artemis_com.example.app_0
  * ```
  *
- * `Flags`의 `__SO_ACCEPTCON`(0x10000)이 켜진 줄이 listen 중인 소켓이다. 같은 이름의 접속된 소켓(둘째 줄)은 뺀다.
- * abstract 이름은 `@`로 시작한다. 경로가 없거나 해석할 수 없는 줄은 건너뛴다.
+ * A line with `__SO_ACCEPTCON` (0x10000) set in `Flags` is a listening socket. A connected socket with the same name
+ * (second line) is excluded. Abstract names start with `@`. Lines without a path or that cannot be parsed are skipped.
  */
 internal fun parseListeningSockets(output: String): List<String> = output.lineSequence()
     .mapNotNull { line ->
@@ -155,14 +160,15 @@ internal fun parseListeningSockets(output: String): List<String> = output.lineSe
     .distinct()
     .toList()
 
-/** `/proc/net/unix`의 `Flags`에서 listen 중임을 뜻하는 비트. */
+/** The bit in `/proc/net/unix` `Flags` that marks a listening socket. */
 private const val SO_ACCEPTCON = 0x10000L
 
-/** `adb forward --list`의 한 줄. PC 쪽이 TCP 포트인 것만 담는다. */
+/** One line of `adb forward --list`. Holds only forwards whose PC side is a TCP port. */
 internal data class Forward(val serial: String, val port: Int, val remote: String)
 
 /**
- * `adb forward --list`의 출력을 해석한다. 한 줄이 `<serial> tcp:<port> <기기 쪽>`이다. 해석할 수 없는 줄은 건너뛴다.
+ * Parses the output of `adb forward --list`. Each line is `<serial> tcp:<port> <device side>`. Lines that cannot be
+ * parsed are skipped.
  *
  * ```
  * R58M123 tcp:55065 localabstract:artemis
@@ -177,7 +183,7 @@ internal fun parseForwards(output: String): List<Forward> = output.lines().mapNo
 }
 
 /**
- * `adb devices -l`의 출력을 해석한다.
+ * Parses the output of `adb devices -l`.
  *
  * ```
  * List of devices attached
@@ -185,7 +191,8 @@ internal fun parseForwards(output: String): List<Forward> = output.lines().mapNo
  * R58M123                unauthorized usb:1-1 transport_id:3
  * ```
  *
- * adb 서버가 막 시작될 때 머리줄 앞에 `* daemon …` 줄이 섞일 수 있어, 머리줄 뒤만 읽는다.
+ * When the adb server has just started, `* daemon …` lines may appear before the header, so only lines after the
+ * header are read.
  */
 internal fun parseDevices(output: String): List<Device> {
     val lines = output.lines()

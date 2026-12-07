@@ -22,7 +22,7 @@ class LayoutTreeTest {
         }
 
     @Test
-    fun `FR-LAY-05 FR-LAY-08 평평한 노드 목록으로 창마다 루트가 있는 트리를 만든다`() {
+    fun `FR-LAY-05 FR-LAY-08 builds a tree with roots per window from a flat node list`() {
         val tree = LayoutTree(
             listOf(
                 window("Main", SCREEN, view(1, 0, box), view(2, 1, box), view(3, 2, box), view(4, 1, box)),
@@ -36,7 +36,7 @@ class LayoutTreeTest {
     }
 
     @Test
-    fun `FR-LAY-05 접은 노드의 자손은 행에 보이지 않는다`() {
+    fun `FR-LAY-05 descendants of a collapsed node are not in the rows`() {
         val tree = LayoutTree(listOf(window("Main", SCREEN, view(1, 0, box), view(2, 1, box), view(3, 2, box), view(4, 1, box))))
         assertEquals(listOf("[Main]", "1", "  2", "  4"), tree.outline(setOf(NodeRef(0, 2))))
         val row = tree.nodeRows(setOf(NodeRef(0, 2))).first { it.ref.id == 2 }
@@ -46,20 +46,20 @@ class LayoutTreeTest {
     }
 
     @Test
-    fun `NFR-REL-05 부모가 목록에 없는 노드는 루트로 올려 표시한다`() {
+    fun `NFR-REL-05 a node whose parent is missing is promoted to a root and marked`() {
         val tree = LayoutTree(listOf(window("Main", SCREEN, view(1, 0, box), view(2, 99, box), view(3, 2, box))))
         assertEquals(listOf("[Main]", "1", "2!", "  3"), tree.outline())
     }
 
     @Test
-    fun `NFR-REL-05 순환하는 노드는 끊어서 모든 노드를 한 번씩만 보인다`() {
+    fun `NFR-REL-05 cycles are broken so every node appears exactly once`() {
         val tree = LayoutTree(
             listOf(
                 window(
                     "Main",
                     SCREEN,
                     view(1, 0, box),
-                    view(5, 5, box), // 자기 자신이 부모
+                    view(5, 5, box), // its own parent
                     view(2, 3, box), // 2 → 3 → 2
                     view(3, 2, box),
                     view(4, 3, box),
@@ -71,13 +71,13 @@ class LayoutTreeTest {
     }
 
     @Test
-    fun `NFR-REL-05 같은 id가 다시 나오면 앞의 노드만 쓴다`() {
+    fun `NFR-REL-05 a repeated id uses only the first node`() {
         val tree = LayoutTree(listOf(window("Main", SCREEN, view(1, 0, box, name = "First"), view(1, 0, box, name = "Second"))))
         assertEquals(listOf("First"), tree.nodeRows().map { it.node.name })
     }
 
     @Test
-    fun `NFR-REL-05 아주 깊은 트리도 스택이 넘치지 않는다`() {
+    fun `NFR-REL-05 a very deep tree does not overflow the stack`() {
         val depth = 100_000
         val nodes = (1..depth).map { view(it, if (it == 1) LayoutNode.NO_PARENT else it - 1, box) }
         val tree = LayoutTree(listOf(window("Main", SCREEN, *nodes.toTypedArray())))
@@ -88,7 +88,7 @@ class LayoutTreeTest {
     }
 
     @Test
-    fun `FR-LAY-05 노드가 없는 창도 머리 행은 보인다`() {
+    fun `FR-LAY-05 a window without nodes still shows its header row`() {
         val tree = LayoutTree(listOf(window("Empty", SCREEN)))
         assertEquals(listOf("[Empty]"), tree.outline())
         assertEquals(null, tree.node(NodeRef(0, 1)))

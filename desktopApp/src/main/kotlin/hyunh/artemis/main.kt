@@ -25,7 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
-/** 핸드셰이크에서 SDK에 알리는 Host 자신의 버전. */
+/** The Host's own version, reported to the SDK during the handshake. */
 const val HOST_VERSION = "0.1.0"
 
 fun main() {
@@ -39,18 +39,18 @@ fun main() {
         hostVersion = HOST_VERSION,
         listener = SessionListener.of(network, layout),
     )
-    // 연결 루프는 스스로 예외를 삼키지만, 만에 하나 새어 나와도 Host가 죽지 않도록 여기서 받는다.
+    // The connection loop swallows its own exceptions, but catch anything that slips out here so the Host does not die.
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
-            System.err.println("Artemis Host: 처리되지 않은 오류: $e")
+            System.err.println("Artemis Host: unhandled error: $e")
         },
     )
     scope.launch { network.run() }
-    // 스크린샷 해석을 UI 스레드 밖에서 하도록 Default 디스패처에서 돌린다.
+    // Run on the Default dispatcher so screenshots are decoded off the UI thread.
     scope.launch { layout.run() }
     val connection = scope.launch { controller.run() }
 
-    // 창을 닫을 때와 프로세스가 신호로 끝날 때 모두, 걸어 둔 adb forward를 지운다.
+    // Remove the adb forward we set up, both when the window closes and when the process ends on a signal.
     val shutDown = AtomicBoolean(false)
     val shutdown = {
         if (shutDown.compareAndSet(false, true)) {

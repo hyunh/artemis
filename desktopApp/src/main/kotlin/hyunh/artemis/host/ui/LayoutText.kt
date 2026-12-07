@@ -11,13 +11,13 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
-/** 속성 패널의 묶음 하나. */
+/** One section of the property panel. */
 data class PropertySection(val title: String, val rows: List<Pair<String, String>>)
 
 /**
- * 노드의 속성 패널 내용. 길이는 px로 쓰고, [density]가 쓸 수 있는 값이면 dp도 함께 쓴다.
+ * The property panel content of a node. Lengths are written in px, with dp alongside when [density] is usable.
  *
- * @param window 노드가 든 창의 제목
+ * @param window the title of the window containing the node
  */
 fun propertySections(node: LayoutNode, window: String, density: Float): List<PropertySection> = buildList {
     val dp = Dp(density)
@@ -74,7 +74,7 @@ fun propertySections(node: LayoutNode, window: String, density: Float): List<Pro
     }
 }
 
-/** 트리의 한 행에 보일 이름. View는 리소스 id를, Compose는 testTag나 글자를 덧붙인다. */
+/** The name shown in a tree row. Views append the resource id; Compose nodes append the testTag or text. */
 fun nodeLabel(node: LayoutNode): String {
     val detail = node.view?.resourceId?.let { "#$it" }
         ?: node.semantics?.testTag?.let { "[$it]" }
@@ -85,10 +85,10 @@ fun nodeLabel(node: LayoutNode): String {
 
 private const val LABEL_TEXT_LIMIT = 40
 
-/** 캡처를 기다리는 중의 안내. */
+/** The message shown while waiting for a capture. */
 const val CAPTURE_PENDING_TEXT = "캡처를 기다리는 중…"
 
-/** 캡처하지 못했을 때의 원인과 다음 조치. */
+/** The cause and next step when a capture failed. */
 fun CaptureFailure.toMessage(timeout: Duration): ProblemMessage = when (this) {
     CaptureFailure.NotConnected -> ProblemMessage(
         "앱과 연결되어 있지 않아 캡처할 수 없습니다.",
@@ -112,13 +112,13 @@ fun CaptureFailure.toMessage(timeout: Duration): ProblemMessage = when (this) {
     )
 }
 
-/** 초 단위. 소수 첫째 자리까지 쓰고, 정수면 소수점을 쓰지 않는다. */
+/** In seconds, to one decimal place; whole numbers have no decimal point. */
 private fun secondsText(duration: Duration): String = dpText(duration.inWholeMilliseconds / 1000f)
 
 private const val FROZEN_HINT =
     "앱이 백그라운드에 있으면 시스템이 프로세스를 정지시켰을 수 있습니다. 앱을 화면에 띄운 뒤 다시 캡처하세요."
 
-/** 캡처 한 줄 요약: 시각 · 창 수 · 노드 수. */
+/** One-line capture summary: time · window count · node count. */
 fun LayoutSnapshot.summary(zone: ZoneId = ZoneId.systemDefault()): String =
     "${timeText(capture.capturedAtMs, zone)} 캡처 · 창 ${capture.windows.size}개 · 노드 ${tree.nodeCount}개"
 
@@ -129,14 +129,14 @@ private val Visibility.label: String
         Visibility.Gone -> "GONE"
     }
 
-/** px 값을 "48px (16dp)"처럼 쓴다. 밀도가 0 이하이거나 수가 아니면 px만 쓴다. */
+/** Writes a px value like "48px (16dp)". Only px if the density is zero or less, or not a number. */
 private class Dp(density: Float) {
     private val density = density.takeIf { it.isFinite() && it > 0f }
 
     fun pair(x: Int, y: Int) = list(x, y)
 
     fun size(rect: Rect): String {
-        // SDK가 터무니없는 좌표를 보내도 넘치지 않도록 Long으로 뺀다.
+        // Subtract as Long so absurd coordinates from the SDK cannot overflow.
         val values = listOf(rect.right.toLong() - rect.left, rect.bottom.toLong() - rect.top)
         return withDp("${values.joinToString(" × ")}px", values, " × ")
     }
@@ -152,7 +152,7 @@ private class Dp(density: Float) {
     }
 }
 
-/** 소수 첫째 자리까지. 정수면 소수점을 쓰지 않는다. */
+/** To one decimal place; whole numbers have no decimal point. */
 internal fun dpText(value: Float): String {
     val tenths = (value * 10).roundToInt()
     return if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10.0}"
