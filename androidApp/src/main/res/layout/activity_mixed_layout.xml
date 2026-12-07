@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  View와 Compose를 섞은 레이아웃 시나리오 화면.
-  View 계층 안에 ComposeView가 있고, 그 Compose 안에 다시 View(AndroidView)가 들어간다.
+  Layout scenario screen mixing View and Compose.
+  A ComposeView sits inside the View hierarchy, and a View (AndroidView) sits inside that Compose again.
 -->
-<!-- fitsSystemWindows가 시스템 바 여백으로 padding을 덮어쓰므로, 화면 여백은 안쪽 LinearLayout에 둔다. -->
+<!--
+  fitsSystemWindows overwrites padding with the system bar insets, so the screen padding goes on the inner LinearLayout.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/mixed_root"

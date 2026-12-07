@@ -4,20 +4,23 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 레이아웃 캡처의 시간 약속. SDK와 Host가 함께 쓴다.
+ * Timing contract for layout capture, shared by the SDK and the Host.
  *
- * Host가 SDK보다 먼저 포기하면, SDK가 제한 시간 안에 정상으로 보낸 캡처를 Host가 버리게 된다. 그사이 다시 요청하면
- * SDK는 아직 캡처 중이라 거부한다. 그래서 Host의 대기 시간을 SDK의 상한보다 길게 둔다.
+ * If the Host gives up before the SDK does, it discards a capture the SDK sent successfully within its time limit, and
+ * a new request made in the meantime is rejected because the SDK is still capturing. So the Host's wait is kept longer
+ * than the SDK's limit.
  */
 object LayoutCaptureTimeouts {
-    /** SDK가 캡처 하나에 쓰는 최대 시간. 넘으면 실패로 답한다. */
+    /** Maximum time the SDK spends on one capture. Beyond it, the SDK replies with a failure. */
     val CAPTURE: Duration = 10.seconds
 
-    /** Host가 요청을 보낸 뒤 응답을 기다리는 시간. SDK의 상한에 응답을 전송하는 여유를 더했다. */
+    /**
+     * How long the Host waits for a reply after sending a request: the SDK's limit plus headroom to transmit the reply.
+     */
     val RESPONSE: Duration = CAPTURE + 3.seconds
 }
 
-/** 화면 위의 사각형. 화면 기준 픽셀. */
+/** A rectangle on the screen, in screen pixels. */
 data class Rect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val width: Int get() = right - left
     val height: Int get() = bottom - top
@@ -25,7 +28,7 @@ data class Rect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     fun contains(x: Int, y: Int): Boolean = x in left until right && y in top until bottom
 }
 
-/** 상하좌우 여백. 픽셀. */
+/** Left, top, right and bottom insets, in pixels. */
 data class Insets(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     companion object {
         val ZERO = Insets(0, 0, 0, 0)
@@ -33,11 +36,11 @@ data class Insets(val left: Int, val top: Int, val right: Int, val bottom: Int) 
 }
 
 /**
- * 창 하나의 캡처.
+ * Capture of a single window.
  *
- * @property title 예: 액티비티 클래스 이름, "Dialog"
- * @property screenshot 찍지 못했으면 `null`
- * @property nodes 부모가 자식보다 먼저 나온다
+ * @property title For example, the activity class name or "Dialog"
+ * @property screenshot `null` if it could not be taken
+ * @property nodes Parents come before their children
  */
 data class WindowCapture(
     val title: String,
@@ -47,28 +50,28 @@ data class WindowCapture(
 )
 
 /**
- * 창의 스크린샷.
+ * Screenshot of a window.
  *
- * @property scale 화면 픽셀 대비 배율. 절반 해상도로 찍었으면 0.5
+ * @property scale Scale relative to screen pixels; 0.5 if taken at half resolution
  */
 class Screenshot(val jpeg: ByteArray, val width: Int, val height: Int, val scale: Float) {
-    // ByteArray는 내용이 아니라 참조로 비교되므로 data class 대신 직접 구현한다.
+    // ByteArray compares by reference, not content, so implement these by hand instead of using a data class.
     override fun equals(other: Any?): Boolean =
         other is Screenshot && jpeg.contentEquals(other.jpeg) && width == other.width && height == other.height && scale == other.scale
 
     override fun hashCode(): Int = ((jpeg.contentHashCode() * 31 + width) * 31 + height) * 31 + scale.hashCode()
 
-    override fun toString(): String = "Screenshot(${width}x$height, ${jpeg.size}바이트, scale=$scale)"
+    override fun toString(): String = "Screenshot(${width}x$height, ${jpeg.size} bytes, scale=$scale)"
 }
 
 /**
- * 트리의 노드 하나. 트리는 평평한 목록과 [parentId]로 나타낸다.
+ * A single node of the tree. The tree is represented as a flat list plus [parentId].
  *
- * @property id 캡처 안에서 하나. 0은 쓰지 않는다
- * @property parentId 0이면 창의 루트
- * @property name View는 클래스 단순 이름, Compose는 역할이나 "Node"
- * @property view [kind]가 [NodeKind.View]일 때의 속성
- * @property semantics [kind]가 [NodeKind.Compose]일 때의 속성
+ * @property id Unique within a capture. 0 is never used
+ * @property parentId 0 if this is the root of the window
+ * @property name The simple class name for a View; the role or "Node" for Compose
+ * @property view Attributes when [kind] is [NodeKind.View]
+ * @property semantics Attributes when [kind] is [NodeKind.Compose]
  */
 data class LayoutNode(
     val id: Int,
@@ -87,11 +90,11 @@ data class LayoutNode(
 enum class NodeKind { View, Compose }
 
 /**
- * View의 속성.
+ * Attributes of a View.
  *
- * @property resourceId 리소스 id 이름. 없으면 `null`
- * @property margin `MarginLayoutParams`가 아니면 `null`
- * @property background 단색이면 "#AARRGGBB", 그 밖에는 Drawable 클래스 이름. 없으면 `null`
+ * @property resourceId Resource id name, or `null` if none
+ * @property margin `null` unless the layout params are `MarginLayoutParams`
+ * @property background "#AARRGGBB" for a solid color, otherwise the Drawable class name; `null` if none
  */
 data class ViewAttributes(
     val className: String,
@@ -106,9 +109,9 @@ data class ViewAttributes(
 enum class Visibility { Visible, Invisible, Gone }
 
 /**
- * Compose 노드의 semantics.
+ * Semantics of a Compose node.
  *
- * @property properties 위에 없는 semantics 속성 (이름 to 값)
+ * @property properties Semantics properties not covered above (name to value)
  */
 data class SemanticsAttributes(
     val text: List<String> = emptyList(),

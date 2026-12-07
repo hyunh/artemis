@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import hyunh.artemis.sdk.Artemis
 
-/** 레이아웃 시나리오 화면으로 가는 버튼들. 화면을 띄운 뒤 Host에서 캡처한다. */
+/** Buttons leading to the layout scenario screens. Open a screen, then capture it from the Host. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LayoutSection() {
@@ -37,7 +37,8 @@ fun LayoutSection() {
         }
     }
 
-    // 설정 API의 레이아웃 스위치(SMP-NET-07과 같은 확인). 끄면 Host의 캡처가 꺼져 있다는 사유로 실패한다.
+    // Layout switch of the configuration API (same check as SMP-NET-07). When off, Host captures fail with a disabled
+    // reason.
     var capture by remember { mutableStateOf(true) }
     Row(
         modifier = Modifier.fillMaxWidth(),

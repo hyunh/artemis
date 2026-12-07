@@ -52,10 +52,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /**
- * Compose만으로 된 레이아웃 시나리오 화면.
+ * Layout scenario screen built with Compose only.
  *
- * semantics 표본(contentDescription, testTag, role, 병합), 목록 위에 겹친 FAB, 아주 작은 요소, 스크롤로 밖에 나간
- * 요소를 보여 주고, 별도 창(Dialog, ModalBottomSheet, DropdownMenu)을 띄울 수 있다.
+ * Shows semantics samples (contentDescription, testTag, role, merging), a FAB overlapping a list, tiny elements and
+ * elements scrolled out of view, and can open separate windows (Dialog, ModalBottomSheet, DropdownMenu).
  */
 class ComposeLayoutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,7 +80,7 @@ private fun ComposeLayoutScreen() {
 
     Scaffold(
         floatingActionButton = {
-            // 목록 위에 겹쳐 그려지는 요소. 아래 행과 영역이 겹친다.
+            // An element drawn over the list. Its area overlaps the rows below.
             FloatingActionButton(onClick = {}, modifier = Modifier.testTag("fab")) {
                 Text("+")
             }
@@ -138,7 +138,7 @@ private fun ComposeLayoutScreen() {
     }
 }
 
-/** contentDescription·testTag·role·stateDescription·heading과, 자손을 병합하는 노드의 표본. */
+/** Samples of contentDescription, testTag, role, stateDescription, heading, and nodes that merge their descendants. */
 @Composable
 private fun SemanticsSamples() {
     var checked by remember { mutableStateOf(true) }
@@ -152,7 +152,7 @@ private fun SemanticsSamples() {
         Text("Semantics", style = MaterialTheme.typography.titleMedium)
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 그림 대신 색 상자. contentDescription만 있고 글자는 없다.
+            // A colored box in place of an image. It has only a contentDescription and no text.
             Box(
                 Modifier
                     .size(40.dp)
@@ -162,7 +162,7 @@ private fun SemanticsSamples() {
             Text("testTag = greeting", modifier = Modifier.testTag("greeting"))
         }
 
-        // 행 전체가 하나의 체크박스로 병합된다(toggleable은 자손을 병합한다).
+        // The whole row merges into a single checkbox (toggleable merges its descendants).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -183,7 +183,7 @@ private fun SemanticsSamples() {
             Text("Switch with stateDescription")
         }
 
-        // 버튼 안의 글자는 버튼에 병합된다.
+        // The text inside the button merges into the button.
         Button(onClick = {}, modifier = Modifier.testTag("merged_button")) { Text("Merged button") }
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -200,7 +200,7 @@ private fun SemanticsSamples() {
     }
 }
 
-/** 형제끼리 겹친 상자와 1dp짜리 아주 작은 상자. */
+/** Sibling boxes that overlap and a tiny 1dp box. */
 @Composable
 private fun OverlapAndTiny() {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,7 +237,7 @@ private fun OverlapAndTiny() {
     }
 }
 
-/** 가로로 스크롤되는 줄. 오른쪽 항목은 화면 밖에 있지만 컴포지션에는 남아 있다. */
+/** A horizontally scrolling row. Items on the right are off screen but remain in the composition. */
 @Composable
 private fun ScrolledOutRow() {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -15,7 +15,7 @@ import hyunh.artemis.core.ViewAttributes
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.core.WindowCapture
 
-/** core의 [Message]를 `.proto`의 [Envelope]로 직렬화한다. SDK와 Host가 같은 인스턴스를 쓴다. */
+/** Serializes core's [Message] into the `.proto` [Envelope]. The SDK and the Host use the same instance. */
 object ProtobufMessageCodec : MessageCodec {
     override fun encode(message: Message): ByteArray = when (message) {
         is Message.HostHello -> envelope {
@@ -79,7 +79,7 @@ object ProtobufMessageCodec : MessageCodec {
         Message.Unknown -> throw IllegalArgumentException("Message.Unknown은 받은 메시지를 나타낼 뿐 보낼 수 없다")
     }.toByteArray()
 
-    /** @throws com.google.protobuf.InvalidProtocolBufferException 해석할 수 없는 바이트일 때 */
+    /** @throws com.google.protobuf.InvalidProtocolBufferException if the bytes cannot be decoded */
     override fun decode(bytes: ByteArray): Message {
         val envelope = Envelope.parseFrom(bytes)
         return when (envelope.payloadCase) {
@@ -122,7 +122,7 @@ object ProtobufMessageCodec : MessageCodec {
             Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED -> with(envelope.layoutCaptureFailed) {
                 Message.LayoutCaptureFailed(requestId, reason)
             }
-            // 새 버전의 상대가 추가한 payload. 하위 호환 규칙에 따라 무시할 수 있게 넘긴다.
+            // A payload added by a newer peer. Passed on so it can be ignored, per the backward-compatibility rule.
             Envelope.PayloadCase.PAYLOAD_NOT_SET, null -> Message.Unknown
         }
     }
@@ -152,7 +152,7 @@ object ProtobufMessageCodec : MessageCodec {
 
     private fun hyunh.artemis.proto.HttpBody.toDomain() = HttpBody(data.toByteArray(), totalSize, truncated)
 
-    // --- 레이아웃. proto3의 문자열은 비울 수 없으므로 "없음"은 빈 문자열로 주고받는다.
+    // --- Layout. proto3 strings cannot be absent, so "none" is exchanged as an empty string.
 
     private fun WindowCapture.toProto() = windowCapture {
         title = this@toProto.title

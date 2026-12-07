@@ -51,12 +51,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 앱의 모든 프로세스를 종료한다. 태스크를 먼저 정리해 최근 앱 목록에서 복원되지 않게 하고,
-     * 다시 띄우는 것은 사용자가 런처에서 한다. 앱이 꺼진 상태와 재실행 후 재연결을 Host에서
-     * 확인하기 위한 것이다.
+     * Kills all of the app's processes. The task is removed first so it is not restored from the recents list, and
+     * relaunching is left to the user via the launcher. This is for checking, on the Host, the app-stopped state and
+     * reconnection after a relaunch.
      *
-     * 보조 프로세스까지 끄는 이유: 남겨 두면 앱이 일부 살아 있는 상태가 되어, 그 프로세스가 관측
-     * 대상이었을 경우 Host가 앱이 꺼진 것을 볼 수 없다. 자기 프로세스는 마지막에 끈다.
+     * Why the secondary process is killed too: leaving it would keep the app partly alive, and if that process was the
+     * observed one, the Host could not see the app stop. This process is killed last.
      */
     private fun terminateProcess() {
         finishAndRemoveTask()
@@ -69,7 +69,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Host에 표시되는 앱 정보와 사람이 대조할 값. 빌드 시점 값이라 SDK가 기기에서 읽은 값과 출처가 다르다. */
+/**
+ * Values a person compares with the app info shown on the Host. They are build-time values, from a different source
+ * than what the SDK reads on the device.
+ */
 data class AppInfo(
     val packageName: String,
     val versionName: String,
@@ -81,8 +84,8 @@ data class AppInfo(
             packageName = BuildConfig.APPLICATION_ID,
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
-            // 빌드 타입으로 추정하지 않고, 실제로 탑재된 아티팩트에 묻는다. debug에는 SDK, release에는
-            // no-op이 들어가므로 release APK에서 SDK가 빠졌는지를 기기에서 바로 확인할 수 있다.
+            // Ask the artifact actually bundled instead of guessing from the build type. debug contains the SDK and
+            // release the no-op, so the device directly shows whether the SDK was left out of the release APK.
             artemisIncluded = Artemis.isEnabled,
         )
     }

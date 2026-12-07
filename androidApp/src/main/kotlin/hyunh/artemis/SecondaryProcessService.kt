@@ -11,11 +11,11 @@ import android.os.Process
 import android.os.RemoteException
 
 /**
- * 메인과 다른 프로세스(`:secondary`)에서 도는 서비스.
+ * A service running in a process other than the main one (`:secondary`).
  *
- * 앱이 여러 프로세스로 동작할 때 Artemis는 그중 하나만 관측한다. 관측 대상이 아닌 프로세스도
- * 정상 동작해야 하므로, 이 서비스가 ping에 자기 pid로 답하는 것으로 그 프로세스가 살아 있음을
- * 메인 화면에서 확인한다.
+ * When an app runs in several processes, Artemis observes only one of them. Processes not being observed must also
+ * work normally, so the main screen confirms that this process is alive by having this service answer a ping with
+ * its own pid.
  */
 class SecondaryProcessService : Service() {
     private val messenger = Messenger(
@@ -25,7 +25,7 @@ class SecondaryProcessService : Service() {
                 try {
                     message.replyTo?.send(reply)
                 } catch (_: RemoteException) {
-                    // 요청한 쪽 프로세스가 이미 사라졌다. 답할 상대가 없으므로 버린다.
+                    // The requesting process is already gone. There is no one to answer, so drop it.
                 }
             }
             true

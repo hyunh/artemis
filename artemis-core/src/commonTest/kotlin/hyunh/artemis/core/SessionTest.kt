@@ -23,7 +23,7 @@ class SessionTest {
     private val appInfo = AppInfo("com.example.app", "2.3.4", 20304, "0.1.0")
     private val timings = SessionTimings()
 
-    /** 세션 하나의 상대 역할을 손으로 하는 쪽. 프로토콜을 어기는 상대를 흉내낼 때 쓴다. */
+    /** Plays the peer of a session by hand. Used to imitate a peer that violates the protocol. */
     private class RawPeer(private val transport: Transport) {
         private val reader = FrameReader(transport.input)
         private val writer = FrameWriter(transport.output)
@@ -45,7 +45,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-11 핸드셰이크가 끝나면 Host가 앱 정보를 받는다`() = runTest {
+    fun `FR-CON-11 Host receives the app info once the handshake completes`() = runTest {
         val (host, app, transports) = connect()
         val received = CompletableDeferred<AppInfo>()
         val appEnd = async { app.run() }
@@ -58,7 +58,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-NET-07 연결된 동안 SDK가 보낸 이벤트가 순서대로 Host에 전달되고 heartbeat도 계속된다`() = runTest {
+    fun `FR-NET-07 events sent by the SDK while connected reach the Host in order and the heartbeat continues`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val outgoing = Channel<Message>(Channel.UNLIMITED)
         val received = Channel<Message>(Channel.UNLIMITED)
@@ -69,7 +69,7 @@ class SessionTest {
         assertEquals((1L..3L).map(TestCodec::networkRequest), List(3) { received.receive() })
 
         testScheduler.advanceTimeBy(1.minutes)
-        assertFalse(hostEnd.isCompleted, "이벤트를 보낸 뒤에도 heartbeat가 이어져야 한다")
+        assertFalse(hostEnd.isCompleted, "heartbeat must continue after events are sent")
         outgoing.send(TestCodec.networkRequest(4))
         assertEquals(TestCodec.networkRequest(4), received.receive())
 
@@ -79,7 +79,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-LAY-01 Host가 보낸 캡처 요청이 순서대로 SDK에 전달되고 heartbeat도 계속된다`() = runTest {
+    fun `FR-LAY-01 capture requests sent by the Host reach the SDK in order and the heartbeat continues`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val requests = Channel<Message>(Channel.UNLIMITED)
         val received = Channel<Message>(Channel.UNLIMITED)
@@ -90,9 +90,9 @@ class SessionTest {
         assertEquals(listOf(Message.LayoutCaptureRequest(1), Message.LayoutCaptureRequest(2)), List(2) { received.receive() })
 
         testScheduler.advanceTimeBy(1.minutes)
-        assertFalse(hostEnd.isCompleted, "요청을 보낸 뒤에도 heartbeat가 이어져야 한다")
+        assertFalse(hostEnd.isCompleted, "heartbeat must continue after requests are sent")
         assertFalse(appEnd.isCompleted)
-        assertTrue(received.isEmpty, "Ping은 SDK의 onMessage로 넘어가지 않는다")
+        assertTrue(received.isEmpty, "Pings are not passed to the SDK's onMessage")
 
         hostSide.close()
         assertEquals(SessionEnd.Closed, appEnd.await())
@@ -100,15 +100,15 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-LAY-01 핸드셰이크 전에 쌓인 요청은 HostHello보다 먼저 나가지 않는다`() = runTest {
+    fun `FR-LAY-01 requests queued before the handshake are not sent before HostHello`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(appSide)
         val requests = Channel<Message>(Channel.UNLIMITED).apply { trySend(Message.LayoutCaptureRequest(1)) }
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings, outgoing = requests).run() }
 
-        assertIs<Message.HostHello>(peer.receive(), "핸드셰이크보다 요청이 먼저 나갔다")
+        assertIs<Message.HostHello>(peer.receive(), "a request went out before the handshake")
         peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
-        // 연결된 뒤에는 Ping과 요청이 오간다. 요청이 반드시 도착해야 한다.
+        // After connecting, Pings and requests flow. The request must arrive.
         val afterHandshake = List(2) { peer.receive() }
         assertTrue(Message.LayoutCaptureRequest(1) in afterHandshake, "$afterHandshake")
 
@@ -117,14 +117,14 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-07 핸드셰이크 전에 쌓인 이벤트는 AppHello보다 먼저 나가지 않는다`() = runTest {
+    fun `FR-CON-07 events queued before the handshake are not sent before AppHello`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)
         val outgoing = Channel<Message>(Channel.UNLIMITED).apply { trySend(TestCodec.networkRequest(1)) }
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings, outgoing).run() }
 
         peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
-        assertIs<Message.AppHello>(peer.receive(), "핸드셰이크 응답보다 이벤트가 먼저 나갔다")
+        assertIs<Message.AppHello>(peer.receive(), "an event went out before the handshake reply")
         assertEquals(TestCodec.networkRequest(1), peer.receive())
 
         peer.close()
@@ -132,14 +132,14 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-10 heartbeat가 오가는 동안에는 연결이 유지된다`() = runTest {
+    fun `FR-CON-10 connection stays up while heartbeats are exchanged`() = runTest {
         val (host, app, transports) = connect()
         val hostEnd = async { host.run() }
         val appEnd = async { app.run() }
 
         testScheduler.advanceTimeBy(10.minutes)
-        assertFalse(hostEnd.isCompleted, "Pong이 제때 오면 Host는 끊김으로 판정하지 않는다")
-        assertFalse(appEnd.isCompleted, "Ping이 제때 오면 SDK는 연결을 정리하지 않는다")
+        assertFalse(hostEnd.isCompleted, "Host must not judge the connection lost when Pongs arrive in time")
+        assertFalse(appEnd.isCompleted, "SDK must not tear down the connection when Pings arrive in time")
 
         transports.first.close()
         assertEquals(SessionEnd.Closed, appEnd.await())
@@ -147,19 +147,19 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-03 버전이 다르면 양쪽 모두 연결을 거부하고 Host는 두 버전을 안다`() = runTest {
+    fun `FR-CON-03 on version mismatch both sides refuse the connection and the Host knows both versions`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run() }
 
         val otherVersion = ArtemisProtocol.VERSION + 1
         peer.send(Message.HostHello(otherVersion, "9.9.9"))
-        // 버전이 달라도 SDK는 자기 버전을 알려준 뒤 끊는다.
+        // Even on mismatch, the SDK reports its own version before disconnecting.
         val reply = assertIs<Message.AppHello>(peer.receive())
         assertEquals(ArtemisProtocol.VERSION, reply.protocolVersion)
         assertEquals(SessionEnd.VersionMismatch(ArtemisProtocol.VERSION, otherVersion), appEnd.await())
 
-        // Host 쪽: 다른 버전의 AppHello를 받으면 두 버전을 담아 끝난다.
+        // Host side: receiving an AppHello with a different version ends with both versions.
         val (hostSide2, appSide2) = inMemoryTransportPair()
         val fakeApp = RawPeer(appSide2)
         var connected = false
@@ -171,18 +171,18 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-09 AppHello 전에 끊기면 Host는 앱이 실행 중이 아닌 것으로 판정한다`() = runTest {
-        // adb forward는 대상 소켓이 없어도 접속을 받아준 뒤 바로 끊는다. 그 상황을 흉내낸다.
+    fun `FR-CON-09 Host judges the app not running when disconnected before AppHello`() = runTest {
+        // adb forward accepts the connection even without a target socket and then drops it immediately. Imitate that.
         val (hostSide, appSide) = inMemoryTransportPair()
         appSide.close()
         var connected = false
         val end = HostSession(hostSide, TestCodec, "0.1.0", timings).run { connected = true }
         assertEquals(SessionEnd.AppNotRunning, end)
-        assertFalse(connected, "접속 성공을 연결됨으로 판단하지 않는다")
+        assertFalse(connected, "a successful socket connect must not be treated as connected")
     }
 
     @Test
-    fun `FR-CON-09 Host는 HostHello를 받은 뒤 끊겨도 앱 미실행으로 판정한다`() = runTest {
+    fun `FR-CON-09 Host judges the app not running even when disconnected after HostHello is received`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(appSide)
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
@@ -192,13 +192,13 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-10 SDK가 Pong을 보내지 않으면 Host는 끊김으로 판정한다`() = runTest {
+    fun `FR-CON-10 Host judges the connection lost when the SDK sends no Pong`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(appSide)
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
         assertIs<Message.HostHello>(peer.receive())
         peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
-        // Ping을 받기만 하고 답하지 않는다.
+        // Receive the Ping but never answer it.
         assertIs<Message.Ping>(peer.receive())
 
         val start = testScheduler.currentTime
@@ -206,7 +206,7 @@ class SessionTest {
         assertEquals(timings.pongTimeout.inWholeMilliseconds, testScheduler.currentTime - start)
     }
 
-    /** [peer]가 [body]를 한 프레임으로, [chunk]바이트씩 [every]마다 나눠 보낸다. 느린 연결을 흉내낸다. */
+    /** Sends [body] as one frame in [chunk]-byte pieces every [every]. Imitates a slow connection. */
     private suspend fun Transport.sendSlowly(body: ByteArray, chunk: Int, every: kotlin.time.Duration, upTo: Int = body.size) {
         var length = body.size
         while (length >= 0x80) {
@@ -225,7 +225,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-10 큰 이벤트를 느리게 받는 동안에는 Pong이 늦어도 끊김으로 판정하지 않는다`() = runTest {
+    fun `FR-CON-10 a late Pong is not judged a disconnect while a large event is being received slowly`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val received = Channel<Message>(Channel.UNLIMITED)
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run(onMessage = { received.send(it) }) }
@@ -234,21 +234,21 @@ class SessionTest {
         peer.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
         val ping = assertIs<Message.Ping>(peer.receive())
 
-        // 큰 이벤트가 Pong보다 먼저 줄을 섰다. 다 보내는 데 Pong 대기 시간의 두 배가 넘게 걸린다.
+        // A large event queued ahead of the Pong. Sending all of it takes more than twice the Pong timeout.
         val event = ("NetworkRequest|7|" + "x".repeat(12 * 1024)).encodeToByteArray()
         appSide.sendSlowly(event, chunk = 1024, every = 1.seconds)
         assertTrue(testScheduler.currentTime > timings.pongTimeout.inWholeMilliseconds * 2)
         peer.send(Message.Pong(ping.sequence))
 
         assertEquals(TestCodec.networkRequest(7), received.receive())
-        assertIs<Message.Ping>(peer.receive(), "연결이 이어져 다음 Ping이 온다")
+        assertIs<Message.Ping>(peer.receive(), "the connection continues and the next Ping arrives")
         assertTrue(hostEnd.isActive)
         peer.close()
         assertEquals(SessionEnd.Closed, hostEnd.await())
     }
 
     @Test
-    fun `FR-CON-10 큰 이벤트를 받다가 바이트가 끊기면 그때부터 Pong 대기 시간 뒤 끊김으로 판정한다`() = runTest {
+    fun `FR-CON-10 when bytes stop mid large event the connection is judged lost one Pong timeout after that`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
         val peer = RawPeer(appSide)
@@ -258,13 +258,13 @@ class SessionTest {
 
         val event = ("NetworkRequest|7|" + "x".repeat(12 * 1024)).encodeToByteArray()
         appSide.sendSlowly(event, chunk = 1024, every = 1.seconds, upTo = 8 * 1024)
-        // 마지막 조각은 1초 전에 왔다.
+        // The last piece arrived one second ago.
         val lastByte = testScheduler.currentTime - 1_000
         assertEquals(SessionEnd.HeartbeatTimeout, hostEnd.await())
         assertEquals(lastByte + timings.pongTimeout.inWholeMilliseconds, testScheduler.currentTime)
     }
 
-    /** 네트워크 요청 이벤트를 [padding]바이트만큼 부풀려 보내는 코덱. 큰 이벤트를 흉내낸다. */
+    /** Codec that pads network request events by [padding] bytes. Imitates large events. */
     private class PaddedCodec(private val padding: Int) : MessageCodec {
         override fun encode(message: Message): ByteArray =
             if (message is Message.NetworkRequest) "NetworkRequest|${message.id}|${"x".repeat(padding)}".encodeToByteArray() else TestCodec.encode(message)
@@ -273,8 +273,9 @@ class SessionTest {
     }
 
     /**
-     * Host 쪽에서 [every]마다 [chunk]바이트씩 읽는다. [total]바이트를 읽거나 [stopAfter]바이트에서 멈춘다.
-     * `readAvailable`은 한 번에 채널의 한 조각(수 KB)만 주므로, 한 번 쉬기 전에 [chunk]를 채울 때까지 읽는다.
+     * Reads [chunk] bytes every [every] on the Host side. Stops after reading [total] bytes or at [stopAfter] bytes.
+     * `readAvailable` returns only one channel segment (a few KB) at a time, so keep reading until [chunk] is filled
+     * before each pause.
      */
     private suspend fun Transport.readSlowly(total: Int, chunk: Int, every: kotlin.time.Duration, stopAfter: Int = total): Int {
         val buffer = ByteArray(chunk)
@@ -294,7 +295,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-10 SDK가 큰 이벤트를 보내는 동안에는 Host의 Ping이 없어도 끊지 않는다`() = runTest {
+    fun `FR-CON-10 SDK does not disconnect without Host Pings while it is sending a large event`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val outgoing = Channel<Message>(Channel.UNLIMITED)
         val size = 3 * 1024 * 1024
@@ -303,19 +304,20 @@ class SessionTest {
         peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
         assertIs<Message.AppHello>(peer.receive())
 
-        // Host는 초당 128KB만 읽는다. 다 받는 데 무수신 한도보다 오래 걸리고, 그동안 Ping을 보내지 않는다.
+        // The Host reads only 128KB per second. Receiving it all takes longer than the idle limit, and no Ping is sent
+        // meanwhile.
         outgoing.send(TestCodec.networkRequest(7))
         val start = testScheduler.currentTime
         hostSide.readSlowly(total = size, chunk = 128 * 1024, every = 1.seconds)
-        assertTrue(testScheduler.currentTime - start > timings.idleTimeout.inWholeMilliseconds, "한도보다 오래 받았다")
-        assertTrue(appEnd.isActive, "보낸 바이트가 빠져나가는 동안에는 연결을 유지한다")
+        assertTrue(testScheduler.currentTime - start > timings.idleTimeout.inWholeMilliseconds, "receiving took longer than the limit")
+        assertTrue(appEnd.isActive, "connection stays up while sent bytes are draining")
 
-        // 다 보낸 뒤에는 Host가 아무것도 보내지 않으므로 무수신 한도 뒤 끝난다.
+        // Once everything is sent, the Host sends nothing, so the session ends after the idle limit.
         assertEquals(SessionEnd.HeartbeatTimeout, appEnd.await())
     }
 
     @Test
-    fun `FR-CON-10 SDK가 보내던 바이트가 빠져나가지 않으면 무수신 한도 뒤 끊는다`() = runTest {
+    fun `FR-CON-10 SDK disconnects after the idle limit when its outgoing bytes stop draining`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val outgoing = Channel<Message>(Channel.UNLIMITED)
         val size = 3 * 1024 * 1024
@@ -324,16 +326,16 @@ class SessionTest {
         peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
         assertIs<Message.AppHello>(peer.receive())
 
-        // Host가 조금 읽다가 멈춘다(앱 쪽에서 보면 Host가 사라진 것과 같다).
+        // The Host reads a little and then stops (from the app's view, the same as the Host disappearing).
         outgoing.send(TestCodec.networkRequest(7))
         hostSide.readSlowly(total = size, chunk = 128 * 1024, every = 1.seconds, stopAfter = 512 * 1024)
         val stopped = testScheduler.currentTime
         assertEquals(SessionEnd.HeartbeatTimeout, appEnd.await())
-        assertTrue(testScheduler.currentTime - stopped <= timings.idleTimeout.inWholeMilliseconds, "멈춘 뒤 한도 안에 끝난다")
+        assertTrue(testScheduler.currentTime - stopped <= timings.idleTimeout.inWholeMilliseconds, "ends within the limit after stopping")
     }
 
     @Test
-    fun `FR-CON-10 Host가 Ping을 보내지 않으면 SDK는 연결을 정리한다`() = runTest {
+    fun `FR-CON-10 SDK tears down the connection when the Host sends no Ping`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run() }
@@ -346,7 +348,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-10 SDK는 Ping의 순번을 그대로 Pong에 담는다`() = runTest {
+    fun `FR-CON-10 SDK echoes the Ping sequence number in the Pong`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run() }
@@ -362,7 +364,7 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-09 상대가 핸드셰이크에 답하지 않으면 연결됨으로 보지 않고 정해진 시간 뒤 끝난다`() = runTest {
+    fun `FR-CON-09 when the peer does not answer the handshake it is not treated as connected and ends after the timeout`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
         val appEnd = async { AppSession(inMemoryTransportPair().second, TestCodec, appInfo, timings).run() }
@@ -372,15 +374,15 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-03 모르는 종류의 메시지는 무시하고 연결을 이어간다`() = runTest {
+    fun `FR-CON-03 unknown message types are ignored and the connection continues`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val peer = RawPeer(hostSide)
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run() }
 
-        peer.sendRaw(TestCodec.FROM_NEWER_PEER) // 핸드셰이크 전
+        peer.sendRaw(TestCodec.FROM_NEWER_PEER) // before the handshake
         peer.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
         assertIs<Message.AppHello>(peer.receive())
-        peer.sendRaw(TestCodec.FROM_NEWER_PEER) // 핸드셰이크 후
+        peer.sendRaw(TestCodec.FROM_NEWER_PEER) // after the handshake
         peer.send(Message.Ping(1))
         assertEquals(Message.Pong(1), peer.receive())
 
@@ -389,14 +391,14 @@ class SessionTest {
     }
 
     @Test
-    fun `FR-CON-04 큰 메시지를 받는 도중 이쪽이 연결을 닫으면 프로토콜 오류가 아니라 닫힘으로 끝난다`() = runTest {
+    fun `FR-CON-04 closing on this side while receiving a large message ends as Closed rather than a protocol error`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val host = HostSession(hostSide, TestCodec, "0.1.0", timings)
         val app = RawPeer(appSide)
         val hostEnd = async { host.run() }
         assertIs<Message.HostHello>(app.receive())
         app.send(Message.AppHello(ArtemisProtocol.VERSION, appInfo))
-        // 길이 1000짜리 프레임의 앞부분만 보낸다. Host는 본문을 마저 기다린다.
+        // Send only the start of a frame of length 1000. The Host keeps waiting for the rest of the body.
         appSide.output.writeFully(byteArrayOf(0xe8.toByte(), 0x07, 1, 2, 3))
         appSide.output.flush()
         testScheduler.runCurrent()
@@ -406,8 +408,8 @@ class SessionTest {
     }
 
     @Test
-    fun `NFR-REL-05 해석할 수 없는 메시지를 받으면 예외 없이 ProtocolError로 끝난다`() = runTest {
-        // Host 쪽
+    fun `NFR-REL-05 receiving an undecodable message ends with ProtocolError without throwing`() = runTest {
+        // Host side
         val (hostSide, appSide) = inMemoryTransportPair()
         val fakeApp = RawPeer(appSide)
         val hostEnd = async { HostSession(hostSide, TestCodec, "0.1.0", timings).run() }
@@ -417,7 +419,7 @@ class SessionTest {
         fakeApp.sendRaw(TestCodec.GARBAGE)
         assertIs<SessionEnd.ProtocolError>(hostEnd.await())
 
-        // SDK 쪽
+        // SDK side
         val (hostSide2, appSide2) = inMemoryTransportPair()
         val fakeHost = RawPeer(hostSide2)
         val appEnd = async { AppSession(appSide2, TestCodec, appInfo, timings).run() }
@@ -426,18 +428,18 @@ class SessionTest {
     }
 
     @Test
-    fun `NFR-REL-05 핸드셰이크 순서를 어기면 ProtocolError로 끝난다`() = runTest {
+    fun `NFR-REL-05 violating the handshake order ends with ProtocolError`() = runTest {
         val (hostSide, appSide) = inMemoryTransportPair()
         val fakeHost = RawPeer(hostSide)
         val appEnd = async { AppSession(appSide, TestCodec, appInfo, timings).run() }
-        fakeHost.send(Message.Ping(1)) // HostHello 없이 Ping부터
+        fakeHost.send(Message.Ping(1)) // Ping first, without HostHello
         assertIs<SessionEnd.ProtocolError>(appEnd.await())
     }
 
     @Test
-    fun `NFR-REL-01 코덱이 예외를 던져도 세션은 예외 없이 끝난다`() = runTest {
+    fun `NFR-REL-01 session ends without throwing even when the codec throws`() = runTest {
         val broken = object : MessageCodec {
-            override fun encode(message: Message): ByteArray = throw IllegalStateException("주입한 실패")
+            override fun encode(message: Message): ByteArray = throw IllegalStateException("injected failure")
             override fun decode(bytes: ByteArray): Message = TestCodec.decode(bytes)
         }
         val (hostSide, appSide) = inMemoryTransportPair()
@@ -445,11 +447,11 @@ class SessionTest {
         val appEnd = async { AppSession(appSide, broken, appInfo, timings).run() }
         fakeHost.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
         val end = assertIs<SessionEnd.Failed>(appEnd.await())
-        assertEquals("주입한 실패", end.cause.message)
+        assertEquals("injected failure", end.cause.message)
     }
 
     @Test
-    fun `NFR-REL-01 보낼 메시지가 프레임 상한을 넘으면 연결 끊김이 아니라 내부 오류로 끝난다`() = runTest {
+    fun `NFR-REL-01 an outgoing message over the frame limit ends as an internal error rather than a disconnect`() = runTest {
         val oversized = object : MessageCodec {
             override fun encode(message: Message): ByteArray =
                 if (message is Message.AppHello) ByteArray(Framing.MAX_FRAME_SIZE + 1) else TestCodec.encode(message)
@@ -460,12 +462,12 @@ class SessionTest {
         val appEnd = async { AppSession(appSide, oversized, appInfo, timings).run() }
         fakeHost.send(Message.HostHello(ArtemisProtocol.VERSION, "0.1.0"))
 
-        val end = assertIs<SessionEnd.Failed>(appEnd.await(), "상대가 닫았다(Closed)고 잘못 보고하면 원인을 알 수 없다")
+        val end = assertIs<SessionEnd.Failed>(appEnd.await(), "misreporting it as the peer closing (Closed) hides the cause")
         assertIs<IllegalStateException>(end.cause)
     }
 
     @Test
-    fun `FR-CON-10 heartbeat 시간 상수가 정상 연결을 끊는 조합이면 거부한다`() {
+    fun `FR-CON-10 heartbeat timing constants that would drop a healthy connection are rejected`() {
         val result = runCatching { SessionTimings(pingInterval = 5.seconds, pongTimeout = 5.seconds, idleTimeout = 10.seconds) }
         assertTrue(result.isFailure)
     }

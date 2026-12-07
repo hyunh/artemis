@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 private const val BURST_COUNT = 10_000
 private const val RECENT_RESULTS = 6
 
-/** 네트워크 시나리오 버튼과 결과. 결과는 Host 목록과 대조하라고 보여준다. */
+/** Network scenario buttons and results. Results are shown for comparison with the Host list. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetworkSection() {
@@ -111,7 +111,7 @@ private fun BurstControls(enabled: Boolean, onRun: suspend ((Int) -> Unit) -> Sc
                 }
             },
         ) { Text("Send $BURST_COUNT requests") }
-        // 요청이 쏟아지는 동안 화면이 끊기는지(jank) 눈으로 보려고 늘 도는 애니메이션을 둔다.
+        // A constantly running animation, to see by eye whether the screen stutters (jank) during a burst of requests.
         if (running) CircularProgressIndicator(modifier = Modifier.size(24.dp))
     }
     if (running) {

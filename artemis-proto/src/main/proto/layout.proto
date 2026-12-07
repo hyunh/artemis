@@ -5,41 +5,41 @@ package artemis;
 option java_package = "hyunh.artemis.proto";
 option java_multiple_files = true;
 
-// 레이아웃 캡처. Host가 요청하면 SDK가 그 순간의 창들을 찍고 View·Compose 노드를 모아 돌려준다.
-// 좌표는 모두 화면 기준 픽셀이다. 트리는 중첩하지 않고 평평한 목록 + parent_id로 보낸다
-// (깊은 화면에서 protobuf의 중첩 깊이 제한에 걸리지 않게 하기 위해서다).
+// Layout capture. When the Host asks, the SDK captures the windows at that moment and returns their View and
+// Compose nodes. All coordinates are screen pixels. The tree is sent as a flat list + parent_id instead of nesting
+// (so that deep screens do not hit protobuf's nesting depth limit).
 
-// Host → SDK. 지금 화면을 캡처해 달라는 요청. 한 번에 하나만 보낸다.
+// Host → SDK. Request to capture the current screen. Only one is sent at a time.
 message LayoutCaptureRequest {
   uint64 request_id = 1;
 }
 
-// SDK → Host. 캡처 결과.
+// SDK → Host. Capture result.
 message LayoutCapture {
   uint64 request_id = 1;
-  // 캡처 시각. 기기 시계 기준 epoch 밀리초.
+  // Time of the capture, in epoch milliseconds by the device clock.
   int64 captured_at_ms = 2;
-  // 화면 밀도. px를 dp로 바꿀 때 쓴다.
+  // Screen density, used to convert px to dp.
   float density = 3;
-  // 아래 창부터 위 창 순서(앱 창, 다이얼로그 …).
+  // Ordered from the bottom window to the top window (app window, dialog …).
   repeated WindowCapture windows = 4;
-  // 사람이 읽을 참고 사항. 예: 이 기기에서는 다이얼로그가 스크린샷에 없다.
+  // Human-readable notes. For example: dialogs are missing from screenshots on this device.
   repeated string notes = 5;
 }
 
-// SDK → Host. 캡처하지 못했을 때.
+// SDK → Host. When the capture failed.
 message LayoutCaptureFailed {
   uint64 request_id = 1;
   string reason = 2;
 }
 
 message WindowCapture {
-  // 예: 액티비티 클래스 이름, "Dialog".
+  // For example, the activity class name or "Dialog".
   string title = 1;
   Rect bounds = 2;
-  // 찍지 못했으면 비워 둔다.
+  // Left unset if it could not be taken.
   Screenshot screenshot = 3;
-  // 부모가 자식보다 먼저 나온다.
+  // Parents come before their children.
   repeated LayoutNode nodes = 4;
 }
 
@@ -47,22 +47,22 @@ message Screenshot {
   bytes jpeg = 1;
   int32 width = 2;
   int32 height = 3;
-  // 화면 픽셀 대비 배율. 절반 해상도로 찍었으면 0.5.
+  // Scale relative to screen pixels; 0.5 if taken at half resolution.
   float scale = 4;
 }
 
 message LayoutNode {
-  // 이 캡처 안에서 하나. 0은 쓰지 않는다.
+  // Unique within this capture. 0 is never used.
   uint32 id = 1;
-  // 0이면 창의 루트다.
+  // 0 if this is the root of the window.
   uint32 parent_id = 2;
   NodeKind kind = 3;
-  // View는 클래스 단순 이름, Compose는 역할이나 "Node".
+  // The simple class name for a View; the role or "Node" for Compose.
   string name = 4;
   Rect bounds = 5;
-  // kind가 VIEW일 때.
+  // When kind is VIEW.
   ViewAttributes view = 6;
-  // kind가 COMPOSE일 때.
+  // When kind is COMPOSE.
   SemanticsAttributes semantics = 7;
 }
 
@@ -74,14 +74,14 @@ enum NodeKind {
 
 message ViewAttributes {
   string class_name = 1;
-  // 리소스 id 이름. 없으면 빈 문자열.
+  // Resource id name, or an empty string if none.
   string resource_id = 2;
   Insets padding = 3;
-  // MarginLayoutParams가 아니면 비워 둔다.
+  // Left unset unless the layout params are MarginLayoutParams.
   Insets margin = 4;
   Visibility visibility = 5;
   float alpha = 6;
-  // 단색이면 "#AARRGGBB", 그 밖에는 Drawable 클래스 이름. 없으면 빈 문자열.
+  // "#AARRGGBB" for a solid color, otherwise the Drawable class name; an empty string if none.
   string background = 7;
 }
 
@@ -97,7 +97,7 @@ message SemanticsAttributes {
   string content_description = 2;
   string test_tag = 3;
   string role = 4;
-  // 위에 없는 semantics 속성.
+  // Semantics properties not covered above.
   repeated Property properties = 5;
 }
 

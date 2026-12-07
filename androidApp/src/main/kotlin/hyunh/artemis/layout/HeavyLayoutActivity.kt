@@ -40,12 +40,12 @@ import hyunh.artemis.R
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 /**
- * 캡처 비용을 재기 위한 무거운 레이아웃 시나리오 화면. 한 번에 하나를 골라 보여 준다.
+ * Heavy layout scenario screen for measuring capture cost. Shows one chosen variant at a time.
  *
- * - 깊은 View 트리: FrameLayout을 [DEPTH]단 중첩
- * - 깊은 Compose 트리: semantics가 있는 Box를 [DEPTH]단 중첩
- * - 긴 지연 목록: [LAZY_ROWS]행 LazyColumn. 보이는 행만 컴포지션에 있다
- * - 긴 일반 목록: [EAGER_ROWS]행 스크롤 Column. 화면 밖 행도 모두 컴포지션에 있다
+ * - Deep View tree: FrameLayouts nested [DEPTH] levels deep
+ * - Deep Compose tree: Boxes with semantics nested [DEPTH] levels deep
+ * - Long lazy list: a LazyColumn of [LAZY_ROWS] rows. Only visible rows are in the composition
+ * - Long eager list: a scrolling Column of [EAGER_ROWS] rows. Off-screen rows are in the composition too
  */
 class HeavyLayoutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,7 +106,7 @@ private fun ListRow(index: Int) {
     )
 }
 
-/** [level]부터 [depth]단까지 Box를 중첩한다. 단마다 testTag가 있어 semantics 노드가 하나씩 생긴다. */
+/** Nests Boxes from [level] down to [depth]. Each level has a testTag, so each creates one semantics node. */
 @Composable
 private fun DeepBoxes(depth: Int, level: Int = 0) {
     if (level == depth) {
@@ -123,7 +123,7 @@ private fun DeepBoxes(depth: Int, level: Int = 0) {
     }
 }
 
-/** FrameLayout을 [DEPTH]단 중첩하고 맨 안쪽에 TextView를 둔다. */
+/** Nests FrameLayouts [DEPTH] levels deep with a TextView innermost. */
 private fun deepViews(context: Context): FrameLayout {
     val pad = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2f, context.resources.displayMetrics).toInt()
     val root = FrameLayout(context)
