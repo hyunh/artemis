@@ -76,7 +76,7 @@ object ProtobufMessageCodec : MessageCodec {
                 reason = message.reason
             }
         }
-        Message.Unknown -> throw IllegalArgumentException("Message.Unknown은 받은 메시지를 나타낼 뿐 보낼 수 없다")
+        Message.Unknown -> throw IllegalArgumentException("Message.Unknown only represents a received message and cannot be sent")
     }.toByteArray()
 
     /** @throws com.google.protobuf.InvalidProtocolBufferException if the bytes cannot be decoded */
