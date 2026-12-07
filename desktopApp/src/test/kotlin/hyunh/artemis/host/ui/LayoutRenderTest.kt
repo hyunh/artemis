@@ -48,7 +48,7 @@ class LayoutRenderTest {
             view(3, 99, Rect(-5000, -5000, -4000, -4000)), // no parent, outside the window
             view(4, 5, Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 10)), // 4 ↔ 5 cycle, absurd coordinates
             view(5, 4, Rect(0, 0, 0, 0)),
-            compose(6, 1, Rect(200, 1000, 800, 1100), SemanticsAttributes(text = listOf("확인"), testTag = "ok")),
+            compose(6, 1, Rect(200, 1000, 800, 1100), SemanticsAttributes(text = listOf("Confirm"), testTag = "ok")),
             screenshot = Screenshot(jpeg(540, 1200), 540, 1200, 0.5f),
         ),
         window(
@@ -58,7 +58,7 @@ class LayoutRenderTest {
             screenshot = Screenshot(byteArrayOf(1, 2, 3), 880, 800, 1f),
         ),
         window("Toast", Rect(300, 2000, 780, 2100)),
-        notes = listOf("API 33 이하라 다른 창은 찍지 못했습니다."),
+        notes = listOf("Other windows were not captured on API 33 or lower."),
     )
 
     @OptIn(ExperimentalComposeUiApi::class)

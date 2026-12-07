@@ -39,7 +39,7 @@ class LayoutTextTest {
         name = "Button",
         bounds = Rect(0, 0, 100, 50),
         semantics = SemanticsAttributes(
-            text = listOf("확인", "OK"),
+            text = listOf("Confirm", "OK"),
             contentDescription = null,
             testTag = "confirm",
             role = "Button",
@@ -81,7 +81,7 @@ class LayoutTextTest {
     fun `FR-LAY-08 shows semantics of Compose nodes`() {
         val sections = propertySections(text, "Main", density = 2f)
         assertEquals(listOf("노드", "위치와 크기", "Semantics"), sections.map { it.title })
-        assertEquals(listOf("확인", "OK"), sections.value("Semantics", "text"))
+        assertEquals(listOf("Confirm", "OK"), sections.value("Semantics", "text"))
         assertEquals(listOf("없음"), sections.value("Semantics", "contentDescription"))
         assertEquals(listOf("confirm"), sections.value("Semantics", "testTag"))
         assertEquals(listOf("Button"), sections.value("Semantics", "role"))
@@ -98,7 +98,7 @@ class LayoutTextTest {
     fun `FR-LAY-05 FR-LAY-08 tree row names get the id, testTag or text appended`() {
         assertEquals("MaterialButton #submit", nodeLabel(button))
         assertEquals("Button [confirm]", nodeLabel(text))
-        assertEquals("Button \"확인\"", nodeLabel(text.copy(semantics = text.semantics!!.copy(testTag = null))))
+        assertEquals("Button \"Confirm\"", nodeLabel(text.copy(semantics = text.semantics!!.copy(testTag = null))))
         assertEquals("Node", nodeLabel(text.copy(name = "Node", semantics = SemanticsAttributes())))
     }
 
@@ -109,7 +109,7 @@ class LayoutTextTest {
         assertTrue("백그라운드" in timedOut.action)
         assertTrue("백그라운드" in CaptureFailure.Disconnected.toMessage(5.seconds).action)
         assertTrue("연결되어 있지 않아" in CaptureFailure.NotConnected.toMessage(5.seconds).cause)
-        assertTrue("화면 없음" in CaptureFailure.Rejected("화면 없음").toMessage(5.seconds).cause)
+        assertTrue("no screen" in CaptureFailure.Rejected("no screen").toMessage(5.seconds).cause)
         assertTrue("boom" in CaptureFailure.Unreadable("boom").toMessage(5.seconds).cause)
         assertEquals("앱이 0.5초 안에 캡처를 보내지 않았습니다.", CaptureFailure.TimedOut.toMessage(500.milliseconds).cause)
     }
