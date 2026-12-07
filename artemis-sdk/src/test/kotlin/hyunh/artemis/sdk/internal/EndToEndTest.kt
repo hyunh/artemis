@@ -86,6 +86,12 @@ class EndToEndTest {
     /** States the Host went through. StateFlow can skip values that pass quickly, so only the order is loosely checked. */
     private val history: MutableList<ConnectionState> = Collections.synchronizedList(mutableListOf())
 
+    /**
+     * A copy of [history] taken under its lock. The collector keeps appending from another thread, and iterating the
+     * synchronized list directly (`any`, `none`) is not synchronized, so it can throw ConcurrentModificationException.
+     */
+    private fun historySnapshot(): List<ConnectionState> = synchronized(history) { history.toList() }
+
     /** An SDK-enabled app running on the device. */
     private inner class RunningApp : AutoCloseable {
         private val binder = LoopbackBinder()
@@ -232,7 +238,7 @@ class EndToEndTest {
         startHost()
 
         awaitState { it == ConnectionState.Waiting(ConnectionProblem.AppNotRunning) }
-        assertTrue(history.none { it is ConnectionState.Connected })
+        assertTrue(historySnapshot().none { it is ConnectionState.Connected })
         assertTrue(forward.acceptedConnections > 0, "Host did not connect to the forwarded port")
     }
 
@@ -249,9 +255,9 @@ class EndToEndTest {
         } as ConnectionState.Reconnecting
         assertEquals(testAppInfo, reconnecting.app)
         assertTrue(
-            history.any { it is ConnectionState.Disconnected && it.problem == ConnectionProblem.ConnectionClosed } ||
-                history.any { it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.ConnectionClosed },
-            "the cause of the lost connection (peer closed) is not reflected in the state: $history",
+            historySnapshot().any { it is ConnectionState.Disconnected && it.problem == ConnectionProblem.ConnectionClosed } ||
+                historySnapshot().any { it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.ConnectionClosed },
+            "the cause of the lost connection (peer closed) is not reflected in the state: ${historySnapshot()}",
         )
 
         history.clear()
@@ -274,11 +280,11 @@ class EndToEndTest {
         // session at its idle limit, it reconnects.
         awaitState { it is ConnectionState.Connected }
         assertTrue(
-            history.any {
+            historySnapshot().any {
                 (it is ConnectionState.Disconnected && it.problem == ConnectionProblem.HeartbeatTimeout) ||
                     (it is ConnectionState.Reconnecting && it.problem == ConnectionProblem.HeartbeatTimeout)
             },
-            "the disconnect cause is not reflected as a heartbeat timeout: $history",
+            "the disconnect cause is not reflected as a heartbeat timeout: ${historySnapshot()}",
         )
     }
 }
