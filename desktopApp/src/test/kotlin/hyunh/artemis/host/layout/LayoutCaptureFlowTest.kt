@@ -203,4 +203,30 @@ class LayoutCaptureFlowTest {
         writer.write(ProtobufMessageCodec.encode(Message.AppHello(ArtemisProtocol.VERSION, appInfo)))
         while (reader.read() != null) Unit
     }
+
+    @Test
+    fun `FR-LAY-10 auto-refresh requests reach the SDK with their options and refreshed captures become screen state`() = runTest {
+        var frame = 0L
+        val sdk = FakeSdk { request ->
+            val live = request.live ?: return@FakeSdk null
+            if (live.afterFrame == frame && frame != 0L) {
+                // The screen does not change: a real SDK keeps the request waiting.
+                null
+            } else {
+                frame++
+                capture(request.requestId, window("Screen $frame", SCREEN, view(1, 0, SCREEN))).copy(frame = frame)
+            }
+        }
+        val f = Fixture(this, sdk)
+        f.layout.setVisible(true)
+        f.layout.setAutoRefresh(true)
+        runCurrent()
+        advance(1.seconds)
+
+        val live = sdk.received.filterIsInstance<Message.LayoutCaptureRequest>().mapNotNull { it.live }
+        assertEquals(0, live.first().afterFrame)
+        assertEquals(0.5f, live.first().screenshotScale)
+        assertEquals(1, live[1].afterFrame, "the next request carries the frame of the capture it got")
+        assertEquals("Screen 1", f.layout.state.value.snapshot?.capture?.windows?.single()?.title)
+    }
 }
