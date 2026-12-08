@@ -11,7 +11,11 @@ import hyunh.artemis.core.ViewAttributes
  * Uses no Android types, so it runs off the main thread and is tested without a device.
  */
 
-/** Values copied from one View. Coordinates are already in screen space. */
+/**
+ * Values copied from one View. Coordinates are already in screen space.
+ *
+ * @property key [LayoutNode.key] of this View
+ */
 internal class RawView(
     val bounds: Rect,
     val attributes: ViewAttributes,
@@ -19,6 +23,7 @@ internal class RawView(
     val children: List<RawView> = emptyList(),
     /** Roots of the semantics tree when [role] is [ViewRole.ComposeRoot]. Coordinates are relative to this View. */
     val semantics: List<RawSemantics> = emptyList(),
+    val key: Long = LayoutNode.NO_KEY,
 )
 
 /** Views handled specially when joining the tree. */
@@ -37,6 +42,7 @@ internal enum class ViewRole {
  *
  * @property attributes builds the attributes. It reads the copy taken on the main thread and turns it into strings, so
  *   it is called off the main thread
+ * @property key [LayoutNode.key] of this node
  */
 internal class RawSemantics(
     val left: Float,
@@ -45,6 +51,7 @@ internal class RawSemantics(
     val bottom: Float,
     val attributes: () -> SemanticsAttributes,
     val children: List<RawSemantics> = emptyList(),
+    val key: Long = LayoutNode.NO_KEY,
 )
 
 /**
@@ -66,7 +73,7 @@ internal class TreeAssembler {
 
     private fun MutableList<LayoutNode>.addView(view: RawView, parentId: Int) {
         val id = ++lastId
-        add(LayoutNode(id, parentId, NodeKind.View, simpleName(view.attributes.className), view.bounds, view = view.attributes))
+        add(LayoutNode(id, parentId, NodeKind.View, simpleName(view.attributes.className), view.bounds, view = view.attributes, key = view.key))
         if (view.role != ViewRole.ComposeRoot) {
             for (child in view.children) addView(child, id)
             return
@@ -96,7 +103,7 @@ internal class TreeAssembler {
         val bounds = screenRect(semantics.left, semantics.top, semantics.right, semantics.bottom, root.bounds.left, root.bounds.top)
         val attributes = semantics.attributes()
         val name = attributes.role ?: COMPOSE_NODE_NAME
-        val node = LayoutNode(++lastId, parentId, NodeKind.Compose, name, bounds, semantics = attributes)
+        val node = LayoutNode(++lastId, parentId, NodeKind.Compose, name, bounds, semantics = attributes, key = semantics.key)
         add(node)
         collected += node
         for (child in semantics.children) addSemantics(child, node.id, root, collected)

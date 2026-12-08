@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
+import java.util.WeakHashMap
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.ViewAttributes
@@ -15,11 +16,13 @@ import hyunh.artemis.core.ViewAttributes
  * @param notes where to add the capture's notes
  * @param checkpoint called before reading each node. Work can pause here and resume later so the main thread is not
  *   held for long
+ * @param keys numbers that stay with each View across captures, for [hyunh.artemis.core.LayoutNode.key]
  */
 internal class ViewSnapshotter(
     private val budget: NodeBudget,
     private val notes: MutableCollection<String>,
     private val checkpoint: Checkpoint,
+    private val keys: ViewKeys = ViewKeys(),
 ) {
     private val composeAvailable = ComposeSupport.available
     private val onScreen = IntArray(2)
@@ -28,6 +31,7 @@ internal class ViewSnapshotter(
     suspend fun snapshot(view: View): RawView? {
         checkpoint.checkpoint()
         if (!budget.take()) return null
+        val number = keys.of(view)
         view.getLocationOnScreen(onScreen)
         val left = onScreen[0]
         val top = onScreen[1]
@@ -51,7 +55,7 @@ internal class ViewSnapshotter(
         if (role == ViewRole.ComposeRoot) {
             try {
                 var detached = 0
-                semantics = ComposeSemantics.snapshot(view, budget, checkpoint) { detached++ }
+                semantics = ComposeSemantics.snapshot(view, number, budget, checkpoint) { detached++ }
                 if (detached > 0) notes += "캡처하는 동안 화면에서 사라진 Compose 노드 ${detached}개를 뺐다"
             } catch (t: Throwable) {
                 // For example, the API changed in a Compose version other than the minimum supported one. The View tree is still sent.
@@ -77,6 +81,7 @@ internal class ViewSnapshotter(
             role = role,
             children = children,
             semantics = semantics,
+            key = viewNodeKey(number),
         )
     }
 
@@ -104,4 +109,16 @@ internal class ViewSnapshotter(
         /** Container holding Views placed inside Compose. It is a Compose internal class, so it is recognized by name. */
         const val INTEROP_CONTAINER = "androidx.compose.ui.platform.AndroidViewsHandler"
     }
+}
+
+/**
+ * Numbers that stay with each View object while it exists, so the same View gets the same
+ * [hyunh.artemis.core.LayoutNode.key] in every capture. Views are held weakly, so a View the app drops is not kept
+ * alive. Used on the main thread only.
+ */
+internal class ViewKeys {
+    private val numbers = WeakHashMap<View, Int>()
+    private var last = 0
+
+    fun of(view: View): Int = numbers.getOrPut(view) { ++last }
 }

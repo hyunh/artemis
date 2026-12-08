@@ -2,6 +2,7 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.NodeKind
 import hyunh.artemis.core.Rect
@@ -68,10 +69,10 @@ class LayoutSessionTest {
     }
 
     private fun startServer(settings: SettingsStore = SettingsStore(), capturer: LayoutCapturer) {
-        val recording = LayoutCapturer {
+        val recording = LayoutCapturer { options ->
             captureThreads += Thread.currentThread().name.substringBefore(" @")
             captures.incrementAndGet()
-            capturer.capture()
+            capturer.capture(options)
         }
         server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording, settings)
             .also { it.start() }
@@ -105,6 +106,20 @@ class LayoutSessionTest {
         assertEquals(sample.windows, capture.windows)
         assertEquals(sample.notes, capture.notes)
         assertEquals(3f, capture.density)
+    }
+
+    @Test
+    fun `FR-LAY-10 an auto-refresh request through the session is captured first and then answered unchanged`() {
+        startServer(capturer = { sample })
+        val host = connectHost()
+
+        host.host.run { host.requests.send(Message.LayoutCaptureRequest(1, LiveOptions(afterFrame = 0))) }
+        val first = host.next() as Message.LayoutCapture
+        assertTrue(first.frame != 0L, "carries a frame marker for the next request")
+
+        host.host.run { host.requests.send(Message.LayoutCaptureRequest(2, LiveOptions(afterFrame = first.frame, maxWaitMs = 100))) }
+        assertEquals(Message.LayoutUnchanged(2), host.next())
+        assertEquals(1, captures.get())
     }
 
     @Test

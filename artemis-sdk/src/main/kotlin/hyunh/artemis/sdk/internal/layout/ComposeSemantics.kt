@@ -41,7 +41,8 @@ internal object ComposeSemantics {
     fun isComposeRoot(view: View): Boolean = view is ViewRootForTest
 
     /**
-     * Semantics roots of [view]. Called on the main thread. Each node uses one unit of [budget]; once it runs out, what
+     * Semantics roots of [view]. Called on the main thread. [viewNumber] is [view]'s number in [ViewKeys], which keys
+     * the nodes together with their semantics ids. Each node uses one unit of [budget]; once it runs out, what
      * lies below is left out. [checkpoint] is called before reading each node so work can pause there and resume.
      * Coordinates are relative to the Compose root (= [view]).
      *
@@ -49,9 +50,9 @@ internal object ComposeSemantics {
      * Such nodes cannot be read, so only that node and its descendants are left out and reported through [onDetached].
      * The rest of the tree is sent as is.
      */
-    suspend fun snapshot(view: View, budget: NodeBudget, checkpoint: Checkpoint, onDetached: () -> Unit): List<RawSemantics> {
+    suspend fun snapshot(view: View, viewNumber: Int, budget: NodeBudget, checkpoint: Checkpoint, onDetached: () -> Unit): List<RawSemantics> {
         val owner = (view as ViewRootForTest).semanticsOwner
-        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget, checkpoint, onDetached)?.toRaw())
+        return listOfNotNull(copy(owner.unmergedRootSemanticsNode, budget, checkpoint, onDetached)?.toRaw(viewNumber))
     }
 
     /** One node taken on the main thread. The configuration is a copy. */
@@ -62,8 +63,13 @@ internal object ComposeSemantics {
         val right: Float,
         val bottom: Float,
         val children: List<Copied>,
+        /** `SemanticsNode.id`. Stays the same while the node stays in the composition. */
+        val semanticsId: Int,
     ) {
-        fun toRaw(): RawSemantics = RawSemantics(left, top, right, bottom, { attributesOf(this) }, children.map { it.toRaw() })
+        fun toRaw(viewNumber: Int): RawSemantics = RawSemantics(
+            left, top, right, bottom, { attributesOf(this) }, children.map { it.toRaw(viewNumber) },
+            key = semanticsNodeKey(viewNumber, semanticsId),
+        )
     }
 
     private suspend fun copy(node: SemanticsNode, budget: NodeBudget, checkpoint: Checkpoint, onDetached: () -> Unit): Copied? {
@@ -96,6 +102,7 @@ internal object ComposeSemantics {
             right = read.right,
             bottom = read.bottom,
             children = read.children.mapNotNull { copy(it, budget, checkpoint, onDetached) },
+            semanticsId = node.id,
         )
     }
 
