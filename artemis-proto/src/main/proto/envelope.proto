@@ -33,5 +33,6 @@ message Envelope {
     LayoutCaptureRequest layout_capture_request = 8;
     LayoutCapture layout_capture = 9;
     LayoutCaptureFailed layout_capture_failed = 10;
+    LayoutUnchanged layout_unchanged = 11;
   }
 }

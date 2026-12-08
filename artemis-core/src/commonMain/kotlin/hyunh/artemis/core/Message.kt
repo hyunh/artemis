@@ -58,8 +58,13 @@ sealed interface Message {
      */
     data class NetworkFailure(val id: Long, val reason: String, val durationMs: Long) : Message
 
-    /** Host → SDK. Request to capture the current screen. Only one is sent at a time. */
-    data class LayoutCaptureRequest(val requestId: Long) : Message
+    /**
+     * Host → SDK. Request to capture the current screen. Only one is sent at a time.
+     *
+     * @property live `null` captures right away at full resolution. Otherwise this is an auto-refresh request: the SDK
+     *   replies with a capture once the screen has changed, or with [LayoutUnchanged] if it does not change in time
+     */
+    data class LayoutCaptureRequest(val requestId: Long, val live: LiveOptions? = null) : Message
 
     /**
      * SDK → Host. Capture result.
@@ -68,6 +73,8 @@ sealed interface Message {
      * @property density Screen density, used to convert px to dp
      * @property windows Ordered from the bottom window to the top window
      * @property notes Human-readable notes
+     * @property frame Marker of the screen state this capture saw. The Host passes it back as
+     *   [LiveOptions.afterFrame]. 0 if the SDK does not support auto-refresh
      */
     data class LayoutCapture(
         val requestId: Long,
@@ -75,10 +82,17 @@ sealed interface Message {
         val density: Float,
         val windows: List<WindowCapture>,
         val notes: List<String> = emptyList(),
+        val frame: Long = 0,
     ) : Message
 
     /** SDK → Host. When the capture failed. */
     data class LayoutCaptureFailed(val requestId: Long, val reason: String) : Message
+
+    /**
+     * SDK → Host. Reply to an auto-refresh request when the screen did not change within [LiveOptions.maxWaitMs], or
+     * when a newer request took its place. The Host sends the next request.
+     */
+    data class LayoutUnchanged(val requestId: Long) : Message
 
     /** A message type this side does not know. Added backward-compatibly by a newer peer, so it is ignored. */
     data object Unknown : Message

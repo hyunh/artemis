@@ -16,7 +16,9 @@ object TestCodec : MessageCodec {
         // Session tests only check whether events are delivered, not their content, so events carry only the id.
         is Message.NetworkRequest -> "NetworkRequest|${message.id}"
         is Message.LayoutCaptureRequest -> "LayoutCaptureRequest|${message.requestId}"
-        is Message.NetworkResponse, is Message.NetworkFailure, is Message.LayoutCapture, is Message.LayoutCaptureFailed ->
+        is Message.NetworkResponse, is Message.NetworkFailure, is Message.LayoutCapture, is Message.LayoutCaptureFailed,
+        is Message.LayoutUnchanged,
+        ->
             throw UnsupportedOperationException("Test codec does not handle ${message::class.simpleName}")
         Message.Unknown -> "Unknown"
     }.encodeToByteArray()
