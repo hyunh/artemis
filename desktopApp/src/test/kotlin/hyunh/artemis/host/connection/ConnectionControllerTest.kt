@@ -329,6 +329,19 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun `FR-CON-01 forwards to the app socket left by a force-quit Host are removed before forwarding again`() = runTest {
+        val f = Fixture(this, listOf(phone, tablet))
+        // Left behind: one to this app on this device, and others that must stay (another socket, another device).
+        f.adb.forwards += mapOf(40000 to phone.serial, 40001 to phone.serial, 40002 to tablet.serial)
+        f.adb.forwardedSockets += mapOf(40000 to APP.value, 40001 to "chrome_devtools_remote", 40002 to APP.value)
+        f.controller.select(phone.serial)
+        runCurrent()
+
+        assertEquals(ConnectionState.Connected(phone, appInfo), f.state)
+        assertEquals(mapOf(40001 to phone.serial, 40002 to tablet.serial, 50000 to phone.serial), f.adb.forwards)
+    }
+
+    @Test
     fun `FR-CON-01 cancellation while forwarding finds and removes a forward that may have been created`() = runTest {
         val f = Fixture(this, listOf(phone, tablet)).apply {
             adb.hangAfterForward = true

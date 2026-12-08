@@ -255,6 +255,15 @@ class ConnectionController(
         suspend fun portFor(target: String, socketName: String): Int {
             if (serial == target && socket == socketName) return port
             release()
+            // A Host that was force-quit could not remove its forward, which then stays until the adb server restarts.
+            // Remove any forward left to this socket on this device first. Removing a forward does not close
+            // connections already made through it, so a Host still connected that way keeps its session.
+            try {
+                adb.removeForwards(target, socketName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             port = try {
                 adbCall { adb.forward(target, socketName) }
             } catch (e: CancellationException) {
