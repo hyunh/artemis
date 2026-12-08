@@ -12,6 +12,23 @@ option java_multiple_files = true;
 // Host → SDK. Request to capture the current screen. Only one is sent at a time.
 message LayoutCaptureRequest {
   uint64 request_id = 1;
+  // Unset: capture right away at full resolution. Set: auto-refresh request. The SDK replies with a capture once the
+  // screen has changed, or with LayoutUnchanged if it does not change in time. An older SDK ignores this field and
+  // captures right away.
+  LiveOptions live = 2;
+}
+
+// Options of an auto-refresh request. The SDK captures once the screen differs from after_frame: when drawing has
+// paused for settle_ms, or when min_interval_ms has passed since the change was first seen.
+message LiveOptions {
+  // LayoutCapture.frame of the last capture the Host has. 0 captures right away.
+  uint64 after_frame = 1;
+  uint32 min_interval_ms = 2;
+  uint32 settle_ms = 3;
+  // If the screen does not change within this time, the SDK replies LayoutUnchanged.
+  uint32 max_wait_ms = 4;
+  // Scale of the screenshot relative to screen pixels. 0 sends no screenshot.
+  float screenshot_scale = 5;
 }
 
 // SDK → Host. Capture result.
@@ -25,6 +42,15 @@ message LayoutCapture {
   repeated WindowCapture windows = 4;
   // Human-readable notes. For example: dialogs are missing from screenshots on this device.
   repeated string notes = 5;
+  // Marker of the screen state this capture saw, passed back as LiveOptions.after_frame. 0 from an SDK without
+  // auto-refresh.
+  uint64 frame = 6;
+}
+
+// SDK → Host. Reply to an auto-refresh request when the screen did not change in time, or when a newer request took
+// its place.
+message LayoutUnchanged {
+  uint64 request_id = 1;
 }
 
 // SDK → Host. When the capture failed.
@@ -64,6 +90,8 @@ message LayoutNode {
   ViewAttributes view = 6;
   // When kind is COMPOSE.
   SemanticsAttributes semantics = 7;
+  // Stays the same across captures while the same View or Compose node exists, unlike id. 0 if not provided.
+  uint64 key = 8;
 }
 
 enum NodeKind {

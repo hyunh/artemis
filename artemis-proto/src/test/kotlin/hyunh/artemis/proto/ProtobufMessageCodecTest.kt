@@ -8,6 +8,7 @@ import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.NodeKind
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertTrue
 
 class ProtobufMessageCodecTest {
     private val appInfo = AppInfo("com.example.app", "2.3.4", 20304, "0.1.0")
@@ -54,8 +56,11 @@ class ProtobufMessageCodecTest {
             ),
             Message.NetworkFailure(id = 2, reason = "SocketTimeoutException: timeout", durationMs = 10_000),
             Message.LayoutCaptureRequest(requestId = 3),
+            Message.LayoutCaptureRequest(requestId = 4, live = LiveOptions(afterFrame = -2, minIntervalMs = 500, settleMs = 300, maxWaitMs = 5000, screenshotScale = 0.5f)),
             layoutCapture,
+            layoutCapture.copy(requestId = 4, frame = Long.MIN_VALUE),
             Message.LayoutCaptureFailed(requestId = 3, reason = "no activity"),
+            Message.LayoutUnchanged(requestId = 4),
         )
         samples.forEach { assertEquals(it, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(it))) }
 
@@ -83,6 +88,7 @@ class ProtobufMessageCodecTest {
                     LayoutNode(
                         id = 2, parentId = 1, kind = NodeKind.Compose, name = "Button", bounds = Rect(56, 183, 659, 273),
                         semantics = SemanticsAttributes(listOf("OK"), "Confirm", "ok-button", "Button", listOf("Disabled" to "false")),
+                        key = (7L shl 33) or (1L shl 32) or 42,
                     ),
                 ),
             ),
@@ -142,6 +148,39 @@ class ProtobufMessageCodecTest {
     }
 
     @Test
+    fun `FR-LAY-10 auto-refresh field numbers do not change`() {
+        // Inside Envelope field 8: request_id=1 (field 1), live (field 2) holding after_frame=1 (1), min_interval_ms=2
+        // (2), settle_ms=3 (3), max_wait_ms=4 (4), screenshot_scale=0.5 (5, fixed32 0x3f000000).
+        val request = ProtobufMessageCodec.encode(Message.LayoutCaptureRequest(1, LiveOptions(1, 2, 3, 4, 0.5f)))
+        assertEquals("42110801120d08011002180320042d0000003f", request.toHex())
+        // Envelope field 11 (LayoutUnchanged): request_id=1.
+        assertEquals("5a020801", ProtobufMessageCodec.encode(Message.LayoutUnchanged(1)).toHex())
+        // LayoutCapture.frame is field 6, LayoutNode.key is field 8.
+        val node = LayoutNode(1, 0, NodeKind.View, "", Rect(0, 0, 0, 0), key = 1)
+        val capture = Message.LayoutCapture(0, 0, 0f, listOf(WindowCapture("", Rect(0, 0, 0, 0), null, listOf(node))), frame = 1)
+        val bytes = ProtobufMessageCodec.encode(capture).toHex()
+        assertTrue("4001" in bytes, bytes) // key = 1 (field 8, varint)
+        assertTrue(bytes.endsWith("3001"), bytes) // frame = 1 (field 6, varint), the last field of LayoutCapture
+    }
+
+    @Test
+    fun `FR-LAY-10 a request from an older Host has no live options and a capture from an older SDK has no frame or keys`() {
+        // Bytes that an older Host / SDK produce: only the fields that existed before auto-refresh.
+        val oldRequest = ProtobufMessageCodec.decode(fromHex("42020801"))
+        assertEquals(Message.LayoutCaptureRequest(1, live = null), oldRequest)
+
+        val oldCapture = envelope {
+            layoutCapture = layoutCapture {
+                requestId = 1
+                windows += windowCapture { nodes += layoutNode { id = 1; name = "View" } }
+            }
+        }.toByteArray()
+        val decoded = ProtobufMessageCodec.decode(oldCapture) as Message.LayoutCapture
+        assertEquals(0, decoded.frame)
+        assertEquals(LayoutNode.NO_KEY, decoded.windows.single().nodes.single().key)
+    }
+
+    @Test
     fun `FR-CON-03 unknown payload is decoded as Unknown`() {
         // Field number 99, length 0 (see EnvelopeTest)
         assertEquals(Message.Unknown, ProtobufMessageCodec.decode(byteArrayOf(0x9a.toByte(), 0x06, 0x00)))
@@ -165,4 +204,8 @@ class ProtobufMessageCodecTest {
         assertEquals(SessionEnd.Closed, appEnd.await())
         hostEnd.await()
     }
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+    private fun fromHex(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

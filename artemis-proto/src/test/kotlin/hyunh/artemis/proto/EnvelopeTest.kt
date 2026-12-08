@@ -43,6 +43,7 @@ class EnvelopeTest {
                 }
             },
             envelope { layoutCaptureFailed = layoutCaptureFailed { requestId = 1; reason = "no activity" } },
+            envelope { layoutUnchanged = layoutUnchanged { requestId = 1 } },
         )
         samples.forEach { assertEquals(it, roundTrip(it)) }
 

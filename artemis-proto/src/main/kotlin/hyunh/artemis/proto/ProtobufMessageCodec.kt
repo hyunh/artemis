@@ -5,6 +5,7 @@ import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
 import hyunh.artemis.core.NodeKind
@@ -59,7 +60,10 @@ object ProtobufMessageCodec : MessageCodec {
             }
         }
         is Message.LayoutCaptureRequest -> envelope {
-            layoutCaptureRequest = layoutCaptureRequest { requestId = message.requestId }
+            layoutCaptureRequest = layoutCaptureRequest {
+                requestId = message.requestId
+                message.live?.let { live = it.toProto() }
+            }
         }
         is Message.LayoutCapture -> envelope {
             layoutCapture = layoutCapture {
@@ -68,6 +72,7 @@ object ProtobufMessageCodec : MessageCodec {
                 density = message.density
                 windows += message.windows.map { it.toProto() }
                 notes += message.notes
+                frame = message.frame
             }
         }
         is Message.LayoutCaptureFailed -> envelope {
@@ -75,6 +80,9 @@ object ProtobufMessageCodec : MessageCodec {
                 requestId = message.requestId
                 reason = message.reason
             }
+        }
+        is Message.LayoutUnchanged -> envelope {
+            layoutUnchanged = layoutUnchanged { requestId = message.requestId }
         }
         Message.Unknown -> throw IllegalArgumentException("Message.Unknown only represents a received message and cannot be sent")
     }.toByteArray()
@@ -109,7 +117,9 @@ object ProtobufMessageCodec : MessageCodec {
             Envelope.PayloadCase.NETWORK_FAILURE -> with(envelope.networkFailure) {
                 Message.NetworkFailure(id = id, reason = reason, durationMs = durationMs)
             }
-            Envelope.PayloadCase.LAYOUT_CAPTURE_REQUEST -> Message.LayoutCaptureRequest(envelope.layoutCaptureRequest.requestId)
+            Envelope.PayloadCase.LAYOUT_CAPTURE_REQUEST -> with(envelope.layoutCaptureRequest) {
+                Message.LayoutCaptureRequest(requestId, live = if (hasLive()) live.toDomain() else null)
+            }
             Envelope.PayloadCase.LAYOUT_CAPTURE -> with(envelope.layoutCapture) {
                 Message.LayoutCapture(
                     requestId = requestId,
@@ -117,11 +127,13 @@ object ProtobufMessageCodec : MessageCodec {
                     density = density,
                     windows = windowsList.map { it.toDomain() },
                     notes = notesList,
+                    frame = frame,
                 )
             }
             Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED -> with(envelope.layoutCaptureFailed) {
                 Message.LayoutCaptureFailed(requestId, reason)
             }
+            Envelope.PayloadCase.LAYOUT_UNCHANGED -> Message.LayoutUnchanged(envelope.layoutUnchanged.requestId)
             // A payload added by a newer peer. Passed on so it can be ignored, per the backward-compatibility rule.
             Envelope.PayloadCase.PAYLOAD_NOT_SET, null -> Message.Unknown
         }
@@ -153,6 +165,17 @@ object ProtobufMessageCodec : MessageCodec {
     private fun hyunh.artemis.proto.HttpBody.toDomain() = HttpBody(data.toByteArray(), totalSize, truncated)
 
     // --- Layout. proto3 strings cannot be absent, so "none" is exchanged as an empty string.
+
+    private fun LiveOptions.toProto() = liveOptions {
+        afterFrame = this@toProto.afterFrame
+        minIntervalMs = this@toProto.minIntervalMs
+        settleMs = this@toProto.settleMs
+        maxWaitMs = this@toProto.maxWaitMs
+        screenshotScale = this@toProto.screenshotScale
+    }
+
+    private fun hyunh.artemis.proto.LiveOptions.toDomain() =
+        LiveOptions(afterFrame, minIntervalMs, settleMs, maxWaitMs, screenshotScale)
 
     private fun WindowCapture.toProto() = windowCapture {
         title = this@toProto.title
@@ -188,6 +211,7 @@ object ProtobufMessageCodec : MessageCodec {
         bounds = this@toProto.bounds.toProto()
         this@toProto.view?.let { view = it.toProto() }
         this@toProto.semantics?.let { semantics = it.toProto() }
+        key = this@toProto.key
     }
 
     private fun hyunh.artemis.proto.LayoutNode.toDomain() = LayoutNode(
@@ -198,6 +222,7 @@ object ProtobufMessageCodec : MessageCodec {
         bounds = bounds.toDomain(),
         view = if (hasView()) view.toDomain() else null,
         semantics = if (hasSemantics()) semantics.toDomain() else null,
+        key = key,
     )
 
     private fun ViewAttributes.toProto() = viewAttributes {
