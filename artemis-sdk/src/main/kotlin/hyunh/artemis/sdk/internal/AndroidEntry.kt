@@ -13,6 +13,7 @@ import hyunh.artemis.core.SocketName
 import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.Artemis
 import hyunh.artemis.sdk.internal.layout.AndroidLayoutCapturer
+import hyunh.artemis.sdk.internal.layout.AndroidScreenWatcher
 
 /**
  * Provider that starts the SDK when the app starts. Not a class the user's app uses directly.
@@ -34,6 +35,7 @@ class ArtemisInitProvider : ContentProvider() {
                 collector = Artemis.collector,
                 layout = AndroidLayoutCapturer(AndroidLog, context.packageName),
                 settings = Artemis.settings,
+                watcher = AndroidScreenWatcher(),
             ).start()
         }
         return true

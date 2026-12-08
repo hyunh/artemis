@@ -26,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
+import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -44,6 +45,10 @@ import kotlin.time.Duration.Companion.seconds
  *    image and encodes each window's own area as JPEG. Turns the trees into node lists
  *
  * API 24-25 have no PixelCopy, so each window takes one more trip to the main thread to be drawn at half resolution.
+ *
+ * An auto-refresh capture ([CaptureOptions.live]) takes its screenshots at [CaptureOptions.screenshotScale] by having
+ * PixelCopy scale them down into a smaller bitmap. A full-resolution copy delays the app's frames while the screen is
+ * moving; a half-resolution one did not. Below API 34 it takes no screenshots ([liveScreenshotsAvailable]).
  */
 internal class AndroidLayoutCapturer(
     private val log: ArtemisLog,
@@ -52,9 +57,14 @@ internal class AndroidLayoutCapturer(
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val sdkInt = Build.VERSION.SDK_INT
 
-    override suspend fun capture(): CapturedLayout {
+    /** Main thread only. */
+    private val viewKeys = ViewKeys()
+    private val surfaceSizes = SurfaceSizes()
+
+    override suspend fun capture(options: CaptureOptions): CapturedLayout {
         val started = System.nanoTime()
-        val (pass, mainTime) = snapshotInSlices()
+        val shots = shotPlan(options)
+        val (pass, mainTime) = snapshotInSlices(shots)
         if (pass.windows.isEmpty()) throw LayoutCaptureException("보이는 창이 없다. 앱이 화면에 떠 있지 않을 수 있다")
 
         var drawNanos = 0L
@@ -68,8 +78,11 @@ internal class AndroidLayoutCapturer(
                 images += try {
                     when (val shot = window.shot) {
                         PendingShot.Unsupported -> null.also { unsupported += window.title }
+                        PendingShot.Skipped -> null
                         PendingShot.Failed -> null.also { failed += window.title }
-                        is PendingShot.Copy -> withTimeoutOrNull(COPY_TIMEOUT) { shot.result.await() } ?: null.also { failed += window.title }
+                        is PendingShot.Copy -> withTimeoutOrNull(COPY_TIMEOUT) { shot.result.await() }
+                            ?.let { image -> shot.downscaleTo?.let { downscaled(image, it) } ?: image }
+                            ?: null.also { failed += window.title }
                         is PendingShot.Software -> {
                             val drawStarted = System.nanoTime()
                             onMainThread { drawHalf(shot.root) }.also { drawNanos += System.nanoTime() - drawStarted }
@@ -83,7 +96,7 @@ internal class AndroidLayoutCapturer(
                     null
                 }
             }
-            val scale = if (pass.windows.any { it.shot is PendingShot.Software }) SOFTWARE_SCALE else 1f
+            val scale = if (pass.windows.any { it.shot is PendingShot.Software }) SOFTWARE_SCALE else shots.scale
             screenshots = composite(pass.windows, images, scale, failed)
         } finally {
             images.forEach { it?.recycle() }
@@ -99,17 +112,46 @@ internal class AndroidLayoutCapturer(
 
         val nodeCount = windows.sumOf { it.nodes.size }
         log.info(
-            "Layout capture: ${windows.size} windows, ${nodeCount} nodes, main thread ${mainTime.totalNanos.ms()}ms" +
+            (if (options.live) "Layout capture (auto-refresh)" else "Layout capture") +
+                ": ${windows.size} windows, ${nodeCount} nodes, main thread ${mainTime.totalNanos.ms()}ms" +
                 " (${mainTime.slices} slices, longest ${mainTime.longestNanos.ms()}ms)" +
                 (if (drawNanos > 0) " + drawing ${drawNanos.ms()}ms" else "") +
                 ", total ${(System.nanoTime() - started).ms()}ms",
         )
-        return CapturedLayout(pass.density, windows, pass.notes + screenshotNotes(sdkInt, unsupported, failed))
+        val notes = pass.notes + screenshotNotes(sdkInt, unsupported, failed) + listOfNotNull(shots.note)
+        return CapturedLayout(pass.density, windows, notes)
+    }
+
+    /** How this capture takes screenshots. */
+    private class ShotPlan(val take: Boolean, val scale: Float, val note: String? = null)
+
+    private fun shotPlan(options: CaptureOptions): ShotPlan = when {
+        !options.live -> ShotPlan(take = true, scale = 1f)
+        options.screenshotScale <= 0f -> ShotPlan(take = false, scale = 1f)
+        !liveScreenshotsAvailable(sdkInt) -> ShotPlan(take = false, scale = 1f, note = liveScreenshotNote(sdkInt))
+        else -> ShotPlan(take = true, scale = options.screenshotScale.coerceAtMost(1f))
+    }
+
+    /** [image] scaled to [scale] of its size. Releases [image]. Runs off the main thread. */
+    private fun downscaled(image: Bitmap, scale: Float): Bitmap = try {
+        val source = if (Build.VERSION.SDK_INT >= 26 && image.config == Bitmap.Config.HARDWARE) {
+            image.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            image
+        }
+        try {
+            val (width, height) = scaledSize(source.width, source.height, scale)
+            Bitmap.createScaledBitmap(source, width, height, true)
+        } finally {
+            if (source !== image) source.recycle()
+        }
+    } finally {
+        image.recycle()
     }
 
     /** Splits [snapshot] into slices, entering the main thread separately for each slice. */
-    private suspend fun snapshotInSlices(): Pair<MainPass, MainTime> {
-        val work = SlicedWork(MAIN_SLICE.inWholeNanoseconds) { snapshot(this) }
+    private suspend fun snapshotInSlices(shots: ShotPlan): Pair<MainPass, MainTime> {
+        val work = SlicedWork(MAIN_SLICE.inWholeNanoseconds) { snapshot(this, shots) }
         var total = 0L
         var longest = 0L
         var slices = 0
@@ -126,19 +168,13 @@ internal class AndroidLayoutCapturer(
     }
 
     /** Runs on the main thread. Only copies values and starts screenshots. Pauses at [checkpoint] and resumes in the next slice. */
-    private suspend fun snapshot(checkpoint: Checkpoint): MainPass {
-        val roots = bottomToTop(
-            windowRoots().filter {
-                it.isAttachedToWindow && it.visibility == View.VISIBLE && it.windowVisibility == View.VISIBLE &&
-                    it.width > 0 && it.height > 0
-            },
-            ::windowType,
-        )
+    private suspend fun snapshot(checkpoint: Checkpoint, shots: ShotPlan): MainPass {
+        val roots = bottomToTop(windowRoots().filter(::isVisibleWindow), ::windowType)
         // Time of the frame each window was last drawn in. If it differs at the end, the screen was redrawn between slices.
         val drawnAt = roots.map { it.drawingTime }
         val budget = NodeBudget()
         val notes = LinkedHashSet<String>()
-        val snapshotter = ViewSnapshotter(budget, notes, checkpoint)
+        val snapshotter = ViewSnapshotter(budget, notes, checkpoint, viewKeys)
         val trees = roots.mapNotNull { root -> snapshotter.snapshot(root)?.let { root to it } }
 
         // From here on it finishes within one slice. Screenshots start after all trees are read, so the windows are captured
@@ -149,7 +185,8 @@ internal class AndroidLayoutCapturer(
             val params = root.layoutParams as? WindowManager.LayoutParams
             val title = windowTitle(activity?.javaClass?.simpleName, isActivityWindow, params?.title?.toString(), packageName, windowType(root))
             val dimAmount = params?.takeIf { it.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0 }?.dimAmount ?: 0f
-            PendingWindow(title, tree.bounds, tree, startScreenshot(root, activity, isActivityWindow), dimAmount)
+            val shot = if (shots.take) startScreenshot(root, activity, isActivityWindow, shots.scale) else PendingShot.Skipped
+            PendingWindow(title, tree.bounds, tree, shot, dimAmount)
         }
         budget.note()?.let(notes::add)
         if (roots.indices.any { roots[it].drawingTime != drawnAt[it] }) notes += REDRAWN_NOTE
@@ -160,9 +197,9 @@ internal class AndroidLayoutCapturer(
     private fun windowType(root: View): Int = (root.layoutParams as? WindowManager.LayoutParams)?.type ?: 0
 
     /** Runs on the main thread. Never throws, since the trees must be sent even on failure. */
-    private fun startScreenshot(root: View, activity: Activity?, isActivityWindow: Boolean): PendingShot = try {
+    private fun startScreenshot(root: View, activity: Activity?, isActivityWindow: Boolean, scale: Float): PendingShot = try {
         when (screenshotMethod(sdkInt, isActivityWindow)) {
-            ScreenshotMethod.PixelCopyView -> copyView(root)
+            ScreenshotMethod.PixelCopyView -> copyView(root, scale)
             ScreenshotMethod.PixelCopyWindow -> copyWindow(checkNotNull(activity), root)
             ScreenshotMethod.SoftwareHalf -> PendingShot.Software(root)
             ScreenshotMethod.None -> PendingShot.Unsupported
@@ -174,16 +211,30 @@ internal class AndroidLayoutCapturer(
 
     // screenshotMethod picks this only on API 34+. A private function with a single caller, so the required level is not
     // propagated.
+    //
+    // Below full resolution, PixelCopy scales the window surface into a smaller bitmap, which must keep the surface's
+    // proportions. A surface can be larger than its window (the shadow margins of dialogs), and that size cannot be read
+    // in advance. So the first copy of a window is taken at full size to learn its surface size, and scaled down
+    // afterwards on the capture thread.
     @TargetApi(34)
     @SuppressLint("UseRequiresApi")
-    private fun copyView(root: View): PendingShot {
+    private fun copyView(root: View, scale: Float): PendingShot {
         val result = CompletableDeferred<Bitmap?>()
-        val request = PixelCopy.Request.Builder.ofWindow(root).build()
-        // The result is received directly on PixelCopy's thread and only handed to the waiting side.
-        PixelCopy.request(request, Runnable::run) { copied ->
-            result.complete(if (copied.status == PixelCopy.SUCCESS) copied.bitmap else null)
+        val builder = PixelCopy.Request.Builder.ofWindow(root)
+        val surface = if (scale < 1f) surfaceSizes.of(root) else null
+        if (surface != null) {
+            val (width, height) = scaledSize(surface.first, surface.second, scale)
+            builder.setDestinationBitmap(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
         }
-        return PendingShot.Copy(result)
+        val rootWidth = root.width
+        val rootHeight = root.height
+        // The result is received directly on PixelCopy's thread and only handed to the waiting side.
+        PixelCopy.request(builder.build(), Runnable::run) { copied ->
+            val bitmap = if (copied.status == PixelCopy.SUCCESS) copied.bitmap else null
+            if (bitmap != null && surface == null) surfaceSizes.remember(root, rootWidth, rootHeight, bitmap.width, bitmap.height)
+            result.complete(bitmap)
+        }
+        return PendingShot.Copy(result, downscaleTo = if (scale < 1f && surface == null) scale else null)
     }
 
     // screenshotMethod picks this only on API 26+. A private function with a single caller, so the required level is not
@@ -340,13 +391,33 @@ internal class AndroidLayoutCapturer(
     private class PendingWindow(val title: String, val bounds: Rect, val root: RawView, val shot: PendingShot, val dimAmount: Float)
 
     private sealed interface PendingShot {
-        class Copy(val result: CompletableDeferred<Bitmap?>) : PendingShot
+        /** @property downscaleTo scale to shrink the copy to after it arrives; `null` if it arrives at the right size */
+        class Copy(val result: CompletableDeferred<Bitmap?>, val downscaleTo: Float? = null) : PendingShot
 
         class Software(val root: View) : PendingShot
 
         data object Unsupported : PendingShot
 
+        /** This capture takes no screenshots (an auto-refresh without them). Not reported per window. */
+        data object Skipped : PendingShot
+
         data object Failed : PendingShot
+    }
+
+    /**
+     * Surface size of each window root, learned from full-size copies. Valid while the root keeps the size it had then
+     * (a resized window is learned again). Written on PixelCopy's thread, read on the main thread.
+     */
+    private class SurfaceSizes {
+        private val sizes = WeakHashMap<View, IntArray>()
+
+        fun of(root: View): Pair<Int, Int>? = synchronized(sizes) {
+            sizes[root]?.takeIf { it[0] == root.width && it[1] == root.height }?.let { it[2] to it[3] }
+        }
+
+        fun remember(root: View, rootWidth: Int, rootHeight: Int, surfaceWidth: Int, surfaceHeight: Int) {
+            synchronized(sizes) { sizes[root] = intArrayOf(rootWidth, rootHeight, surfaceWidth, surfaceHeight) }
+        }
     }
 
     private companion object {
@@ -366,7 +437,7 @@ internal class AndroidLayoutCapturer(
 }
 
 /** Root Views of all windows attached to this process. Called on the main thread. */
-private fun windowRoots(): List<View> =
+internal fun windowRoots(): List<View> =
     if (Build.VERSION.SDK_INT >= 29) WindowInspector.getGlobalWindowViews() else windowRootsByReflection()
 
 /** API 28 and below have no public API, so the framework's window list is read directly. Fails if it cannot be read. */
@@ -377,6 +448,11 @@ private fun windowRootsByReflection(): List<View> {
     val views = global.getDeclaredField("mViews").apply { isAccessible = true }.get(instance)
     return (views as List<*>).filterIsInstance<View>()
 }
+
+/** Whether [root] is a window currently shown on screen. Called on the main thread. */
+internal fun isVisibleWindow(root: View): Boolean =
+    root.isAttachedToWindow && root.visibility == View.VISIBLE && root.windowVisibility == View.VISIBLE &&
+        root.width > 0 && root.height > 0
 
 /**
  * The activity a window belongs to. The window root's (DecorView) context is not the activity, so it is looked up from

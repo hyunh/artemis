@@ -8,6 +8,7 @@ import hyunh.artemis.core.SessionEnd
 import hyunh.artemis.core.SessionTimings
 import hyunh.artemis.sdk.internal.layout.LayoutCapturer
 import hyunh.artemis.sdk.internal.layout.LayoutRequests
+import hyunh.artemis.sdk.internal.layout.ScreenWatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -50,6 +51,8 @@ internal class ArtemisServer(
     private val layout: LayoutCapturer = LayoutCapturer.Unsupported,
     /** User settings. Checked on every request for whether layout capture is allowed. */
     private val settings: SettingsStore = SettingsStore(),
+    /** Watches the screen for the Host's auto-refresh requests. */
+    private val watcher: ScreenWatcher = ScreenWatcher.Static,
 ) {
     /** Transport of the ongoing session. A new session opens only when this is empty. */
     private val session = AtomicReference<StreamTransport?>(null)
@@ -198,7 +201,8 @@ internal class ArtemisServer(
                 log.warn("Failed to forward events", t)
             }
         }
-        val layoutRequests = LayoutRequests(layout, events, log, layoutDispatcher, enabled = { settings.current.layout })
+        val layoutRequests =
+            LayoutRequests(layout, events, log, layoutDispatcher, enabled = { settings.current.layout }, watcher = watcher)
         val layoutWorker = launch {
             try {
                 layoutRequests.run()

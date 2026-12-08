@@ -143,4 +143,19 @@ class TreeAssemblerTest {
 
         assertEquals(nodes.byName("AndroidComposeView").id, nodes.byName("SomethingElse").parentId)
     }
+
+    @Test
+    fun `FR-LAY-11 View and Compose nodes carry the keys taken from the screen`() {
+        val button = RawSemantics(0f, 0f, 10f, 10f, { SemanticsAttributes(testTag = "button") }, key = semanticsNodeKey(2, 7))
+        val composeRoot = RawSemantics(0f, 0f, 100f, 100f, { SemanticsAttributes(testTag = "root") }, listOf(button), key = semanticsNodeKey(2, 1))
+        val compose = RawView(Rect(0, 0, 100, 100), attrs("androidx.compose.ui.platform.AndroidComposeView"), ViewRole.ComposeRoot, semantics = listOf(composeRoot), key = viewNodeKey(2))
+        val decor = RawView(Rect(0, 0, 100, 100), attrs("com.android.internal.policy.DecorView"), children = listOf(compose), key = viewNodeKey(1))
+
+        val nodes = TreeAssembler().assemble(decor)
+
+        assertEquals(viewNodeKey(1), nodes.byName("DecorView").key)
+        assertEquals(viewNodeKey(2), nodes.byName("AndroidComposeView").key)
+        assertEquals(semanticsNodeKey(2, 1), nodes.byTag("root").key)
+        assertEquals(semanticsNodeKey(2, 7), nodes.byTag("button").key)
+    }
 }

@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk.internal.layout
 
+import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.WindowCapture
@@ -12,6 +13,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -144,6 +146,138 @@ class LayoutRequestsTest {
         val failed = sent.receive() as Message.LayoutCaptureFailed
         assertEquals(1, failed.requestId)
         assertTrue("시간" in failed.reason || "초" in failed.reason, failed.reason)
+        worker.cancelAndJoin()
+    }
+
+    private fun liveRequest(id: Long, afterFrame: Long, scale: Float = 0.5f) =
+        Message.LayoutCaptureRequest(id, LiveOptions(afterFrame, maxWaitMs = 1_000, screenshotScale = scale))
+
+    @Test
+    fun `FR-LAY-10 an auto-refresh request captures once the screen changes and carries the new frame and scale`() = runIsolated {
+        val changed = CompletableDeferred<Long>()
+        val seen = mutableListOf<CaptureOptions>()
+        val requests = LayoutRequests(
+            { options -> seen += options; CapturedLayout(1f, listOf(window)) },
+            sink, log, watcher = { options -> assertEquals(5, options.afterFrame); changed.await() },
+        )
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(1, afterFrame = 5, scale = 0.5f))
+        assertTrue(sent.tryReceive().isFailure, "nothing is sent until the screen changes")
+        changed.complete(9)
+
+        val capture = sent.receive() as Message.LayoutCapture
+        assertEquals(1, capture.requestId)
+        assertEquals(9, capture.frame)
+        assertEquals(listOf(CaptureOptions(0.5f, live = true)), seen)
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-LAY-10 an auto-refresh request on a screen that does not change is answered unchanged without capturing`() = runIsolated {
+        val requests = LayoutRequests({ error("must not capture") }, sink, log, watcher = { null })
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(3, afterFrame = 5))
+
+        assertEquals(Message.LayoutUnchanged(3), sent.receive())
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-LAY-01 FR-LAY-10 a manual capture takes over an auto-refresh request that is waiting for a change`() = runIsolated {
+        val stoppedWatching = CompletableDeferred<Unit>()
+        val seen = mutableListOf<CaptureOptions>()
+        val requests = LayoutRequests(
+            { options -> seen += options; CapturedLayout(1f, listOf(window)) },
+            sink, log,
+            watcher = {
+                try {
+                    awaitCancellation()
+                } finally {
+                    stoppedWatching.complete(Unit)
+                }
+            },
+        )
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(1, afterFrame = 5))
+        yield()
+        requests.submit(Message.LayoutCaptureRequest(2))
+
+        assertEquals(Message.LayoutUnchanged(1), sent.receive())
+        val manual = sent.receive() as Message.LayoutCapture
+        assertEquals(2, manual.requestId)
+        assertEquals(listOf(CaptureOptions.Manual), seen, "the manual capture is taken at full resolution")
+        assertTrue(stoppedWatching.isCompleted)
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-LAY-01 FR-LAY-10 a manual capture waits behind an auto-refresh capture instead of being refused`() = runIsolated {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val requests = LayoutRequests(
+            { options ->
+                if (options.live) {
+                    started.complete(Unit)
+                    release.await()
+                }
+                CapturedLayout(1f, listOf(window))
+            },
+            sink, log,
+        )
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(1, afterFrame = 0))
+        started.await()
+        requests.submit(Message.LayoutCaptureRequest(2))
+        // A third request while both are taken is refused as before.
+        requests.submit(Message.LayoutCaptureRequest(3))
+        assertEquals(Message.LayoutCaptureFailed(3, LayoutRequests.BUSY), sent.receive())
+        release.complete(Unit)
+
+        assertEquals(1, (sent.receive() as Message.LayoutCapture).requestId)
+        assertEquals(2, (sent.receive() as Message.LayoutCapture).requestId)
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-SDK-03 FR-LAY-10 with layout capture off auto-refresh requests are refused without watching the screen`() = runIsolated {
+        val requests = LayoutRequests({ error("must not capture") }, sink, log, enabled = { false }, watcher = { error("must not watch") })
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(1, afterFrame = 0))
+
+        assertEquals(Message.LayoutCaptureFailed(1, LayoutRequests.DISABLED), sent.receive())
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `NFR-REL-01 an exception while watching the screen becomes a failure and the next request is still handled`() = runIsolated {
+        var calls = 0
+        val requests = LayoutRequests(
+            { CapturedLayout(1f, listOf(window)) },
+            sink, log,
+            watcher = { if (++calls == 1) throw IllegalStateException("broken") else 8L },
+        )
+        val worker = launch { requests.run() }
+
+        requests.submit(liveRequest(1, afterFrame = 5))
+        assertEquals(Message.LayoutCaptureFailed(1, "IllegalStateException: broken"), sent.receive())
+        requests.submit(liveRequest(2, afterFrame = 5))
+        assertEquals(8, (sent.receive() as Message.LayoutCapture).frame)
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-LAY-01 a manual capture carries no frame marker`() = runIsolated {
+        val requests = LayoutRequests({ CapturedLayout(1f, listOf(window)) }, sink, log)
+        val worker = launch { requests.run() }
+
+        requests.submit(Message.LayoutCaptureRequest(1))
+
+        assertEquals(0, (sent.receive() as Message.LayoutCapture).frame)
         worker.cancelAndJoin()
     }
 
