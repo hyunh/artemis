@@ -5,6 +5,7 @@ import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.NodeKind
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Visibility
+import hyunh.artemis.host.layout.AutoRefreshNotice
 import hyunh.artemis.host.layout.CaptureFailure
 import hyunh.artemis.host.layout.LayoutSnapshot
 import java.time.ZoneId
@@ -109,6 +110,31 @@ fun CaptureFailure.toMessage(timeout: Duration): ProblemMessage = when (this) {
     is CaptureFailure.Unreadable -> ProblemMessage(
         "받은 캡처를 해석하지 못했습니다: $detail",
         "다시 캡처해 보세요. 계속되면 앱의 SDK와 Host의 버전을 확인하세요.",
+    )
+}
+
+/** Label of the auto-refresh switch. */
+const val AUTO_REFRESH_LABEL = "자동 새로고침"
+
+/** Shown while auto-refresh is on and working. */
+const val AUTO_REFRESH_HINT = "앱 화면이 바뀌면 새로고침합니다. 스크린샷은 절반 해상도이며, '캡처'를 누르면 원본 해상도로 받습니다."
+
+/** Shown when the selected node is not in the refreshed capture. */
+const val SELECTION_LOST_TEXT = "선택한 요소가 새 화면에 없습니다. 트리나 스크린샷에서 다시 고르세요."
+
+/** The cause and next step when auto-refresh stopped or was interrupted. */
+fun AutoRefreshNotice.toMessage(): ProblemMessage = when (this) {
+    AutoRefreshNotice.Unsupported -> ProblemMessage(
+        "앱의 SDK가 자동 새로고침을 지원하지 않아 멈췄습니다.",
+        "앱의 Artemis SDK를 새 버전으로 올리세요. '캡처'는 그대로 쓸 수 있습니다.",
+    )
+    AutoRefreshNotice.TimedOut -> ProblemMessage(
+        "앱이 자동 새로고침 요청에 응답하지 않았습니다. 잠시 뒤 다시 시도합니다.",
+        FROZEN_HINT,
+    )
+    is AutoRefreshNotice.Failed -> ProblemMessage(
+        "자동 새로고침 중 캡처하지 못했습니다: $reason",
+        "잠시 뒤 다시 시도합니다.",
     )
 }
 

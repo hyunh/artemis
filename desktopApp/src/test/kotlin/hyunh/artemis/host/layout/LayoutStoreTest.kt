@@ -219,4 +219,142 @@ class LayoutStoreTest {
         runCurrent()
         assertEquals(CaptureStatus.Idle, store.state.value.status)
     }
+
+    // --- Auto-refresh (FR-LAY-10)
+
+    private fun TestScope.liveStore(): LayoutStore {
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, liveTimeout = 20.seconds, retryDelay = 2.seconds)
+        backgroundScope.launch { store.run() }
+        store.onSessionStarted(phone, app, requests)
+        store.setVisible(true)
+        store.setAutoRefresh(true)
+        runCurrent()
+        return store
+    }
+
+    private fun liveRequests() = sent.filterIsInstance<Message.LayoutCaptureRequest>().filter { it.live != null }
+
+    private fun lastLive() = liveRequests().last()
+
+    @Test
+    fun `FR-LAY-10 auto-refresh keeps one request waiting and asks again after each answer with the last frame`() = runTest {
+        val store = liveStore()
+        assertEquals(1, liveRequests().size)
+        assertEquals(0, lastLive().live!!.afterFrame, "the first request captures right away")
+
+        store.onMessage(capture(lastLive().requestId, window("Main", SCREEN)).copy(frame = 41))
+        runCurrent()
+        assertEquals("Main", store.state.value.snapshot?.capture?.windows?.single()?.title)
+        assertEquals(2, liveRequests().size)
+        assertEquals(41, lastLive().live!!.afterFrame)
+
+        store.onMessage(Message.LayoutUnchanged(lastLive().requestId))
+        runCurrent()
+        assertEquals(3, liveRequests().size)
+        assertEquals(41, lastLive().live!!.afterFrame, "unchanged keeps the frame")
+        assertEquals(CaptureStatus.Idle, store.state.value.status, "auto-refresh does not touch the capture button state")
+    }
+
+    @Test
+    fun `FR-LAY-10 auto-refresh runs only while it is on, the layout screen is showing and an app is connected`() = runTest {
+        val store = LayoutStore(decoder = decoder)
+        backgroundScope.launch { store.run() }
+        store.setAutoRefresh(true)
+        store.setVisible(true)
+        runCurrent()
+        assertEquals(0, liveRequests().size, "not connected")
+
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        assertEquals(1, liveRequests().size)
+
+        store.setVisible(false)
+        runCurrent()
+        store.onMessage(capture(lastLive().requestId, window("Late", SCREEN)).copy(frame = 3))
+        runCurrent()
+        assertNull(store.state.value.snapshot, "a reply after leaving the screen is ignored")
+        assertEquals(1, liveRequests().size)
+
+        store.setVisible(true)
+        runCurrent()
+        assertEquals(2, liveRequests().size)
+        store.setAutoRefresh(false)
+        store.onMessage(Message.LayoutUnchanged(lastLive().requestId))
+        runCurrent()
+        assertEquals(2, liveRequests().size, "nothing more once turned off")
+        assertEquals(false, store.state.value.autoRefresh.enabled)
+    }
+
+    @Test
+    fun `FR-LAY-10 an SDK without auto-refresh is detected by the missing frame marker and refreshing stops`() = runTest {
+        val store = liveStore()
+        store.onMessage(capture(lastLive().requestId, window("Main", SCREEN)))
+        runCurrent()
+        assertNotNull(store.state.value.snapshot, "its capture is still shown")
+        assertEquals(AutoRefreshNotice.Unsupported, store.state.value.autoRefresh.notice)
+        advanceTimeBy(30.seconds)
+        runCurrent()
+        assertEquals(1, liveRequests().size)
+
+        // A new connection may be an updated SDK, so it tries again.
+        store.onSessionEnded()
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        assertEquals(2, liveRequests().size)
+        assertNull(store.state.value.autoRefresh.notice)
+    }
+
+    @Test
+    fun `FR-LAY-10 after a failure or no answer auto-refresh shows why and tries again after a while`() = runTest {
+        val store = liveStore()
+        store.onMessage(Message.LayoutCaptureFailed(lastLive().requestId, "no visible window"))
+        runCurrent()
+        assertEquals(AutoRefreshNotice.Failed("no visible window"), store.state.value.autoRefresh.notice)
+        assertEquals(1, liveRequests().size)
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertEquals(2, liveRequests().size)
+
+        advanceTimeBy(20.seconds)
+        runCurrent()
+        assertEquals(AutoRefreshNotice.TimedOut, store.state.value.autoRefresh.notice)
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertEquals(3, liveRequests().size)
+
+        store.onMessage(capture(lastLive().requestId, window("Main", SCREEN)).copy(frame = 9))
+        runCurrent()
+        assertNull(store.state.value.autoRefresh.notice, "a capture clears the notice")
+    }
+
+    @Test
+    fun `FR-LAY-01 FR-LAY-10 pressing capture during auto-refresh sends a capture request and auto-refresh resumes after it`() = runTest {
+        val store = liveStore()
+        val waiting = lastLive().requestId
+        store.capture()
+        runCurrent()
+        val manual = store.requestedId()
+        assertEquals(Message.LayoutCaptureRequest(manual), sent.last())
+
+        // The SDK lets the capture request take over the waiting one.
+        store.onMessage(Message.LayoutUnchanged(waiting))
+        runCurrent()
+        assertEquals(1, liveRequests().size, "no auto-refresh request while the capture request is pending")
+
+        store.onMessage(capture(manual, window("Full", SCREEN)))
+        runCurrent()
+        assertEquals("Full", store.state.value.snapshot?.capture?.windows?.single()?.title)
+        assertEquals(2, liveRequests().size)
+    }
+
+    @Test
+    fun `FR-LAY-10 a new connection starts auto-refresh over from a capture`() = runTest {
+        val store = liveStore()
+        store.onMessage(capture(lastLive().requestId, window("Main", SCREEN)).copy(frame = 41))
+        runCurrent()
+        store.onSessionEnded()
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        assertEquals(0, lastLive().live!!.afterFrame)
+    }
 }

@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
         onSelectApp = controller::selectApp,
         onClear = network::clear,
         onCapture = layout::capture,
+        onAutoRefreshChange = layout::setAutoRefresh,
+        onLayoutVisible = layout::setVisible,
     )
 }
 
@@ -92,8 +95,12 @@ fun HostScreen(
     apps: List<SocketName> = emptyList(),
     targetApp: SocketName? = null,
     onSelectApp: (SocketName) -> Unit = {},
+    onAutoRefreshChange: (Boolean) -> Unit = {},
+    onLayoutVisible: (Boolean) -> Unit = {},
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
+    // Auto-refresh runs only while the layout screen is showing.
+    LaunchedEffect(feature) { onLayoutVisible(feature == Feature.Layout) }
     Column(Modifier.fillMaxSize()) {
         StatusBar(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
         HorizontalDivider()
@@ -108,7 +115,7 @@ fun HostScreen(
             }
             Feature.Layout -> {
                 ProblemBanner(state)
-                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize())
+                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize(), onAutoRefreshChange)
             }
         }
     }

@@ -42,6 +42,12 @@ class CaptureRequests {
         private set
 
     /**
+     * A new request id. Auto-refresh requests take theirs from here too, so their replies are never mistaken for a
+     * capture request's reply.
+     */
+    fun allocateId(): Long = nextId++
+
+    /**
      * Starts a new request. If one is already in flight, does nothing and returns `null`.
      *
      * @param send sends the request; `false` if it could not be sent, in which case it fails as not connected
@@ -49,7 +55,7 @@ class CaptureRequests {
      */
     fun start(send: (Message) -> Boolean): Long? {
         if (status is CaptureStatus.Pending) return null
-        val id = nextId++
+        val id = allocateId()
         status = if (send(Message.LayoutCaptureRequest(id))) {
             CaptureStatus.Pending(id)
         } else {

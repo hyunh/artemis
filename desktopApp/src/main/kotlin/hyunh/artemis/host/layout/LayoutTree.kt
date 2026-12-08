@@ -20,6 +20,31 @@ class LayoutTree(captured: List<WindowCapture>) {
 
     fun node(ref: NodeRef): LayoutNode? = windows.getOrNull(ref.window)?.node(ref.id)
 
+    /**
+     * Node of each [LayoutNode.key]. Keys that appear more than once (only from a broken SDK) are left out, so a key
+     * always points to one node.
+     */
+    private val byKey: Map<Long, NodeRef> = run {
+        val found = HashMap<Long, NodeRef>()
+        val repeated = HashSet<Long>()
+        for (window in windows) {
+            for (node in window.nodes) {
+                if (node.key == LayoutNode.NO_KEY) continue
+                if (found.put(node.key, NodeRef(window.index, node.id)) != null) repeated += node.key
+            }
+        }
+        found - repeated
+    }
+
+    /** The node with [key], or `null` if no node in this capture has it. */
+    fun refOf(key: Long): NodeRef? = byKey[key]
+
+    /** The key of [ref], or [LayoutNode.NO_KEY] if it has none that points only to it. */
+    fun keyOf(ref: NodeRef): Long {
+        val key = node(ref)?.key ?: return LayoutNode.NO_KEY
+        return if (byKey[key] == ref) key else LayoutNode.NO_KEY
+    }
+
     val nodeCount: Int get() = windows.sumOf { it.size }
 
     /** The ancestors of [ref], root first. [ref] itself is not included. */

@@ -3,6 +3,7 @@ package hyunh.artemis.host.layout
 import androidx.compose.ui.graphics.ImageBitmap
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.LayoutCaptureTimeouts
+import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.RequestSender
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * One received layout capture and its decoded result. The screen draws from this alone.
@@ -65,7 +67,30 @@ class LayoutSnapshot(
 }
 
 /** The state of the layout screen. */
-data class LayoutState(val status: CaptureStatus = CaptureStatus.Idle, val snapshot: LayoutSnapshot? = null)
+data class LayoutState(
+    val status: CaptureStatus = CaptureStatus.Idle,
+    val snapshot: LayoutSnapshot? = null,
+    val autoRefresh: AutoRefreshState = AutoRefreshState(),
+)
+
+/**
+ * Auto-refresh (FR-LAY-10): while on, the screen refreshes whenever the app's screen changes.
+ *
+ * @property notice why it is not refreshing right now, if something went wrong
+ */
+data class AutoRefreshState(val enabled: Boolean = false, val notice: AutoRefreshNotice? = null)
+
+/** Something that stopped or interrupted auto-refresh. */
+sealed interface AutoRefreshNotice {
+    /** The app's SDK does not support auto-refresh. Refreshing stops until the next connection. */
+    data object Unsupported : AutoRefreshNotice
+
+    /** The app did not answer in time. Retried after a short while. */
+    data object TimedOut : AutoRefreshNotice
+
+    /** The app could not capture, or the capture could not be decoded. Retried after a short while. */
+    data class Failed(val reason: String) : AutoRefreshNotice
+}
 
 /**
  * Requests captures, receives the replies, and keeps the last capture in memory.
@@ -76,11 +101,20 @@ data class LayoutState(val status: CaptureStatus = CaptureStatus.Idle, val snaps
  * The last capture is kept when the connection drops, and discarded once a connection to another app or device is
  * established.
  *
+ * Auto-refresh keeps one request with [LiveOptions] waiting at the SDK while it is on, the layout screen is visible and
+ * an app is connected. The SDK answers once the screen changes (with a capture) or after a while without change, and
+ * the next request goes out as soon as the answer arrives. A capture request the user makes meanwhile is sent as usual;
+ * the SDK lets it take over.
+ *
  * @param timeout how long to wait for a reply after sending a request
+ * @param liveTimeout how long to wait for a reply to an auto-refresh request
+ * @param retryDelay how long to wait before the next auto-refresh request after one failed
  */
 class LayoutStore(
     val timeout: Duration = DEFAULT_TIMEOUT,
     private val decoder: ScreenshotDecoder = SkiaScreenshotDecoder,
+    private val liveTimeout: Duration = LayoutCaptureTimeouts.LIVE_RESPONSE,
+    private val retryDelay: Duration = DEFAULT_RETRY_DELAY,
 ) : SessionListener {
     private val queue = Channel<CoroutineScope.() -> Unit>(Channel.UNLIMITED)
     private val requests = CaptureRequests()
@@ -88,6 +122,16 @@ class LayoutStore(
     private var source: Triple<String, String, Int>? = null
     private var snapshot: LayoutSnapshot? = null
     private var timer: Job? = null
+
+    // Auto-refresh.
+    private var autoRefresh = false
+    private var visible = false
+    private var unsupported = false
+    private var notice: AutoRefreshNotice? = null
+    private var lastFrame = 0L
+    private var liveId: Long? = null
+    private var liveTimer: Job? = null
+    private var retry: Job? = null
 
     private val _state = MutableStateFlow(LayoutState())
     val state: StateFlow<LayoutState> = _state.asStateFlow()
@@ -100,11 +144,25 @@ class LayoutStore(
         val next = Triple(device.serial, app.packageName, userId)
         if (source != null && source != next) snapshot = null
         source = next
+        // A new session may be another SDK process: start over from a full capture and check support again.
+        lastFrame = 0
+        unsupported = false
+        notice = null
+        stopLive()
+        pumpLive()
     }
 
     override fun onMessage(message: Message) {
-        if (message is Message.LayoutCapture || message is Message.LayoutCaptureFailed) {
-            enqueue {
+        val requestId = when (message) {
+            is Message.LayoutCapture -> message.requestId
+            is Message.LayoutCaptureFailed -> message.requestId
+            is Message.LayoutUnchanged -> message.requestId
+            else -> return
+        }
+        enqueue {
+            if (requestId == liveId) {
+                receiveLive(message)
+            } else {
                 val capture = requests.receive(message)
                 if (requests.status !is CaptureStatus.Pending) stopTimer()
                 if (capture != null) {
@@ -117,6 +175,8 @@ class LayoutStore(
                         requests.unreadable(e.toString())
                     }
                 }
+                // Auto-refresh waits while a capture request is pending.
+                pumpLive()
             }
         }
     }
@@ -125,6 +185,7 @@ class LayoutStore(
         sender = null
         requests.sessionEnded()
         stopTimer()
+        stopLive()
     }
 
     /** Requests a capture of the current screen. Ignored if a request is already pending. */
@@ -132,8 +193,99 @@ class LayoutStore(
         val id = requests.start { sender?.send(it) ?: false } ?: return@enqueue
         timer = launch {
             delay(timeout)
-            enqueue { requests.timedOut(id) }
+            enqueue {
+                requests.timedOut(id)
+                pumpLive()
+            }
         }
+    }
+
+    /** Turns auto-refresh on or off. Turning it on also retries an SDK found not to support it. */
+    fun setAutoRefresh(enabled: Boolean) = enqueue {
+        autoRefresh = enabled
+        notice = null
+        if (enabled) unsupported = false else stopLive()
+        pumpLive()
+    }
+
+    /** Whether the layout screen is showing. Auto-refresh only runs while it is. */
+    fun setVisible(visible: Boolean) = enqueue {
+        this@LayoutStore.visible = visible
+        if (!visible) stopLive()
+        pumpLive()
+    }
+
+    /** Sends the next auto-refresh request if one should be waiting at the SDK and none is. */
+    private fun CoroutineScope.pumpLive() {
+        val send = sender ?: return
+        if (!autoRefresh || !visible || unsupported || liveId != null || retry != null) return
+        if (requests.status is CaptureStatus.Pending) return
+        val id = requests.allocateId()
+        if (!send.send(Message.LayoutCaptureRequest(id, LiveOptions(afterFrame = lastFrame)))) return
+        liveId = id
+        liveTimer = launch {
+            delay(liveTimeout)
+            enqueue {
+                if (liveId != id) return@enqueue
+                liveId = null
+                notice = AutoRefreshNotice.TimedOut
+                retryLater()
+            }
+        }
+    }
+
+    private fun CoroutineScope.receiveLive(message: Message) {
+        liveId = null
+        liveTimer?.cancel()
+        liveTimer = null
+        when (message) {
+            is Message.LayoutCapture -> {
+                try {
+                    snapshot = LayoutSnapshot.of(message, decoder)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    notice = AutoRefreshNotice.Failed("받은 캡처를 해석하지 못했습니다: $e")
+                    retryLater()
+                    return
+                }
+                if (message.frame == 0L) {
+                    // An SDK without auto-refresh captured right away and sent no frame marker. Asking again would
+                    // capture at full resolution over and over, so stop.
+                    unsupported = true
+                    notice = AutoRefreshNotice.Unsupported
+                    return
+                }
+                lastFrame = message.frame
+                notice = null
+            }
+            is Message.LayoutCaptureFailed -> {
+                notice = AutoRefreshNotice.Failed(message.reason)
+                retryLater()
+                return
+            }
+            else -> Unit
+        }
+        pumpLive()
+    }
+
+    private fun CoroutineScope.retryLater() {
+        retry = launch {
+            delay(retryDelay)
+            enqueue {
+                retry = null
+                pumpLive()
+            }
+        }
+    }
+
+    /** Forgets the waiting auto-refresh request; a late reply to it is ignored. */
+    private fun stopLive() {
+        liveId = null
+        liveTimer?.cancel()
+        liveTimer = null
+        retry?.cancel()
+        retry = null
     }
 
     /** Processes the queue until cancelled. */
@@ -147,7 +299,7 @@ class LayoutStore(
                 // Even if one capture cannot be processed, the Host keeps running and accepts the next capture.
                 System.err.println("Artemis Host: failed to process layout capture: $e")
             }
-            _state.value = LayoutState(requests.status, snapshot)
+            _state.value = LayoutState(requests.status, snapshot, AutoRefreshState(autoRefresh, notice))
         }
     }
 
@@ -163,5 +315,7 @@ class LayoutStore(
     companion object {
         /** Longer than the SDK's capture limit. See [LayoutCaptureTimeouts]. */
         val DEFAULT_TIMEOUT: Duration = LayoutCaptureTimeouts.RESPONSE
+
+        val DEFAULT_RETRY_DELAY: Duration = 2.seconds
     }
 }

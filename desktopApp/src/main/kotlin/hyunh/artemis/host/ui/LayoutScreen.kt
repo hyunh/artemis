@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -55,7 +56,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.host.layout.CaptureStatus
+import hyunh.artemis.host.layout.LayoutSelection
+import hyunh.artemis.host.layout.LayoutTree
 import hyunh.artemis.host.layout.LayoutSnapshot
 import hyunh.artemis.host.layout.LayoutState
 import hyunh.artemis.host.layout.NodeRef
@@ -93,9 +97,15 @@ private val HIGHLIGHT_MIN_SIZE = 8.dp
 
 /** Capture bar, node tree, screenshot and property panel. */
 @Composable
-fun LayoutScreen(state: LayoutState, timeout: Duration, onCapture: () -> Unit, modifier: Modifier = Modifier) {
+fun LayoutScreen(
+    state: LayoutState,
+    timeout: Duration,
+    onCapture: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAutoRefreshChange: (Boolean) -> Unit = {},
+) {
     Column(modifier) {
-        CaptureBar(state, timeout, onCapture)
+        CaptureBar(state, timeout, onCapture, onAutoRefreshChange)
         HorizontalDivider()
         val snapshot = state.snapshot
         if (snapshot == null) {
@@ -111,11 +121,16 @@ fun LayoutScreen(state: LayoutState, timeout: Duration, onCapture: () -> Unit, m
 }
 
 @Composable
-private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> Unit) {
+private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> Unit, onAutoRefreshChange: (Boolean) -> Unit) {
     val status = state.status
+    val autoRefresh = state.autoRefresh
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedButton(onClick = onCapture, enabled = status !is CaptureStatus.Pending) { Text("캡처") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = autoRefresh.enabled, onCheckedChange = onAutoRefreshChange)
+                Text(AUTO_REFRESH_LABEL)
+            }
             when {
                 status is CaptureStatus.Pending -> Text(CAPTURE_PENDING_TEXT)
                 state.snapshot != null -> Text(state.snapshot.summary(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -127,6 +142,15 @@ private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> U
                 Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }
+        val notice = autoRefresh.notice
+        if (autoRefresh.enabled && notice != null) {
+            val message = notice.toMessage()
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        } else if (autoRefresh.enabled) {
+            Text(AUTO_REFRESH_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         state.snapshot?.notes?.forEach { note ->
             Text("· $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -136,23 +160,27 @@ private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> U
 @Composable
 private fun CaptureView(snapshot: LayoutSnapshot, modifier: Modifier) {
     val tree = snapshot.tree
-    var selected by remember(snapshot) { mutableStateOf<NodeRef?>(null) }
-    var collapsed by remember(snapshot) { mutableStateOf(emptySet<NodeRef>()) }
+    // Kept across captures and carried over to each new one by node key, so a refresh keeps the selection (FR-LAY-11).
+    var held by remember { mutableStateOf(LayoutSelection()) }
+    val selection = remember(tree, held) { held.moveTo(tree) }
+    LaunchedEffect(selection) { held = selection }
+    val selected = selection.selected
     var lastPick by remember(snapshot) { mutableStateOf<PointPick?>(null) }
     // Picking on the screenshot scrolls the tree to that row. Picking in the tree does not scroll.
     var scrollRequest by remember(snapshot) { mutableIntStateOf(0) }
-    val rows = remember(snapshot, collapsed) { tree.visibleRows(collapsed) }
+    val rows = remember(snapshot, selection.collapsed) { tree.visibleRows(selection.collapsed) }
 
     Row(modifier) {
         NodeTree(
+            tree = tree,
             rows = rows,
             selected = selected,
             scrollRequest = scrollRequest,
             onSelect = {
-                selected = it
+                held = selection.select(it)
                 lastPick = null
             },
-            onToggle = { ref -> collapsed = if (ref in collapsed) collapsed - ref else collapsed + ref },
+            onToggle = { ref -> held = selection.toggle(ref) },
             modifier = Modifier.width(TREE_WIDTH).fillMaxHeight(),
         )
         VerticalDivider()
@@ -163,20 +191,21 @@ private fun CaptureView(snapshot: LayoutSnapshot, modifier: Modifier) {
                 onTap = { x, y ->
                     val pick = PointPick.next(tree.nodesAt(x, y), lastPick)
                     lastPick = pick
-                    selected = pick.selected
-                    pick.selected?.let { ref -> collapsed = collapsed - tree.ancestors(ref).toSet() }
+                    val picked = selection.select(pick.selected)
+                    held = pick.selected?.let(picked::reveal) ?: picked
                     scrollRequest++
                 },
                 modifier = Modifier.fillMaxSize(),
             )
         }
         VerticalDivider()
-        Properties(snapshot, selected, Modifier.width(PROPERTIES_WIDTH).fillMaxHeight())
+        Properties(snapshot, selected, selection.lost, Modifier.width(PROPERTIES_WIDTH).fillMaxHeight())
     }
 }
 
 @Composable
 private fun NodeTree(
+    tree: LayoutTree,
     rows: List<TreeRow>,
     selected: NodeRef?,
     scrollRequest: Int,
@@ -198,7 +227,7 @@ private fun NodeTree(
     Box(modifier) {
         Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
             LazyColumn(Modifier.width(contentWidth).fillMaxHeight(), state = listState) {
-                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                itemsIndexed(rows, key = { _, row -> rowKey(tree, row) }) { _, row ->
                     when (row) {
                         is TreeRow.Window -> Text(
                             "창 ${row.index + 1} · ${row.title}",
@@ -217,11 +246,14 @@ private fun NodeTree(
     }
 }
 
-private val TreeRow.key: Any
-    get() = when (this) {
-        is TreeRow.Window -> "window-$index"
-        is TreeRow.Node -> ref
-    }
+/**
+ * Key of a tree row. A node with a key is keyed by it, so the list keeps its scroll position on the same nodes when a
+ * refreshed capture numbers them differently.
+ */
+private fun rowKey(tree: LayoutTree, row: TreeRow): Any = when (row) {
+    is TreeRow.Window -> "window-${row.index}"
+    is TreeRow.Node -> tree.keyOf(row.ref).takeIf { it != LayoutNode.NO_KEY }?.let { "key-$it" } ?: row.ref
+}
 
 @Composable
 private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) -> Unit, onToggle: (NodeRef) -> Unit) {
@@ -317,12 +349,12 @@ private fun DrawScope.outline(rect: androidx.compose.ui.geometry.Rect, color: Co
 private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
 @Composable
-private fun Properties(snapshot: LayoutSnapshot, selected: NodeRef?, modifier: Modifier) {
+private fun Properties(snapshot: LayoutSnapshot, selected: NodeRef?, lost: Boolean, modifier: Modifier) {
     val node = selected?.let(snapshot.tree::node)
     Box(modifier) {
         if (node == null) {
             Text(
-                "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다.",
+                if (lost) SELECTION_LOST_TEXT else "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다.",
                 Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
