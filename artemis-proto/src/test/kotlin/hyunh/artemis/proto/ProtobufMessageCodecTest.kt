@@ -2,6 +2,8 @@ package hyunh.artemis.proto
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.AppSession
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.ArtemisProtocol
 import hyunh.artemis.core.HostSession
 import hyunh.artemis.core.HttpBody
@@ -61,6 +63,11 @@ class ProtobufMessageCodecTest {
             layoutCapture.copy(requestId = 4, frame = Long.MIN_VALUE),
             Message.LayoutCaptureFailed(requestId = 3, reason = "no activity"),
             Message.LayoutUnchanged(requestId = 4),
+            layoutCapture.copy(requestId = 5, windows = listOf(composableWindow), composition = CompositionStatus.Partial),
+            Message.CompositionRecordingRequest(enabled = true, onRestart = true),
+            Message.CompositionRecordingRequest(enabled = false),
+            Message.CompositionRecordingState(enabled = true, onRestart = false, reason = "cannot write the marker"),
+            Message.CompositionRecordingState(enabled = false, onRestart = false),
         )
         samples.forEach { assertEquals(it, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(it))) }
 
@@ -95,6 +102,27 @@ class ProtobufMessageCodecTest {
             WindowCapture(title = "Dialog", bounds = Rect(100, 1000, 1340, 1600), screenshot = null, nodes = emptyList()),
         ),
         notes = listOf("dialogs are missing from the screenshot"),
+    )
+
+    /** A window whose Compose View carries a recorded composition: a user Composable over a library one. */
+    private val composableWindow = WindowCapture(
+        title = "MainActivity",
+        bounds = Rect(0, 0, 1440, 3120),
+        screenshot = null,
+        nodes = listOf(
+            LayoutNode(1, LayoutNode.NO_PARENT, NodeKind.View, "AndroidComposeView", Rect(0, 0, 1440, 3120), key = 7L shl 33),
+            LayoutNode(2, 1, NodeKind.Compose, "Node", Rect(0, 0, 100, 50), semantics = SemanticsAttributes(listOf("Hi"))),
+        ),
+        composables = listOf(
+            LayoutNode(
+                id = 3, parentId = 1, kind = NodeKind.Composable, name = "Greeting", bounds = Rect(0, 0, 100, 50),
+                key = Long.MIN_VALUE or 99, composable = ComposableAttributes("MainActivity.kt", 42, library = false, semanticsNodeId = 2),
+            ),
+            LayoutNode(
+                id = 4, parentId = 3, kind = NodeKind.Composable, name = "Text", bounds = Rect(0, 0, 100, 50),
+                key = -1, composable = ComposableAttributes(file = null, line = 0, library = true),
+            ),
+        ),
     )
 
     @Test
@@ -178,6 +206,40 @@ class ProtobufMessageCodecTest {
         val decoded = ProtobufMessageCodec.decode(oldCapture) as Message.LayoutCapture
         assertEquals(0, decoded.frame)
         assertEquals(LayoutNode.NO_KEY, decoded.windows.single().nodes.single().key)
+    }
+
+    @Test
+    fun `FR-LAY-07 Composition tree field numbers do not change`() {
+        // Envelope field 12 (CompositionRecordingRequest): enabled=true (1), on_restart=true (2).
+        assertEquals("6204080110 01".replace(" ", ""), ProtobufMessageCodec.encode(Message.CompositionRecordingRequest(true, true)).toHex())
+        // Envelope field 13 (CompositionRecordingState): enabled=true (1), on_restart=true (2), reason="x" (3).
+        assertEquals("6a0708011001 1a0178".replace(" ", ""), ProtobufMessageCodec.encode(Message.CompositionRecordingState(true, true, "x")).toHex())
+        // LayoutCapture.composition is field 7, WindowCapture.composables field 5, LayoutNode.composable field 9 holding
+        // file (1), line (2), library (3) and semantics_node_id (4). NODE_KIND_COMPOSABLE is 3.
+        val node = LayoutNode(1, 0, NodeKind.Composable, "", Rect(0, 0, 0, 0), composable = ComposableAttributes("F", 2, true, 3))
+        val window = WindowCapture("", Rect(0, 0, 0, 0), null, emptyList(), composables = listOf(node))
+        val bytes = ProtobufMessageCodec.encode(Message.LayoutCapture(0, 0, 0f, listOf(window), composition = CompositionStatus.NoCompose)).toHex()
+        assertTrue("1803" in bytes, bytes) // kind = COMPOSABLE (field 3)
+        assertTrue("4a090a014610021801 2003".replace(" ", "") in bytes, bytes) // composable (field 9)
+        assertTrue(bytes.endsWith("3805"), bytes) // composition = NO_COMPOSE (field 7), the last field of LayoutCapture
+        assertTrue("2a" in bytes, bytes) // composables (field 5, length-delimited)
+    }
+
+    @Test
+    fun `FR-LAY-07 a capture from an older SDK has no Composition tree and an unknown status reads as unspecified`() {
+        val oldCapture = envelope {
+            layoutCapture = layoutCapture {
+                requestId = 1
+                windows += windowCapture { nodes += layoutNode { id = 1; name = "View" } }
+            }
+        }.toByteArray()
+        val decoded = ProtobufMessageCodec.decode(oldCapture) as Message.LayoutCapture
+        assertEquals(CompositionStatus.Unspecified, decoded.composition)
+        assertEquals(emptyList(), decoded.windows.single().composables)
+
+        // A status value added by a newer SDK (99).
+        val newer = envelope { layoutCapture = layoutCapture { compositionValue = 99 } }.toByteArray()
+        assertEquals(CompositionStatus.Unspecified, (ProtobufMessageCodec.decode(newer) as Message.LayoutCapture).composition)
     }
 
     @Test

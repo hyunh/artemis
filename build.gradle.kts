@@ -160,8 +160,8 @@ val requirementTrace by tasks.registering(RequirementTraceTask::class) {
         include("*/src/test/**/*.kt", "*/src/*Test/**/*.kt")
     })
     manuallyVerified.set(emptySet())
-    // Postponed during Phase 3: the Composition tree (FR-LAY-07) and recomposition info (FR-LAY-09).
-    deferred.set(setOf("FR-LAY-07", "FR-LAY-09"))
+    // Postponed during Phase 3: recomposition info (FR-LAY-09).
+    deferred.set(setOf("FR-LAY-09"))
     // Phase 1 (P1) to Phase 4 (P4) are complete.
     enforcedPriorities.set(setOf("P1", "P2", "P3", "P4"))
 }

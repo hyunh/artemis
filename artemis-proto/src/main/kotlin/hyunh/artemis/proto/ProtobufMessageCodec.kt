@@ -1,6 +1,8 @@
 package hyunh.artemis.proto
 
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.core.Insets
@@ -73,6 +75,7 @@ object ProtobufMessageCodec : MessageCodec {
                 windows += message.windows.map { it.toProto() }
                 notes += message.notes
                 frame = message.frame
+                composition = message.composition.toProto()
             }
         }
         is Message.LayoutCaptureFailed -> envelope {
@@ -83,6 +86,19 @@ object ProtobufMessageCodec : MessageCodec {
         }
         is Message.LayoutUnchanged -> envelope {
             layoutUnchanged = layoutUnchanged { requestId = message.requestId }
+        }
+        is Message.CompositionRecordingRequest -> envelope {
+            compositionRecordingRequest = compositionRecordingRequest {
+                enabled = message.enabled
+                onRestart = message.onRestart
+            }
+        }
+        is Message.CompositionRecordingState -> envelope {
+            compositionRecordingState = compositionRecordingState {
+                enabled = message.enabled
+                onRestart = message.onRestart
+                reason = message.reason.orEmpty()
+            }
         }
         Message.Unknown -> throw IllegalArgumentException("Message.Unknown only represents a received message and cannot be sent")
     }.toByteArray()
@@ -128,12 +144,19 @@ object ProtobufMessageCodec : MessageCodec {
                     windows = windowsList.map { it.toDomain() },
                     notes = notesList,
                     frame = frame,
+                    composition = composition.toDomain(),
                 )
             }
             Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED -> with(envelope.layoutCaptureFailed) {
                 Message.LayoutCaptureFailed(requestId, reason)
             }
             Envelope.PayloadCase.LAYOUT_UNCHANGED -> Message.LayoutUnchanged(envelope.layoutUnchanged.requestId)
+            Envelope.PayloadCase.COMPOSITION_RECORDING_REQUEST -> with(envelope.compositionRecordingRequest) {
+                Message.CompositionRecordingRequest(enabled, onRestart)
+            }
+            Envelope.PayloadCase.COMPOSITION_RECORDING_STATE -> with(envelope.compositionRecordingState) {
+                Message.CompositionRecordingState(enabled, onRestart, reason.ifEmpty { null })
+            }
             // A payload added by a newer peer. Passed on so it can be ignored, per the backward-compatibility rule.
             Envelope.PayloadCase.PAYLOAD_NOT_SET, null -> Message.Unknown
         }
@@ -182,6 +205,7 @@ object ProtobufMessageCodec : MessageCodec {
         bounds = this@toProto.bounds.toProto()
         this@toProto.screenshot?.let { screenshot = it.toProto() }
         nodes += this@toProto.nodes.map { it.toProto() }
+        composables += this@toProto.composables.map { it.toProto() }
     }
 
     private fun hyunh.artemis.proto.WindowCapture.toDomain() = WindowCapture(
@@ -189,6 +213,7 @@ object ProtobufMessageCodec : MessageCodec {
         bounds = bounds.toDomain(),
         screenshot = if (hasScreenshot()) screenshot.toDomain() else null,
         nodes = nodesList.map { it.toDomain() },
+        composables = composablesList.map { it.toDomain() },
     )
 
     private fun Screenshot.toProto() = screenshot {
@@ -206,24 +231,60 @@ object ProtobufMessageCodec : MessageCodec {
         kind = when (this@toProto.kind) {
             NodeKind.View -> hyunh.artemis.proto.NodeKind.NODE_KIND_VIEW
             NodeKind.Compose -> hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSE
+            NodeKind.Composable -> hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSABLE
         }
         name = this@toProto.name
         bounds = this@toProto.bounds.toProto()
         this@toProto.view?.let { view = it.toProto() }
         this@toProto.semantics?.let { semantics = it.toProto() }
         key = this@toProto.key
+        this@toProto.composable?.let { composable = it.toProto() }
     }
 
     private fun hyunh.artemis.proto.LayoutNode.toDomain() = LayoutNode(
         id = id,
         parentId = parentId,
-        kind = if (kind == hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSE) NodeKind.Compose else NodeKind.View,
+        kind = when (kind) {
+            hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSE -> NodeKind.Compose
+            hyunh.artemis.proto.NodeKind.NODE_KIND_COMPOSABLE -> NodeKind.Composable
+            else -> NodeKind.View
+        },
         name = name,
         bounds = bounds.toDomain(),
         view = if (hasView()) view.toDomain() else null,
         semantics = if (hasSemantics()) semantics.toDomain() else null,
         key = key,
+        composable = if (hasComposable()) composable.toDomain() else null,
     )
+
+    private fun ComposableAttributes.toProto() = composableAttributes {
+        file = this@toProto.file.orEmpty()
+        line = this@toProto.line
+        library = this@toProto.library
+        semanticsNodeId = this@toProto.semanticsNodeId
+    }
+
+    private fun hyunh.artemis.proto.ComposableAttributes.toDomain() =
+        ComposableAttributes(file = file.ifEmpty { null }, line = line, library = library, semanticsNodeId = semanticsNodeId)
+
+    private fun CompositionStatus.toProto(): hyunh.artemis.proto.CompositionStatus = when (this) {
+        CompositionStatus.Unspecified -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_UNSPECIFIED
+        CompositionStatus.Off -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_OFF
+        CompositionStatus.Recorded -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_RECORDED
+        CompositionStatus.Partial -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_PARTIAL
+        CompositionStatus.NotRecorded -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_NOT_RECORDED
+        CompositionStatus.NoCompose -> hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_NO_COMPOSE
+    }
+
+    // A value added by a newer SDK reads as Unspecified.
+    private fun hyunh.artemis.proto.CompositionStatus.toDomain(): CompositionStatus = when (this) {
+        hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_OFF -> CompositionStatus.Off
+        hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_RECORDED -> CompositionStatus.Recorded
+        hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_PARTIAL -> CompositionStatus.Partial
+        hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_NOT_RECORDED -> CompositionStatus.NotRecorded
+        hyunh.artemis.proto.CompositionStatus.COMPOSITION_STATUS_NO_COMPOSE -> CompositionStatus.NoCompose
+        else -> CompositionStatus.Unspecified
+    }
 
     private fun ViewAttributes.toProto() = viewAttributes {
         className = this@toProto.className

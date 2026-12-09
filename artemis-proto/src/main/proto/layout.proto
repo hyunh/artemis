@@ -45,6 +45,43 @@ message LayoutCapture {
   // Marker of the screen state this capture saw, passed back as LiveOptions.after_frame. 0 from an SDK without
   // auto-refresh.
   uint64 frame = 6;
+  // Whether this capture carries the Composition tree (WindowCapture.composables), and why not.
+  CompositionStatus composition = 7;
+}
+
+// Whether a capture carries the Composition tree. Compose only records a screen's composition if recording was on
+// when that screen was created.
+enum CompositionStatus {
+  // An SDK without Composition tree support.
+  COMPOSITION_STATUS_UNSPECIFIED = 0;
+  // Recording is off, so the Composition tree was not read.
+  COMPOSITION_STATUS_OFF = 1;
+  // Every Compose View on screen was recorded.
+  COMPOSITION_STATUS_RECORDED = 2;
+  // Some Compose Views on screen were created before recording was turned on and have no Composition tree.
+  COMPOSITION_STATUS_PARTIAL = 3;
+  // No Compose View on screen was recorded: all were created before recording was turned on.
+  COMPOSITION_STATUS_NOT_RECORDED = 4;
+  // Nothing on screen is drawn by Compose.
+  COMPOSITION_STATUS_NO_COMPOSE = 5;
+}
+
+// Host → SDK. Turns Composition tree recording on or off. Recording only applies to screens created after it is
+// turned on. Turning it off also stops recording at the next app start.
+message CompositionRecordingRequest {
+  bool enabled = 1;
+  // With enabled: also turn recording on at the next app starts, from the first screen (the Host is about to restart
+  // the app). Without it, that setting is left as is. Ignored when enabled is false.
+  bool on_restart = 2;
+}
+
+// SDK → Host. Reply to CompositionRecordingRequest: the recording state after handling it.
+message CompositionRecordingState {
+  bool enabled = 1;
+  // Whether recording will also be on at the next app start.
+  bool on_restart = 2;
+  // Why recording could not be turned on as requested; empty if it was.
+  string reason = 3;
 }
 
 // SDK → Host. Reply to an auto-refresh request when the screen did not change in time, or when a newer request took
@@ -67,6 +104,10 @@ message WindowCapture {
   Screenshot screenshot = 3;
   // Parents come before their children.
   repeated LayoutNode nodes = 4;
+  // Composable nodes (kind COMPOSABLE) of the compositions drawn in this window, when the Composition tree was read.
+  // Parents come before their children. Ids do not overlap with those in nodes. The roots of a composition have the
+  // View that draws it (in nodes) as their parent. Only Composables that cover an area on screen are included.
+  repeated LayoutNode composables = 5;
 }
 
 message Screenshot {
@@ -92,12 +133,29 @@ message LayoutNode {
   SemanticsAttributes semantics = 7;
   // Stays the same across captures while the same View or Compose node exists, unlike id. 0 if not provided.
   uint64 key = 8;
+  // When kind is COMPOSABLE.
+  ComposableAttributes composable = 9;
 }
 
 enum NodeKind {
   NODE_KIND_UNSPECIFIED = 0;
   NODE_KIND_VIEW = 1;
+  // A Compose semantics node.
   NODE_KIND_COMPOSE = 2;
+  // A Composable call in the Composition tree.
+  NODE_KIND_COMPOSABLE = 3;
+}
+
+// A Composable call. LayoutNode.name holds the Composable's name and bounds the area it covers on screen.
+message ComposableAttributes {
+  // File (name only, without a path) where the Composable is called. Empty if unknown.
+  string file = 1;
+  // 1-based line of the call. 0 if unknown.
+  int32 line = 2;
+  // Whether the call is made inside a Compose library rather than in app code.
+  bool library = 3;
+  // Id of the semantics node (in WindowCapture.nodes) of the layout this Composable draws. 0 if none.
+  uint32 semantics_node_id = 4;
 }
 
 message ViewAttributes {

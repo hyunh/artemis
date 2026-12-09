@@ -75,6 +75,7 @@ sealed interface Message {
      * @property notes Human-readable notes
      * @property frame Marker of the screen state this capture saw. The Host passes it back as
      *   [LiveOptions.afterFrame]. 0 if the SDK does not support auto-refresh
+     * @property composition Whether [WindowCapture.composables] were read, and why not
      */
     data class LayoutCapture(
         val requestId: Long,
@@ -83,6 +84,7 @@ sealed interface Message {
         val windows: List<WindowCapture>,
         val notes: List<String> = emptyList(),
         val frame: Long = 0,
+        val composition: CompositionStatus = CompositionStatus.Unspecified,
     ) : Message
 
     /** SDK → Host. When the capture failed. */
@@ -93,6 +95,23 @@ sealed interface Message {
      * when a newer request took its place. The Host sends the next request.
      */
     data class LayoutUnchanged(val requestId: Long) : Message
+
+    /**
+     * Host → SDK. Turns Composition tree recording on or off. Recording only applies to screens created after it is
+     * turned on. Turning it off also stops recording at the next app start.
+     *
+     * @property onRestart With [enabled]: also turn recording on at the next app starts, from the first screen (the
+     *   Host is about to restart the app). When `false`, that setting is left as is. Ignored when [enabled] is `false`
+     */
+    data class CompositionRecordingRequest(val enabled: Boolean, val onRestart: Boolean = false) : Message
+
+    /**
+     * SDK → Host. Reply to [CompositionRecordingRequest]: the recording state after handling it.
+     *
+     * @property onRestart Whether recording will also be on at the next app start
+     * @property reason Why recording could not be turned on as requested; `null` if it was
+     */
+    data class CompositionRecordingState(val enabled: Boolean, val onRestart: Boolean, val reason: String? = null) : Message
 
     /** A message type this side does not know. Added backward-compatibly by a newer peer, so it is ignored. */
     data object Unknown : Message
