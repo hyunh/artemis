@@ -55,6 +55,8 @@ class LayoutCaptureFlowTest {
         override suspend fun forward(serial: String, socketName: String) = 50000
         override suspend fun removeForward(serial: String, port: Int) = Unit
         override suspend fun removeForwards(serial: String, socketName: String) = Unit
+
+        override suspend fun restartApp(serial: String, packageName: String, userId: Int) = Unit
     }
 
     private class InMemoryConnector(private val scope: CoroutineScope, var app: suspend (Transport) -> Unit) : Connector {
@@ -72,15 +74,28 @@ class LayoutCaptureFlowTest {
         }
     }
 
-    /** An SDK that answers requests with [answer]. Received requests are kept in [received]. */
+    /**
+     * An SDK that answers capture requests with [answer]. Received capture requests are kept in [received], Composition
+     * tree recording requests in [recording], which it answers by turning recording on or off.
+     */
     private inner class FakeSdk(private val answer: (Message.LayoutCaptureRequest) -> Message?) {
         val received = mutableListOf<Message>()
+        val recording = mutableListOf<Message.CompositionRecordingRequest>()
 
         val behavior: suspend (Transport) -> Unit = { transport ->
             val events = Channel<Message>(Channel.UNLIMITED)
             AppSession(transport, ProtobufMessageCodec, appInfo, timings, outgoing = events).run(onMessage = { message ->
-                received += message
-                if (message is Message.LayoutCaptureRequest) answer(message)?.let { events.trySend(it) }
+                when (message) {
+                    is Message.LayoutCaptureRequest -> {
+                        received += message
+                        answer(message)?.let { events.trySend(it) }
+                    }
+                    is Message.CompositionRecordingRequest -> {
+                        recording += message
+                        events.trySend(Message.CompositionRecordingState(message.enabled, onRestart = message.enabled && message.onRestart))
+                    }
+                    else -> received += message
+                }
             })
         }
     }
@@ -228,5 +243,19 @@ class LayoutCaptureFlowTest {
         assertEquals(0.5f, live.first().screenshotScale)
         assertEquals(1, live[1].afterFrame, "the next request carries the frame of the capture it got")
         assertEquals("Screen 1", f.layout.state.value.snapshot?.capture?.windows?.single()?.title)
+    }
+
+    @Test
+    fun `FR-LAY-07 turning the Composition tree on reaches the SDK and its answer reaches the screen state`() = runTest {
+        val sdk = FakeSdk { null }
+        val f = Fixture(this, sdk)
+        runCurrent()
+        assertEquals(listOf(Message.CompositionRecordingRequest(enabled = false)), sdk.recording, "told on connecting")
+
+        f.layout.setComposition(true)
+        advance(10.milliseconds)
+
+        assertEquals(Message.CompositionRecordingRequest(enabled = true), sdk.recording.last())
+        assertEquals(Message.CompositionRecordingState(enabled = true, onRestart = false), f.layout.state.value.composition.recording)
     }
 }

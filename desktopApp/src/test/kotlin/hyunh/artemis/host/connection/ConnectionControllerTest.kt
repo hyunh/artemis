@@ -92,6 +92,8 @@ class ConnectionControllerTest {
             forwards.entries.removeAll { (port, forwarded) -> forwarded == serial && forwardedSockets[port] == socketName }
         }
 
+        override suspend fun restartApp(serial: String, packageName: String, userId: Int) = Unit
+
         override suspend fun removeForward(serial: String, port: Int) {
             check(forwards.remove(port) == serial) { "tried to remove a forward that was never set: $serial:$port" }
         }

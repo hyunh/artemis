@@ -1,13 +1,21 @@
 package hyunh.artemis.host.ui
 
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.Message
 import hyunh.artemis.core.NodeKind
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.SemanticsAttributes
 import hyunh.artemis.core.ViewAttributes
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.host.layout.CaptureFailure
+import hyunh.artemis.host.layout.CompositionState
+import hyunh.artemis.host.layout.LayoutSnapshot
+import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.layout.RestartFailure
+import hyunh.artemis.host.layout.RestartState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -120,5 +128,54 @@ class LayoutTextTest {
         assertEquals("2.7", dpText(8f / 3f))
         assertEquals("-1.5", dpText(-1.5f))
         assertEquals("0", dpText(0f))
+    }
+
+    private val greeting = LayoutNode(
+        id = 10, parentId = 1, kind = NodeKind.Composable, name = "Greeting", bounds = Rect(0, 0, 100, 50),
+        composable = ComposableAttributes("MainActivity.kt", 42, library = false, semanticsNodeId = 4),
+    )
+    private val linked = LayoutNode(4, 1, NodeKind.Compose, "Node", Rect(0, 0, 100, 50), semantics = SemanticsAttributes(text = listOf("Hi")))
+
+    @Test
+    fun `FR-LAY-07 a Composable shows its call site, who called it and the semantics of what it draws`() {
+        val sections = propertySections(greeting, "MainActivity", 2f, linked).associate { it.title to it.rows.toMap() }
+
+        assertEquals("Composable", sections.getValue("노드")["종류"])
+        assertEquals("MainActivity.kt:42", sections.getValue("Composable")["호출 위치"])
+        assertEquals("앱", sections.getValue("Composable")["호출한 코드"])
+        assertEquals("Hi", sections.getValue("Semantics (이 Composable이 그리는 요소)")["text"])
+
+        val library = greeting.copy(composable = ComposableAttributes(file = null, library = true))
+        val bare = propertySections(library, "MainActivity", 2f).associate { it.title to it.rows.toMap() }
+        assertEquals("알 수 없음", bare.getValue("Composable")["호출 위치"])
+        assertEquals("Compose 라이브러리", bare.getValue("Composable")["호출한 코드"])
+        assertTrue(bare.keys.none { it.startsWith("Semantics") })
+    }
+
+    @Test
+    fun `FR-LAY-07 a Composable row gets the text of the semantics node it draws`() {
+        assertEquals("Greeting \"Hi\"", nodeLabel(greeting, linked))
+        assertEquals("Greeting", nodeLabel(greeting))
+    }
+
+    @Test
+    fun `FR-LAY-07 screens created before turning it on are explained with a restart, other cases with their reason`() {
+        val capture = Message.LayoutCapture(1, 0, 1f, emptyList())
+        fun notice(status: CompositionStatus?, composition: CompositionState = CompositionState(enabled = true)) =
+            compositionNotice(LayoutState(snapshot = status?.let { LayoutSnapshot.of(capture.copy(composition = it), { _, _ -> null }) }, composition = composition))
+
+        assertEquals(null, notice(CompositionStatus.NotRecorded, CompositionState(enabled = false)), "nothing while off")
+        assertEquals(null, notice(CompositionStatus.Recorded))
+        assertEquals(null, notice(null))
+        assertTrue(notice(CompositionStatus.NotRecorded)!!.offersRestart)
+        assertTrue(notice(CompositionStatus.Partial)!!.offersRestart)
+        assertTrue(!notice(CompositionStatus.Unspecified)!!.offersRestart)
+        assertTrue(notice(CompositionStatus.Unspecified)!!.text.contains("SDK"))
+
+        val refused = CompositionState(enabled = true, recording = Message.CompositionRecordingState(false, false, "앱에 Compose가 없다"))
+        assertTrue(notice(CompositionStatus.NoCompose, refused)!!.text.contains("앱에 Compose가 없다"))
+        val failed = CompositionState(enabled = true, restart = RestartState.Failed(RestartFailure.AdbFailed("device offline")))
+        assertTrue(notice(CompositionStatus.Recorded, failed)!!.text.contains("device offline"))
+        assertTrue(!notice(CompositionStatus.NotRecorded, CompositionState(enabled = true, restart = RestartState.Restarting))!!.offersRestart)
     }
 }

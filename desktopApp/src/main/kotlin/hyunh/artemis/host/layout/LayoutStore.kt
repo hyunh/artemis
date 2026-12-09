@@ -71,7 +71,60 @@ data class LayoutState(
     val status: CaptureStatus = CaptureStatus.Idle,
     val snapshot: LayoutSnapshot? = null,
     val autoRefresh: AutoRefreshState = AutoRefreshState(),
+    val composition: CompositionState = CompositionState(),
 )
+
+/**
+ * The Composition tree (FR-LAY-07): whether the user turned it on, what the app reported, and a restart in progress.
+ *
+ * @property recording the app's last answer in this session, or `null` before it answered (or if its SDK cannot)
+ */
+data class CompositionState(
+    val enabled: Boolean = false,
+    val recording: Message.CompositionRecordingState? = null,
+    val restart: RestartState = RestartState.Idle,
+)
+
+/** Restarting the app so its first screen is recorded. */
+sealed interface RestartState {
+    data object Idle : RestartState
+
+    /** Under way: asking the app to keep recording on, restarting it, and waiting for it to reconnect. */
+    data object Restarting : RestartState
+
+    data class Failed(val failure: RestartFailure) : RestartState
+}
+
+/** Why a restart failed. */
+sealed interface RestartFailure {
+    /** No app is connected. */
+    data object NotConnected : RestartFailure
+
+    /** The app did not answer the request to keep recording on across the restart. */
+    data object NoReply : RestartFailure
+
+    /** The app could not keep recording on across the restart. */
+    data class Refused(val reason: String?) : RestartFailure
+
+    /** The connection dropped before the app answered. */
+    data object Disconnected : RestartFailure
+
+    /** adb could not restart the app. */
+    data class AdbFailed(val message: String) : RestartFailure
+
+    /** The app did not connect again in time after the restart. */
+    data object NotReconnected : RestartFailure
+}
+
+/** Restarts an app on a device: stops it and starts its launcher activity. */
+fun interface AppRestarter {
+    /** @throws Exception with a message to show if it fails */
+    suspend fun restart(serial: String, packageName: String, userId: Int)
+
+    companion object {
+        val Unavailable = AppRestarter { _, _, _ -> throw IllegalStateException("앱을 다시 시작할 수 없습니다") }
+    }
+}
 
 /**
  * Auto-refresh (FR-LAY-10): while on, the screen refreshes whenever the app's screen changes.
@@ -115,6 +168,9 @@ class LayoutStore(
     private val decoder: ScreenshotDecoder = SkiaScreenshotDecoder,
     private val liveTimeout: Duration = LayoutCaptureTimeouts.LIVE_RESPONSE,
     private val retryDelay: Duration = DEFAULT_RETRY_DELAY,
+    private val restarter: AppRestarter = AppRestarter.Unavailable,
+    /** How long to wait for the app to answer, and then to reconnect, during a restart. */
+    private val restartTimeout: Duration = DEFAULT_RESTART_TIMEOUT,
 ) : SessionListener {
     private val queue = Channel<CoroutineScope.() -> Unit>(Channel.UNLIMITED)
     private val requests = CaptureRequests()
@@ -133,6 +189,15 @@ class LayoutStore(
     private var liveTimer: Job? = null
     private var retry: Job? = null
 
+    // Composition tree.
+    private var composition = false
+    private var recording: Message.CompositionRecordingState? = null
+    private var restart: RestartState = RestartState.Idle
+    private var restartStep = RestartStep.None
+    private var restartTimer: Job? = null
+
+    private enum class RestartStep { None, AwaitingApp, Restarting, AwaitingSession }
+
     private val _state = MutableStateFlow(LayoutState())
     val state: StateFlow<LayoutState> = _state.asStateFlow()
 
@@ -149,10 +214,27 @@ class LayoutStore(
         unsupported = false
         notice = null
         stopLive()
+        // The app only records while a Host wants it, so it is told each time it connects. Turning it off also removes
+        // what a restart left behind.
+        recording = null
+        requests.send(Message.CompositionRecordingRequest(composition))
+        val restarted = restartStep == RestartStep.AwaitingSession
+        when (restartStep) {
+            RestartStep.None -> Unit
+            RestartStep.AwaitingSession -> endRestart(RestartState.Idle)
+            // A new session while the old app had not answered yet: that app is gone.
+            else -> endRestart(RestartState.Failed(RestartFailure.Disconnected))
+        }
         pumpLive()
+        // Show the restarted app's first screen, now recorded. Auto-refresh captures by itself.
+        if (restarted && !autoRefresh) startCapture()
     }
 
     override fun onMessage(message: Message) {
+        if (message is Message.CompositionRecordingState) {
+            enqueue { receiveRecording(message) }
+            return
+        }
         val requestId = when (message) {
             is Message.LayoutCapture -> message.requestId
             is Message.LayoutCaptureFailed -> message.requestId
@@ -186,11 +268,88 @@ class LayoutStore(
         requests.sessionEnded()
         stopTimer()
         stopLive()
+        // Expected while restarting; before the app answered, the restart cannot go on.
+        if (restartStep == RestartStep.AwaitingApp) endRestart(RestartState.Failed(RestartFailure.Disconnected))
     }
 
     /** Requests a capture of the current screen. Ignored if a request is already pending. */
-    fun capture() = enqueue {
-        val id = requests.start { sender?.send(it) ?: false } ?: return@enqueue
+    fun capture() = enqueue { startCapture() }
+
+    /**
+     * Turns the Composition tree on or off. The app records screens created from then on, and stops recording when it is
+     * turned off, also across restarts.
+     */
+    fun setComposition(enabled: Boolean) = enqueue {
+        composition = enabled
+        recording = null
+        sender?.send(Message.CompositionRecordingRequest(enabled))
+        if (!enabled) endRestart(RestartState.Idle)
+    }
+
+    /**
+     * Restarts the app so its first screen is recorded: the app is asked to keep recording on at its next start, then
+     * adb restarts it, and once it reconnects its screen is captured.
+     */
+    fun restartApp() = enqueue {
+        if (restartStep != RestartStep.None) return@enqueue
+        val send = sender
+        if (send == null || source == null || !composition ||
+            !send.send(Message.CompositionRecordingRequest(enabled = true, onRestart = true))
+        ) {
+            restart = RestartState.Failed(RestartFailure.NotConnected)
+            return@enqueue
+        }
+        restart = RestartState.Restarting
+        restartStep = RestartStep.AwaitingApp
+        restartTimer = launch {
+            delay(restartTimeout)
+            enqueue { if (restartStep == RestartStep.AwaitingApp) endRestart(RestartState.Failed(RestartFailure.NoReply)) }
+        }
+    }
+
+    private fun CoroutineScope.receiveRecording(state: Message.CompositionRecordingState) {
+        recording = state
+        if (restartStep != RestartStep.AwaitingApp) return
+        restartTimer?.cancel()
+        if (!state.onRestart) {
+            endRestart(RestartState.Failed(RestartFailure.Refused(state.reason)))
+            return
+        }
+        val (serial, packageName, userId) = source ?: return endRestart(RestartState.Failed(RestartFailure.NotConnected))
+        restartStep = RestartStep.Restarting
+        launch {
+            val failure = try {
+                restarter.restart(serial, packageName, userId)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message ?: e.toString()
+            }
+            enqueue {
+                if (restartStep != RestartStep.Restarting) return@enqueue
+                if (failure != null) {
+                    endRestart(RestartState.Failed(RestartFailure.AdbFailed(failure)))
+                    return@enqueue
+                }
+                restartStep = RestartStep.AwaitingSession
+                restartTimer = launch {
+                    delay(restartTimeout)
+                    enqueue { if (restartStep == RestartStep.AwaitingSession) endRestart(RestartState.Failed(RestartFailure.NotReconnected)) }
+                }
+            }
+        }
+    }
+
+    private fun endRestart(state: RestartState) {
+        restartStep = RestartStep.None
+        restartTimer?.cancel()
+        restartTimer = null
+        restart = state
+    }
+
+    private fun CoroutineScope.startCapture() {
+        val id = requests.start { sender?.send(it) ?: false } ?: return
         timer = launch {
             delay(timeout)
             enqueue {
@@ -299,7 +458,12 @@ class LayoutStore(
                 // Even if one capture cannot be processed, the Host keeps running and accepts the next capture.
                 System.err.println("Artemis Host: failed to process layout capture: $e")
             }
-            _state.value = LayoutState(requests.status, snapshot, AutoRefreshState(autoRefresh, notice))
+            _state.value = LayoutState(
+                requests.status,
+                snapshot,
+                AutoRefreshState(autoRefresh, notice),
+                CompositionState(composition, recording, restart),
+            )
         }
     }
 
@@ -317,5 +481,11 @@ class LayoutStore(
         val DEFAULT_TIMEOUT: Duration = LayoutCaptureTimeouts.RESPONSE
 
         val DEFAULT_RETRY_DELAY: Duration = 2.seconds
+
+        /**
+         * How long a restart waits for the app to answer, and then for it to reconnect. Reconnecting takes a few seconds
+         * after the app starts.
+         */
+        val DEFAULT_RESTART_TIMEOUT: Duration = 20.seconds
     }
 }

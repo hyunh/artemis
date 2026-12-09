@@ -7,6 +7,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.use
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.LayoutNode
+import hyunh.artemis.core.Message
+import hyunh.artemis.core.NodeKind
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
 import hyunh.artemis.core.SemanticsAttributes
@@ -15,8 +20,11 @@ import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionState
 import hyunh.artemis.host.layout.CaptureFailure
 import hyunh.artemis.host.layout.CaptureStatus
+import hyunh.artemis.host.layout.CompositionState
 import hyunh.artemis.host.layout.LayoutSnapshot
 import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.layout.RestartFailure
+import hyunh.artemis.host.layout.RestartState
 import hyunh.artemis.host.layout.SkiaScreenshotDecoder
 import hyunh.artemis.host.layout.capture
 import hyunh.artemis.host.layout.compose
@@ -119,6 +127,51 @@ class LayoutRenderTest {
                     }
                 }
                 scene.render()
+            }
+        }
+    }
+
+    @Test
+    fun `FR-LAY-07 the Composition tree draws with its options and notices, and tapping picks Composables`() {
+        val composables = listOf(
+            LayoutNode(
+                10, 1, NodeKind.Composable, "Greeting", Rect(0, 0, 1080, 2400), key = Long.MIN_VALUE or 10,
+                composable = ComposableAttributes("MainActivity.kt", 42, library = false, semanticsNodeId = 6),
+            ),
+            LayoutNode(
+                11, 10, NodeKind.Composable, "Layout", Rect(200, 1000, 800, 1100), key = Long.MIN_VALUE or 11,
+                composable = ComposableAttributes("Column.kt", 88, library = true),
+            ),
+            LayoutNode(12, 404, NodeKind.Composable, "Orphan", Rect(0, 0, 1, 1), key = Long.MIN_VALUE or 12, composable = ComposableAttributes()),
+        )
+        val withTree = messyCapture().let { it.copy(windows = listOf(it.windows[0].copy(composables = composables)) + it.windows.drop(1)) }
+        val snapshot = LayoutSnapshot.of(withTree.copy(composition = CompositionStatus.Partial), SkiaScreenshotDecoder)
+        val states = listOf(
+            CompositionState(enabled = true),
+            CompositionState(enabled = true, restart = RestartState.Restarting),
+            CompositionState(enabled = true, restart = RestartState.Failed(RestartFailure.AdbFailed("device offline"))),
+            CompositionState(enabled = true, recording = Message.CompositionRecordingState(false, false, "no Compose")),
+        )
+        for (composition in states) {
+            ImageComposeScene(width = 1400, height = 900).use { scene ->
+                scene.setContent {
+                    MaterialTheme {
+                        HostScreen(
+                            state = ConnectionState.Connected(phone, app),
+                            devices = listOf(phone),
+                            target = phone,
+                            entries = emptyList(),
+                            layout = LayoutState(CaptureStatus.Idle, snapshot, composition = composition),
+                            captureTimeout = 5.seconds,
+                            onSelectDevice = {},
+                            onClear = {},
+                            onCapture = {},
+                            initialFeature = Feature.Layout,
+                        )
+                    }
+                }
+                scene.render()
+                for ((x, y) in listOf(700f to 600f, 700f to 600f, 360f to 200f)) scene.click(x, y)
             }
         }
     }
