@@ -11,6 +11,7 @@ import hyunh.artemis.host.adb.ProcessCommandRunner
 import hyunh.artemis.host.connection.ConnectionController
 import hyunh.artemis.host.connection.SessionListener
 import hyunh.artemis.host.connection.TcpConnector
+import hyunh.artemis.host.layout.AppRestarter
 import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkStore
 import hyunh.artemis.host.ui.HostApp
@@ -32,9 +33,10 @@ fun main() {
     val connector = TcpConnector()
     val locator = AdbLocator.system()
     val network = NetworkStore()
-    val layout = LayoutStore()
+    val adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner())
+    val layout = LayoutStore(restarter = AppRestarter(adb::restartApp))
     val controller = ConnectionController(
-        adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner()),
+        adb = adb,
         connector = connector,
         hostVersion = HOST_VERSION,
         listener = SessionListener.of(network, layout),

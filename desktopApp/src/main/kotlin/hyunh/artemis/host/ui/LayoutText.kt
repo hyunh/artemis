@@ -1,5 +1,7 @@
 package hyunh.artemis.host.ui
 
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.NodeKind
@@ -8,6 +10,10 @@ import hyunh.artemis.core.Visibility
 import hyunh.artemis.host.layout.AutoRefreshNotice
 import hyunh.artemis.host.layout.CaptureFailure
 import hyunh.artemis.host.layout.LayoutSnapshot
+import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.layout.RestartFailure
+import hyunh.artemis.host.layout.RestartState
+import hyunh.artemis.host.layout.TreeMode
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -20,18 +26,33 @@ data class PropertySection(val title: String, val rows: List<Pair<String, String
  *
  * @param window the title of the window containing the node
  */
-fun propertySections(node: LayoutNode, window: String, density: Float): List<PropertySection> = buildList {
+fun propertySections(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null): List<PropertySection> = buildList {
     val dp = Dp(density)
     add(
         PropertySection(
             "노드",
             listOf(
-                "종류" to if (node.kind == NodeKind.View) "View" else "Compose",
+                "종류" to when (node.kind) {
+                    NodeKind.View -> "View"
+                    NodeKind.Compose -> "Compose"
+                    NodeKind.Composable -> "Composable"
+                },
                 "이름" to node.name,
                 "창" to window,
             ),
         ),
     )
+    node.composable?.let { composable ->
+        add(
+            PropertySection(
+                "Composable",
+                listOf(
+                    "호출 위치" to callSite(composable),
+                    "호출한 코드" to if (composable.library) "Compose 라이브러리" else "앱",
+                ),
+            ),
+        )
+    }
     add(
         PropertySection(
             "위치와 크기",
@@ -58,10 +79,10 @@ fun propertySections(node: LayoutNode, window: String, density: Float): List<Pro
             ),
         )
     }
-    node.semantics?.let { semantics ->
+    (node.semantics ?: linked?.semantics)?.let { semantics ->
         add(
             PropertySection(
-                "Semantics",
+                if (node.semantics == null) "Semantics (이 Composable이 그리는 요소)" else "Semantics",
                 buildList {
                     if (semantics.text.isEmpty()) add("text" to "없음")
                     semantics.text.forEach { add("text" to it) }
@@ -75,14 +96,84 @@ fun propertySections(node: LayoutNode, window: String, density: Float): List<Pro
     }
 }
 
-/** The name shown in a tree row. Views append the resource id; Compose nodes append the testTag or text. */
-fun nodeLabel(node: LayoutNode): String {
+/**
+ * The name shown in a tree row. Views append the resource id; Compose nodes append the testTag or text, and so do
+ * Composables, from the semantics node [linked] to them.
+ */
+fun nodeLabel(node: LayoutNode, linked: LayoutNode? = null): String {
+    val semantics = node.semantics ?: linked?.semantics
     val detail = node.view?.resourceId?.let { "#$it" }
-        ?: node.semantics?.testTag?.let { "[$it]" }
-        ?: node.semantics?.text?.firstOrNull()?.let { "\"${it.take(LABEL_TEXT_LIMIT)}\"" }
-        ?: node.semantics?.contentDescription?.let { "(${it.take(LABEL_TEXT_LIMIT)})" }
+        ?: semantics?.testTag?.let { "[$it]" }
+        ?: semantics?.text?.firstOrNull()?.let { "\"${it.take(LABEL_TEXT_LIMIT)}\"" }
+        ?: semantics?.contentDescription?.let { "(${it.take(LABEL_TEXT_LIMIT)})" }
     return if (detail == null) node.name else "${node.name} $detail"
 }
+
+/** Where a Composable is called, as `File.kt:12`. */
+fun callSite(composable: ComposableAttributes): String {
+    val file = composable.file ?: return "알 수 없음"
+    return if (composable.line <= 0) file else "$file:${composable.line}"
+}
+
+/** Label of the Composition tree switch. */
+const val COMPOSITION_LABEL = "Composition 트리"
+
+/** Label of the button that restarts the app to record from its first screen. */
+const val RESTART_LABEL = "앱 다시 시작"
+
+/** Label of the check box that shows library-internal Composables. */
+const val SHOW_LIBRARY_LABEL = "라이브러리 Composable 보이기"
+
+/** Name of a tree mode. */
+val TreeMode.label: String
+    get() = when (this) {
+        TreeMode.Composables -> "Composable"
+        TreeMode.Semantics -> "Semantics"
+    }
+
+/**
+ * Something to tell about the Composition tree, below the capture bar.
+ *
+ * @property offersRestart whether to offer restarting the app, which records its screens from the start
+ */
+data class CompositionNotice(val text: String, val offersRestart: Boolean = false)
+
+/** What to tell about the Composition tree in [state], or `null` if nothing. */
+fun compositionNotice(state: LayoutState): CompositionNotice? {
+    val composition = state.composition
+    if (!composition.enabled) return null
+    when (val restart = composition.restart) {
+        RestartState.Restarting -> return CompositionNotice("앱을 다시 시작하는 중입니다. 다시 연결되면 첫 화면을 캡처합니다.")
+        is RestartState.Failed -> return CompositionNotice("앱을 다시 시작하지 못했습니다. ${restart.failure.text}", offersRestart = true)
+        RestartState.Idle -> Unit
+    }
+    composition.recording?.reason?.let { return CompositionNotice("Composition 트리를 켜지 못했습니다: $it") }
+    return when (state.snapshot?.capture?.composition) {
+        null, CompositionStatus.Recorded -> null
+        CompositionStatus.NotRecorded -> CompositionNotice(
+            "지금 화면은 Composition 트리를 켜기 전에 만들어져 기록이 없습니다. 화면을 다시 열거나, 앱을 다시 시작해 첫 화면부터 기록하세요.",
+            offersRestart = true,
+        )
+        CompositionStatus.Partial -> CompositionNotice(
+            "화면의 일부가 Composition 트리를 켜기 전에 만들어져 기록이 없습니다. 그 부분은 semantics 트리로 보입니다. " +
+                "화면을 다시 열거나, 앱을 다시 시작해 첫 화면부터 기록하세요.",
+            offersRestart = true,
+        )
+        CompositionStatus.Off -> CompositionNotice("Composition 트리를 켜기 전의 캡처입니다. 다시 캡처하세요.")
+        CompositionStatus.NoCompose -> CompositionNotice("화면에 Compose로 그린 부분이 없습니다.")
+        CompositionStatus.Unspecified -> CompositionNotice("앱의 SDK가 Composition 트리를 지원하지 않습니다. 앱의 Artemis SDK를 새 버전으로 올리세요.")
+    }
+}
+
+private val RestartFailure.text: String
+    get() = when (this) {
+        RestartFailure.NotConnected -> "앱과 연결된 뒤 다시 누르세요."
+        RestartFailure.NoReply -> "앱이 응답하지 않았습니다. $FROZEN_HINT"
+        is RestartFailure.Refused -> "앱이 다시 시작할 때 기록을 켜 두지 못했습니다" + (reason?.let { ": $it" } ?: ".")
+        RestartFailure.Disconnected -> "앱이 응답하기 전에 연결이 끊겼습니다."
+        is RestartFailure.AdbFailed -> "adb가 앱을 다시 시작하지 못했습니다: $message"
+        RestartFailure.NotReconnected -> "다시 시작한 앱이 연결되지 않았습니다. 앱이 화면에 떠 있는지 확인하세요."
+    }
 
 private const val LABEL_TEXT_LIMIT = 40
 

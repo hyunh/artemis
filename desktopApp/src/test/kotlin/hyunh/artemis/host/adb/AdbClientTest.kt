@@ -131,6 +131,55 @@ class AdbClientTest {
         )
     }
 
+    /** Answers each command by its words, as a device would. */
+    private class ScriptedRunner(private val answer: (List<String>) -> String) : CommandRunner {
+        val commands = mutableListOf<List<String>>()
+
+        override suspend fun run(command: List<String>): CommandResult {
+            commands += command
+            return CommandResult(0, answer(command), "")
+        }
+    }
+
+    private val resolved = "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\ncom.example.app/.MainActivity\n"
+
+    @Test
+    fun `FR-LAY-07 restarting an app stops it and starts its launcher activity by name in its user space`() = runTest {
+        val runner = ScriptedRunner { if ("resolve-activity" in it) resolved else "" }
+
+        client(runner).restartApp("R58M123", "com.example.app", userId = 95)
+
+        val device = listOf(adbPath.toString(), "-s", "R58M123", "shell")
+        assertEquals(
+            listOf(
+                device + listOf("am", "force-stop", "--user", "95", "com.example.app"),
+                device + listOf(
+                    "cmd", "package", "resolve-activity", "--brief", "--user", "95",
+                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "com.example.app",
+                ),
+                device + listOf("am", "start", "--user", "95", "-n", "com.example.app/.MainActivity"),
+            ),
+            runner.commands,
+        )
+    }
+
+    @Test
+    fun `NFR-USE-02 a restart without a launcher activity or with a start error is reported as an adb failure`() = runTest {
+        val noActivity = ScriptedRunner { if ("resolve-activity" in it) "No activity found\n" else "" }
+        assertFailsWith<AdbException.CommandFailed> { client(noActivity).restartApp("R58M123", "com.example.app", 0) }
+        assertEquals(2, noActivity.commands.size, "nothing is started")
+
+        val startError = ScriptedRunner {
+            when {
+                "resolve-activity" in it -> resolved
+                "start" in it -> "Starting: Intent { cmp=com.example.app/.MainActivity }\nError: Activity class does not exist.\n"
+                else -> ""
+            }
+        }
+        val error = assertFailsWith<AdbException.CommandFailed> { client(startError).restartApp("R58M123", "com.example.app", 0) }
+        assertContains(error.message.orEmpty(), "Activity class does not exist")
+    }
+
     @Test
     fun `NFR-USE-02 an adb failure is reported with the message adb left`() = runTest {
         val runner = FakeRunner(CommandResult(1, "", "error: device 'xyz' not found\n"))

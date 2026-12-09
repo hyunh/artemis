@@ -67,6 +67,8 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
         onCapture = layout::capture,
         onAutoRefreshChange = layout::setAutoRefresh,
         onLayoutVisible = layout::setVisible,
+        onCompositionChange = layout::setComposition,
+        onRestartApp = layout::restartApp,
     )
 }
 
@@ -97,6 +99,8 @@ fun HostScreen(
     onSelectApp: (SocketName) -> Unit = {},
     onAutoRefreshChange: (Boolean) -> Unit = {},
     onLayoutVisible: (Boolean) -> Unit = {},
+    onCompositionChange: (Boolean) -> Unit = {},
+    onRestartApp: () -> Unit = {},
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
     // Auto-refresh runs only while the layout screen is showing.
@@ -115,7 +119,7 @@ fun HostScreen(
             }
             Feature.Layout -> {
                 ProblemBanner(state)
-                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize(), onAutoRefreshChange)
+                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize(), onAutoRefreshChange, onCompositionChange, onRestartApp)
             }
         }
     }

@@ -28,13 +28,27 @@ class LayoutStoreTest {
     private val tablet = Device("R58M123", DeviceState.Online, "Galaxy Tab")
     private val app = AppInfo("com.example.app", "1.0", 1, "0.1.0")
     private val sent = mutableListOf<Message>()
-    private val requests = RequestSender { sent += it; true }
+
+    /** Composition tree recording requests, kept apart from capture requests. */
+    private val recordingSent = mutableListOf<Message.CompositionRecordingRequest>()
+    private val requests = RequestSender {
+        if (it is Message.CompositionRecordingRequest) recordingSent += it else sent += it
+        true
+    }
+
+    /** Restarts asked of adb: serial, package, user. */
+    private val restarts = mutableListOf<Triple<String, String, Int>>()
+    private var restartFailure: Exception? = null
+    private val restarter = AppRestarter { serial, packageName, userId ->
+        restarts += Triple(serial, packageName, userId)
+        restartFailure?.let { throw it }
+    }
 
     /** Instead of decoding JPEG, treats any non-empty bytes as decoded. */
     private val decoder = ScreenshotDecoder { bytes, _ -> if (bytes.isEmpty()) null else ImageBitmap(1, 1) }
 
     private fun TestScope.started(): LayoutStore {
-        val store = LayoutStore(timeout = 5.seconds, decoder = decoder)
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter, restartTimeout = 10.seconds)
         backgroundScope.launch { store.run() }
         store.onSessionStarted(phone, app, requests)
         runCurrent()
@@ -356,5 +370,139 @@ class LayoutStoreTest {
         store.onSessionStarted(phone, app, requests)
         runCurrent()
         assertEquals(0, lastLive().live!!.afterFrame)
+    }
+
+    // --- Composition tree (FR-LAY-07)
+
+    private fun LayoutStore.composition() = state.value.composition
+
+    /** A store connected to [app] of user 95 with the Composition tree on, and the app's answer to turning it on. */
+    private fun TestScope.compositionStore(): LayoutStore {
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter, restartTimeout = 10.seconds)
+        backgroundScope.launch { store.run() }
+        store.onSessionStarted(phone, app, requests, userId = 95)
+        store.setComposition(true)
+        store.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = false))
+        runCurrent()
+        return store
+    }
+
+    @Test
+    fun `FR-LAY-07 NFR-PERF-06 every connection tells the app whether to record, off unless the user turned it on`() = runTest {
+        val store = started()
+        assertEquals(listOf(Message.CompositionRecordingRequest(enabled = false)), recordingSent)
+
+        store.setComposition(true)
+        store.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = false))
+        runCurrent()
+        assertEquals(Message.CompositionRecordingRequest(enabled = true), recordingSent.last())
+        assertEquals(CompositionState(enabled = true, recording = Message.CompositionRecordingState(true, false)), store.composition())
+
+        // A new connection is told again, and what the previous app said no longer applies.
+        store.onSessionEnded()
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        assertEquals(Message.CompositionRecordingRequest(enabled = true), recordingSent.last())
+        assertNull(store.composition().recording)
+
+        store.setComposition(false)
+        runCurrent()
+        assertEquals(Message.CompositionRecordingRequest(enabled = false), recordingSent.last())
+    }
+
+    @Test
+    fun `FR-LAY-07 restarting keeps recording on in the app, restarts it with adb in its user space and captures its first screen`() = runTest {
+        val store = compositionStore()
+
+        store.restartApp()
+        runCurrent()
+        assertEquals(Message.CompositionRecordingRequest(enabled = true, onRestart = true), recordingSent.last())
+        assertEquals(RestartState.Restarting, store.composition().restart)
+        assertEquals(emptyList(), restarts, "adb waits for the app to keep recording on")
+
+        store.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = true))
+        runCurrent()
+        assertEquals(listOf(Triple(phone.serial, app.packageName, 95)), restarts)
+
+        // The app goes away and comes back.
+        store.onSessionEnded()
+        runCurrent()
+        assertEquals(RestartState.Restarting, store.composition().restart)
+        store.onSessionStarted(phone, app, requests, userId = 95)
+        runCurrent()
+        assertEquals(RestartState.Idle, store.composition().restart)
+        assertEquals(Message.CompositionRecordingRequest(enabled = true), recordingSent.last())
+        assertEquals(Message.LayoutCaptureRequest(store.requestedId()), sent.last(), "the first screen is captured")
+    }
+
+    @Test
+    fun `FR-LAY-07 a restart that cannot go on says why`() = runTest {
+        // The app does not answer.
+        val silent = compositionStore()
+        silent.restartApp()
+        advanceTimeBy(10.seconds)
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.NoReply), silent.composition().restart)
+
+        // The app cannot keep recording on.
+        silent.restartApp()
+        runCurrent()
+        silent.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = false, reason = "disk full"))
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.Refused("disk full")), silent.composition().restart)
+
+        // adb fails.
+        restartFailure = IllegalStateException("device offline")
+        silent.restartApp()
+        runCurrent()
+        silent.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = true))
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.AdbFailed("device offline")), silent.composition().restart)
+
+        // The app does not come back.
+        restartFailure = null
+        silent.restartApp()
+        runCurrent()
+        silent.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = true))
+        runCurrent()
+        silent.onSessionEnded()
+        advanceTimeBy(10.seconds)
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.NotReconnected), silent.composition().restart)
+    }
+
+    @Test
+    fun `FR-LAY-07 restarting needs a connected app and the Composition tree turned on`() = runTest {
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter)
+        backgroundScope.launch { store.run() }
+        store.setComposition(true)
+        store.restartApp()
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.NotConnected), store.composition().restart)
+
+        val off = started()
+        off.restartApp()
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.NotConnected), off.composition().restart)
+        assertEquals(emptyList(), restarts)
+    }
+
+    @Test
+    fun `FR-LAY-07 a connection lost before the app answered ends the restart, and turning off cancels it`() = runTest {
+        val store = compositionStore()
+        store.restartApp()
+        runCurrent()
+        store.onSessionEnded()
+        runCurrent()
+        assertEquals(RestartState.Failed(RestartFailure.Disconnected), store.composition().restart)
+
+        store.onSessionStarted(phone, app, requests, userId = 95)
+        store.restartApp()
+        runCurrent()
+        store.setComposition(false)
+        store.onMessage(Message.CompositionRecordingState(enabled = true, onRestart = true))
+        runCurrent()
+        assertEquals(RestartState.Idle, store.composition().restart)
+        assertEquals(emptyList(), restarts)
     }
 }

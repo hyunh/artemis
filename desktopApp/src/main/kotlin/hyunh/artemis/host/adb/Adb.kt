@@ -87,6 +87,13 @@ interface Adb {
      * @throws AdbException
      */
     suspend fun removeForwards(serial: String, socketName: String)
+
+    /**
+     * Stops app [packageName] of Android user [userId] on device [serial] and starts its launcher activity again.
+     *
+     * @throws AdbException
+     */
+    suspend fun restartApp(serial: String, packageName: String, userId: Int)
 }
 
 /**
@@ -119,6 +126,21 @@ class AdbClient(
         parseForwards(adb("forward", "--list"))
             .filter { it.serial == serial && it.remote == remote }
             .forEach { removeForward(serial, it.port) }
+    }
+
+    override suspend fun restartApp(serial: String, packageName: String, userId: Int) {
+        val user = userId.toString()
+        adb("-s", serial, "shell", "am", "force-stop", "--user", user, packageName)
+        // An implicit launcher intent skips a force-stopped app, so the launcher activity is looked up and started by name.
+        val resolved = adb(
+            "-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "--user", user,
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageName,
+        )
+        val component = parseLauncherActivity(resolved, packageName)
+            ?: throw AdbException.CommandFailed("$packageName 의 시작 화면(런처 액티비티)을 찾지 못했다: ${resolved.trim()}")
+        val started = adb("-s", serial, "shell", "am", "start", "--user", user, "-n", component)
+        // Older devices exit with 0 even when the activity did not start.
+        started.lines().firstOrNull { it.trim().startsWith("Error") }?.let { throw AdbException.CommandFailed(it.trim()) }
     }
 
     private suspend fun adb(vararg args: String): String {
@@ -215,3 +237,15 @@ internal fun parseDevices(output: String): List<Device> {
             Device(tokens[0], state, model)
         }
 }
+
+/**
+ * The launcher activity of [packageName] from the output of `cmd package resolve-activity --brief`: the last line, a
+ * component name such as `com.example.app/.MainActivity`. `null` if none was found ("No activity found").
+ *
+ * ```
+ * priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+ * com.example.app/.MainActivity
+ * ```
+ */
+internal fun parseLauncherActivity(output: String, packageName: String): String? =
+    output.lines().map { it.trim() }.lastOrNull { it.startsWith("$packageName/") }

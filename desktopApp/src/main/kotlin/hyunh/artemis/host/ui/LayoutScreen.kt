@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,6 +62,9 @@ import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.host.layout.CaptureStatus
 import hyunh.artemis.host.layout.LayoutSelection
 import hyunh.artemis.host.layout.LayoutTree
+import hyunh.artemis.host.layout.LayoutView
+import hyunh.artemis.host.layout.RestartState
+import hyunh.artemis.host.layout.TreeMode
 import hyunh.artemis.host.layout.LayoutSnapshot
 import hyunh.artemis.host.layout.LayoutState
 import hyunh.artemis.host.layout.NodeRef
@@ -103,9 +108,14 @@ fun LayoutScreen(
     onCapture: () -> Unit,
     modifier: Modifier = Modifier,
     onAutoRefreshChange: (Boolean) -> Unit = {},
+    onCompositionChange: (Boolean) -> Unit = {},
+    onRestartApp: () -> Unit = {},
 ) {
+    // How the tree shows Compose. Kept across captures.
+    var mode by remember { mutableStateOf(TreeMode.Composables) }
+    var showLibrary by remember { mutableStateOf(false) }
     Column(modifier) {
-        CaptureBar(state, timeout, onCapture, onAutoRefreshChange)
+        CaptureBar(state, timeout, onCapture, onAutoRefreshChange, onCompositionChange, onRestartApp)
         HorizontalDivider()
         val snapshot = state.snapshot
         if (snapshot == null) {
@@ -115,13 +125,21 @@ fun LayoutScreen(
                 style = MaterialTheme.typography.titleMedium,
             )
         } else {
-            CaptureView(snapshot, Modifier.fillMaxSize())
+            val view = remember(snapshot, mode, showLibrary) { LayoutView(snapshot, mode, showLibrary) }
+            CaptureView(view, Modifier.fillMaxSize(), onModeChange = { mode = it }, onShowLibraryChange = { showLibrary = it })
         }
     }
 }
 
 @Composable
-private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> Unit, onAutoRefreshChange: (Boolean) -> Unit) {
+private fun CaptureBar(
+    state: LayoutState,
+    timeout: Duration,
+    onCapture: () -> Unit,
+    onAutoRefreshChange: (Boolean) -> Unit,
+    onCompositionChange: (Boolean) -> Unit,
+    onRestartApp: () -> Unit,
+) {
     val status = state.status
     val autoRefresh = state.autoRefresh
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -130,6 +148,10 @@ private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> U
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = autoRefresh.enabled, onCheckedChange = onAutoRefreshChange)
                 Text(AUTO_REFRESH_LABEL)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = state.composition.enabled, onCheckedChange = onCompositionChange)
+                Text(COMPOSITION_LABEL)
             }
             when {
                 status is CaptureStatus.Pending -> Text(CAPTURE_PENDING_TEXT)
@@ -151,6 +173,22 @@ private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> U
         } else if (autoRefresh.enabled) {
             Text(AUTO_REFRESH_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        compositionNotice(state)?.let { notice ->
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(notice.text, Modifier.weight(1f))
+                    if (notice.offersRestart) {
+                        OutlinedButton(onClick = onRestartApp, enabled = state.composition.restart != RestartState.Restarting) {
+                            Text(RESTART_LABEL)
+                        }
+                    }
+                }
+            }
+        }
         state.snapshot?.notes?.forEach { note ->
             Text("· $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -158,35 +196,49 @@ private fun CaptureBar(state: LayoutState, timeout: Duration, onCapture: () -> U
 }
 
 @Composable
-private fun CaptureView(snapshot: LayoutSnapshot, modifier: Modifier) {
-    val tree = snapshot.tree
+private fun CaptureView(
+    view: LayoutView,
+    modifier: Modifier,
+    onModeChange: (TreeMode) -> Unit,
+    onShowLibraryChange: (Boolean) -> Unit,
+) {
+    val snapshot = view.snapshot
+    val tree = view.tree
     // Kept across captures and carried over to each new one by node key, so a refresh keeps the selection (FR-LAY-11).
+    // Switching how Compose is shown carries it over to the same element shown the other way.
     var held by remember { mutableStateOf(LayoutSelection()) }
-    val selection = remember(tree, held) { held.moveTo(tree) }
+    val selection = remember(tree, held) { held.moveTo(tree, view::redirect) }
     LaunchedEffect(selection) { held = selection }
     val selected = selection.selected
     var lastPick by remember(snapshot) { mutableStateOf<PointPick?>(null) }
     // Picking on the screenshot scrolls the tree to that row. Picking in the tree does not scroll.
     var scrollRequest by remember(snapshot) { mutableIntStateOf(0) }
-    val rows = remember(snapshot, selection.collapsed) { tree.visibleRows(selection.collapsed) }
+    val rows = remember(tree, selection.collapsed) { tree.visibleRows(selection.collapsed) }
 
     Row(modifier) {
-        NodeTree(
-            tree = tree,
-            rows = rows,
-            selected = selected,
-            scrollRequest = scrollRequest,
-            onSelect = {
-                held = selection.select(it)
-                lastPick = null
-            },
-            onToggle = { ref -> held = selection.toggle(ref) },
-            modifier = Modifier.width(TREE_WIDTH).fillMaxHeight(),
-        )
+        Column(Modifier.width(TREE_WIDTH).fillMaxHeight()) {
+            if (view.hasComposables) {
+                TreeOptions(view, onModeChange, onShowLibraryChange)
+                HorizontalDivider()
+            }
+            NodeTree(
+                view = view,
+                rows = rows,
+                selected = selected,
+                scrollRequest = scrollRequest,
+                onSelect = {
+                    held = selection.select(it)
+                    lastPick = null
+                },
+                onToggle = { ref -> held = selection.toggle(ref) },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+        }
         VerticalDivider()
         Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
             ScreenshotCanvas(
                 snapshot = snapshot,
+                tree = tree,
                 selected = selected,
                 onTap = { x, y ->
                     val pick = PointPick.next(tree.nodesAt(x, y), lastPick)
@@ -199,13 +251,31 @@ private fun CaptureView(snapshot: LayoutSnapshot, modifier: Modifier) {
             )
         }
         VerticalDivider()
-        Properties(snapshot, selected, selection.lost, Modifier.width(PROPERTIES_WIDTH).fillMaxHeight())
+        Properties(view, selected, selection.lost, Modifier.width(PROPERTIES_WIDTH).fillMaxHeight())
+    }
+}
+
+/** Which tree Compose shows as, and whether library Composables are shown. */
+@Composable
+private fun TreeOptions(view: LayoutView, onModeChange: (TreeMode) -> Unit, onShowLibraryChange: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TreeMode.entries.forEach { mode ->
+                FilterChip(selected = view.mode == mode, onClick = { onModeChange(mode) }, label = { Text(mode.label) })
+            }
+        }
+        if (view.mode == TreeMode.Composables) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = view.showLibrary, onCheckedChange = onShowLibraryChange)
+                Text(SHOW_LIBRARY_LABEL, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
 @Composable
 private fun NodeTree(
-    tree: LayoutTree,
+    view: LayoutView,
     rows: List<TreeRow>,
     selected: NodeRef?,
     scrollRequest: Int,
@@ -213,6 +283,7 @@ private fun NodeTree(
     onToggle: (NodeRef) -> Unit,
     modifier: Modifier,
 ) {
+    val tree = view.tree
     val listState = rememberLazyListState()
     val currentRows by rememberUpdatedState(rows)
     LaunchedEffect(scrollRequest) {
@@ -236,7 +307,7 @@ private fun NodeTree(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        is TreeRow.Node -> NodeRow(row, row.ref == selected, onSelect, onToggle)
+                        is TreeRow.Node -> NodeRow(row, view.linkedSemantics(row.ref.window, row.node), row.ref == selected, onSelect, onToggle)
                     }
                 }
             }
@@ -256,7 +327,7 @@ private fun rowKey(tree: LayoutTree, row: TreeRow): Any = when (row) {
 }
 
 @Composable
-private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) -> Unit, onToggle: (NodeRef) -> Unit) {
+private fun NodeRow(row: TreeRow.Node, linked: LayoutNode?, selected: Boolean, onSelect: (NodeRef) -> Unit, onToggle: (NodeRef) -> Unit) {
     val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Row(
         Modifier.fillMaxWidth().background(background).clickable { onSelect(row.ref) }.padding(vertical = 2.dp),
@@ -270,8 +341,9 @@ private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) ->
             Spacer(toggle)
         }
         Text(
-            nodeLabel(row.node),
+            nodeLabel(row.node, linked),
             Modifier.weight(1f),
+            color = if (row.node.composable?.library == true) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             fontFamily = FontFamily.Monospace,
@@ -296,6 +368,7 @@ private fun NodeRow(row: TreeRow.Node, selected: Boolean, onSelect: (NodeRef) ->
 @Composable
 private fun ScreenshotCanvas(
     snapshot: LayoutSnapshot,
+    tree: LayoutTree,
     selected: NodeRef?,
     onTap: (x: Int, y: Int) -> Unit,
     modifier: Modifier,
@@ -334,7 +407,7 @@ private fun ScreenshotCanvas(
                 outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
             }
         }
-        selected?.let(snapshot.tree::node)?.let { node ->
+        selected?.let(tree::node)?.let { node ->
             val rect = highlightArea(viewport.toView(node.bounds), HIGHLIGHT_MIN_SIZE.toPx())
             drawRect(HIGHLIGHT.copy(alpha = 0.25f), rect.topLeft, rect.size)
             outline(rect, HIGHLIGHT, 2f)
@@ -349,8 +422,9 @@ private fun DrawScope.outline(rect: androidx.compose.ui.geometry.Rect, color: Co
 private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
 @Composable
-private fun Properties(snapshot: LayoutSnapshot, selected: NodeRef?, lost: Boolean, modifier: Modifier) {
-    val node = selected?.let(snapshot.tree::node)
+private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modifier: Modifier) {
+    val snapshot = view.snapshot
+    val node = selected?.let(view.tree::node)
     Box(modifier) {
         if (node == null) {
             Text(
@@ -361,7 +435,8 @@ private fun Properties(snapshot: LayoutSnapshot, selected: NodeRef?, lost: Boole
             return@Box
         }
         val window = snapshot.capture.windows.getOrNull(selected.window)?.title.orEmpty()
-        val sections = remember(snapshot, node, window) { propertySections(node, window, snapshot.capture.density) }
+        val linked = view.linkedSemantics(selected.window, node)
+        val sections = remember(snapshot, node, window, linked) { propertySections(node, window, snapshot.capture.density, linked) }
         val scroll = rememberScrollState()
         SelectionContainer {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
