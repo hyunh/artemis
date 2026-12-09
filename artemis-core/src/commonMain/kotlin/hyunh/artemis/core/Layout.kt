@@ -92,12 +92,17 @@ data class Insets(val left: Int, val top: Int, val right: Int, val bottom: Int) 
  * @property title For example, the activity class name or "Dialog"
  * @property screenshot `null` if it could not be taken
  * @property nodes Parents come before their children
+ * @property composables Composable nodes ([NodeKind.Composable]) of the compositions drawn in this window, when the
+ *   Composition tree was read. Parents come before their children, and ids do not overlap with [nodes]. The roots of a
+ *   composition have the View that draws it (in [nodes]) as their parent. Only Composables that cover an area on screen
+ *   are included
  */
 data class WindowCapture(
     val title: String,
     val bounds: Rect,
     val screenshot: Screenshot?,
     val nodes: List<LayoutNode>,
+    val composables: List<LayoutNode> = emptyList(),
 )
 
 /**
@@ -120,11 +125,12 @@ class Screenshot(val jpeg: ByteArray, val width: Int, val height: Int, val scale
  *
  * @property id Unique within a capture. 0 is never used
  * @property parentId 0 if this is the root of the window
- * @property name The simple class name for a View; the role or "Node" for Compose
+ * @property name The simple class name for a View; the role or "Node" for Compose; the function name for a Composable
  * @property view Attributes when [kind] is [NodeKind.View]
  * @property semantics Attributes when [kind] is [NodeKind.Compose]
  * @property key Stays the same across captures while the same View or Compose node exists, unlike [id]. 0 if the SDK
  *   does not provide one
+ * @property composable Attributes when [kind] is [NodeKind.Composable]
  */
 data class LayoutNode(
     val id: Int,
@@ -135,6 +141,7 @@ data class LayoutNode(
     val view: ViewAttributes? = null,
     val semantics: SemanticsAttributes? = null,
     val key: Long = NO_KEY,
+    val composable: ComposableAttributes? = null,
 ) {
     companion object {
         const val NO_PARENT = 0
@@ -143,7 +150,48 @@ data class LayoutNode(
     }
 }
 
-enum class NodeKind { View, Compose }
+/** [Compose] is a Compose semantics node; [Composable] is a Composable call in the Composition tree. */
+enum class NodeKind { View, Compose, Composable }
+
+/**
+ * A Composable call.
+ *
+ * @property file File name (without a path) where the Composable is called, or `null` if unknown
+ * @property line 1-based line of the call, or 0 if unknown
+ * @property library Whether the call is made inside a Compose library rather than in app code
+ * @property semanticsNodeId Id of the semantics node ([WindowCapture.nodes]) of the layout this Composable draws, or
+ *   [LayoutNode.NO_PARENT] (0) if none
+ */
+data class ComposableAttributes(
+    val file: String? = null,
+    val line: Int = 0,
+    val library: Boolean = false,
+    val semanticsNodeId: Int = 0,
+)
+
+/**
+ * Whether a capture carries the Composition tree. Compose only records a screen's composition if recording was on when
+ * that screen was created.
+ */
+enum class CompositionStatus {
+    /** An SDK without Composition tree support. */
+    Unspecified,
+
+    /** Recording is off, so the Composition tree was not read. */
+    Off,
+
+    /** Every Compose View on screen was recorded. */
+    Recorded,
+
+    /** Some Compose Views on screen were created before recording was turned on and have no Composition tree. */
+    Partial,
+
+    /** No Compose View on screen was recorded. */
+    NotRecorded,
+
+    /** Nothing on screen is drawn by Compose. */
+    NoCompose,
+}
 
 /**
  * Attributes of a View.

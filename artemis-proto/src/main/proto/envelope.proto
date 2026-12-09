@@ -34,5 +34,7 @@ message Envelope {
     LayoutCapture layout_capture = 9;
     LayoutCaptureFailed layout_capture_failed = 10;
     LayoutUnchanged layout_unchanged = 11;
+    CompositionRecordingRequest composition_recording_request = 12;
+    CompositionRecordingState composition_recording_state = 13;
   }
 }

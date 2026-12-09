@@ -17,7 +17,7 @@ object TestCodec : MessageCodec {
         is Message.NetworkRequest -> "NetworkRequest|${message.id}"
         is Message.LayoutCaptureRequest -> "LayoutCaptureRequest|${message.requestId}"
         is Message.NetworkResponse, is Message.NetworkFailure, is Message.LayoutCapture, is Message.LayoutCaptureFailed,
-        is Message.LayoutUnchanged,
+        is Message.LayoutUnchanged, is Message.CompositionRecordingRequest, is Message.CompositionRecordingState,
         ->
             throw UnsupportedOperationException("Test codec does not handle ${message::class.simpleName}")
         Message.Unknown -> "Unknown"
