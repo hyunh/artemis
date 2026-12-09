@@ -71,6 +71,9 @@ internal class TreeAssembler {
 
     fun assemble(root: RawView): List<LayoutNode> = buildList { addView(root, LayoutNode.NO_PARENT) }
 
+    /** A new id for a node added outside [assemble] (Composable nodes), unique in the same capture. */
+    fun nextId(): Int = ++lastId
+
     private fun MutableList<LayoutNode>.addView(view: RawView, parentId: Int) {
         val id = ++lastId
         add(LayoutNode(id, parentId, NodeKind.View, simpleName(view.attributes.className), view.bounds, view = view.attributes, key = view.key))

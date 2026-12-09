@@ -6,6 +6,7 @@ import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
 import hyunh.artemis.core.SessionEnd
 import hyunh.artemis.core.SessionTimings
+import hyunh.artemis.sdk.internal.layout.CompositionRecorder
 import hyunh.artemis.sdk.internal.layout.LayoutCapturer
 import hyunh.artemis.sdk.internal.layout.LayoutRequests
 import hyunh.artemis.sdk.internal.layout.ScreenWatcher
@@ -53,6 +54,8 @@ internal class ArtemisServer(
     private val settings: SettingsStore = SettingsStore(),
     /** Watches the screen for the Host's auto-refresh requests. */
     private val watcher: ScreenWatcher = ScreenWatcher.Static,
+    /** Turns Composition tree recording on and off as the Host asks. Turned off when a session ends. */
+    private val recorder: CompositionRecorder = CompositionRecorder.Unsupported,
 ) {
     /** Transport of the ongoing session. A new session opens only when this is empty. */
     private val session = AtomicReference<StreamTransport?>(null)
@@ -213,8 +216,9 @@ internal class ArtemisServer(
             }
         }
         try {
-            AppSession(transport, codec, info, timings, outgoing).run(onMessage = layoutRequests::submit) {
+            AppSession(transport, codec, info, timings, outgoing).run(onMessage = { message -> receive(message, events, layoutRequests) }) {
                 collector.attach(events)
+                recorder.onHostConnected()
                 log.info("Connected to the Host")
             }
         } finally {
@@ -222,6 +226,17 @@ internal class ArtemisServer(
             events.close()
             forwarder.cancel()
             layoutWorker.cancel()
+            recorder.onSessionEnded()
+        }
+    }
+
+    /** A message from the Host. Called where the session reads, so it only hands work over. Never throws. */
+    private fun receive(message: Message, events: EventBuffer, layoutRequests: LayoutRequests) {
+        if (message is Message.CompositionRecordingRequest) {
+            // Only flips a flag and touches one small file, so it is handled right here.
+            events.offer(recorder.request(message.enabled, message.onRestart, allowed = settings.current.layout))
+        } else {
+            layoutRequests.submit(message)
         }
     }
 
