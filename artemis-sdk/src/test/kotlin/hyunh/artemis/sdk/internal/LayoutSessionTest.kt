@@ -1,5 +1,7 @@
 package hyunh.artemis.sdk.internal
 
+import hyunh.artemis.core.ComposableAttributes
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.LiveOptions
@@ -13,6 +15,7 @@ import hyunh.artemis.core.Visibility
 import hyunh.artemis.core.WindowCapture
 import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.internal.layout.CapturedLayout
+import hyunh.artemis.sdk.internal.layout.CompositionRecorder
 import hyunh.artemis.sdk.internal.layout.LayoutCaptureException
 import hyunh.artemis.sdk.internal.layout.LayoutCapturer
 import hyunh.artemis.sdk.internal.layout.LayoutRequests
@@ -68,13 +71,17 @@ class LayoutSessionTest {
         assertTrue(eventually { liveThreadNames("artemis-").isEmpty() }, "SDK threads left: ${liveThreadNames("artemis-")}")
     }
 
-    private fun startServer(settings: SettingsStore = SettingsStore(), capturer: LayoutCapturer) {
+    private fun startServer(
+        settings: SettingsStore = SettingsStore(),
+        recorder: CompositionRecorder = CompositionRecorder.Unsupported,
+        capturer: LayoutCapturer,
+    ) {
         val recording = LayoutCapturer { options ->
             captureThreads += Thread.currentThread().name.substringBefore(" @")
             captures.incrementAndGet()
             capturer.capture(options)
         }
-        server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording, settings)
+        server = ArtemisServer(binder, { testAppInfo }, ProtobufMessageCodec, log, EventCollector(), testTimings, recording, settings, recorder = recorder)
             .also { it.start() }
     }
 
@@ -135,6 +142,65 @@ class LayoutSessionTest {
         settings.current = Settings(layout = true)
         connected.request(2)
         assertEquals(2, (connected.next() as Message.LayoutCapture).requestId)
+    }
+
+    /** Records what the session asks of it. */
+    private class FakeRecorder : CompositionRecorder {
+        val events: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
+
+        @Volatile override var recording = false
+
+        override fun request(enabled: Boolean, onRestart: Boolean, allowed: Boolean): Message.CompositionRecordingState {
+            events += "request $enabled $onRestart $allowed"
+            recording = enabled && allowed
+            return Message.CompositionRecordingState(recording, onRestart = recording && onRestart)
+        }
+
+        override fun onHostConnected() {
+            events += "connected"
+        }
+
+        override fun onSessionEnded() {
+            events += "ended"
+            recording = false
+        }
+    }
+
+    @Test
+    fun `FR-LAY-07 the Host turns recording on through the session and it is turned off when the session ends`() {
+        val recorder = FakeRecorder()
+        val settings = SettingsStore()
+        startServer(settings, recorder) { sample }
+        val connected = connectHost()
+
+        connected.host.run { connected.requests.send(Message.CompositionRecordingRequest(enabled = true, onRestart = true)) }
+        assertEquals(Message.CompositionRecordingState(enabled = true, onRestart = true), connected.next())
+
+        // The app's settings are passed on as they are when the request arrives.
+        settings.current = Settings(layout = false)
+        connected.host.run { connected.requests.send(Message.CompositionRecordingRequest(enabled = true)) }
+        assertEquals(Message.CompositionRecordingState(enabled = false, onRestart = false), connected.next())
+
+        connected.host.close()
+        assertTrue(eventually { "ended" in recorder.events })
+        assertEquals(listOf("connected", "request true true true", "request true false false", "ended"), recorder.events.toList())
+    }
+
+    @Test
+    fun `FR-LAY-07 the Composable nodes and the recording status of a capture reach the Host`() {
+        val composable = LayoutNode(
+            3, 1, NodeKind.Composable, "Greeting", Rect(10, 10, 100, 60), key = Long.MIN_VALUE or 5,
+            composable = ComposableAttributes("Main.kt", 12, library = false, semanticsNodeId = 2),
+        )
+        val window = sample.windows.first().copy(composables = listOf(composable))
+        startServer { CapturedLayout(sample.density, listOf(window), composition = CompositionStatus.Partial) }
+        val connected = connectHost()
+
+        connected.request(1)
+
+        val capture = connected.next() as Message.LayoutCapture
+        assertEquals(CompositionStatus.Partial, capture.composition)
+        assertEquals(listOf(composable), capture.windows.single().composables)
     }
 
     @Test

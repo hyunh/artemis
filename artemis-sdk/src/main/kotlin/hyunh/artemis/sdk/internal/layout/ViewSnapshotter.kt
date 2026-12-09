@@ -17,12 +17,14 @@ import hyunh.artemis.core.ViewAttributes
  * @param checkpoint called before reading each node. Work can pause here and resume later so the main thread is not
  *   held for long
  * @param keys numbers that stay with each View across captures, for [hyunh.artemis.core.LayoutNode.key]
+ * @param composeViews where to add the Views that draw Compose, in the order met
  */
 internal class ViewSnapshotter(
     private val budget: NodeBudget,
     private val notes: MutableCollection<String>,
     private val checkpoint: Checkpoint,
     private val keys: ViewKeys = ViewKeys(),
+    private val composeViews: MutableList<ComposeViewRef> = ArrayList(),
 ) {
     private val composeAvailable = ComposeSupport.available
     private val onScreen = IntArray(2)
@@ -53,6 +55,7 @@ internal class ViewSnapshotter(
         var role = roleOf(view)
         var semantics = emptyList<RawSemantics>()
         if (role == ViewRole.ComposeRoot) {
+            composeViews += ComposeViewRef(view, number, left, top)
             try {
                 var detached = 0
                 semantics = ComposeSemantics.snapshot(view, number, budget, checkpoint) { detached++ }
@@ -109,6 +112,16 @@ internal class ViewSnapshotter(
         /** Container holding Views placed inside Compose. It is a Compose internal class, so it is recognized by name. */
         const val INTEROP_CONTAINER = "androidx.compose.ui.platform.AndroidViewsHandler"
     }
+}
+
+/**
+ * A View that draws Compose, met while copying the View tree.
+ *
+ * @property number its number in [ViewKeys]
+ * @property window index of its window in the capture, set once its window is done
+ */
+internal class ComposeViewRef(val view: View, val number: Int, val screenLeft: Int, val screenTop: Int) {
+    var window: Int = -1
 }
 
 /**

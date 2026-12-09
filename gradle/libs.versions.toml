@@ -25,6 +25,8 @@ protobuf-plugin = "0.10.0"
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 androidx-compose-ui-min = { module = "androidx.compose.ui:ui", version.ref = "androidx-compose-ui-min" }
+# Compose runtime at the same minimum version, for SDK tests that walk fake compositions.
+androidx-compose-runtime-min = { module = "androidx.compose.runtime:runtime", version.ref = "androidx-compose-ui-min" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 compose-ui-tooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.ref = "compose-multiplatform" }
 androidx-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }

@@ -16,6 +16,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
 import hyunh.artemis.core.WindowCapture
@@ -53,6 +54,8 @@ import kotlin.time.Duration.Companion.seconds
 internal class AndroidLayoutCapturer(
     private val log: ArtemisLog,
     private val packageName: String,
+    /** Whether the Host has turned Composition tree recording on. */
+    private val recorder: CompositionRecorder = CompositionRecorder.Unsupported,
 ) : LayoutCapturer {
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val sdkInt = Build.VERSION.SDK_INT
@@ -60,6 +63,9 @@ internal class AndroidLayoutCapturer(
     /** Main thread only. */
     private val viewKeys = ViewKeys()
     private val surfaceSizes = SurfaceSizes()
+
+    /** Capture thread only. Captures run one at a time. */
+    private val sourceInfo = SourceInfoCache()
 
     override suspend fun capture(options: CaptureOptions): CapturedLayout {
         val started = System.nanoTime()
@@ -106,20 +112,50 @@ internal class AndroidLayoutCapturer(
         }
 
         val assembler = TreeAssembler()
+        val compositions = pass.compositions
+        val composableBudget = NodeBudget(MAX_COMPOSABLES)
+        val composables = ComposableAssembler(sourceInfo, composableBudget, assembler::nextId)
+        val assembleStarted = System.nanoTime()
+        var composableFailure: Throwable? = null
         val windows = pass.windows.mapIndexed { index, window ->
-            WindowCapture(window.title, window.bounds, screenshots[index], assembler.assemble(window.root))
+            val nodes = assembler.assemble(window.root)
+            val drawn = compositions.compositionsIn(index)
+            val composableNodes = if (drawn.isEmpty()) {
+                emptyList()
+            } else {
+                try {
+                    composables.assemble(nodes, compositions.roots, drawn)
+                } catch (t: Throwable) {
+                    log.warn("Failed to build the Composition tree", t)
+                    composableFailure = t
+                    emptyList()
+                }
+            }
+            WindowCapture(window.title, window.bounds, screenshots[index], nodes, composableNodes)
         }
+        val assembleNanos = System.nanoTime() - assembleStarted
 
         val nodeCount = windows.sumOf { it.nodes.size }
+        val composableCount = windows.sumOf { it.composables.size }
         log.info(
             (if (options.live) "Layout capture (auto-refresh)" else "Layout capture") +
                 ": ${windows.size} windows, ${nodeCount} nodes, main thread ${mainTime.totalNanos.ms()}ms" +
                 " (${mainTime.slices} slices, longest ${mainTime.longestNanos.ms()}ms)" +
                 (if (drawNanos > 0) " + drawing ${drawNanos.ms()}ms" else "") +
+                (if (compositions.groups > 0) {
+                    ", composition ${compositions.compositions.size} compositions, ${compositions.groups} groups" +
+                        " (${compositions.retries} retries) → $composableCount composables in ${assembleNanos.ms()}ms"
+                } else {
+                    ""
+                }) +
                 ", total ${(System.nanoTime() - started).ms()}ms",
         )
-        val notes = pass.notes + screenshotNotes(sdkInt, unsupported, failed) + listOfNotNull(shots.note)
-        return CapturedLayout(pass.density, windows, notes)
+        val notes = pass.notes + screenshotNotes(sdkInt, unsupported, failed) + listOfNotNull(
+            shots.note,
+            composableBudget.note()?.let { "Composable 노드가 많아 ${MAX_COMPOSABLES}개에서 잘랐다. 나머지 Composable은 빠졌다" },
+            composableFailure?.let { "Composition 트리를 만들지 못했다: ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200) },
+        )
+        return CapturedLayout(pass.density, windows, notes, compositions.status)
     }
 
     /** How this capture takes screenshots. */
@@ -174,8 +210,17 @@ internal class AndroidLayoutCapturer(
         val drawnAt = roots.map { it.drawingTime }
         val budget = NodeBudget()
         val notes = LinkedHashSet<String>()
-        val snapshotter = ViewSnapshotter(budget, notes, checkpoint, viewKeys)
-        val trees = roots.mapNotNull { root -> snapshotter.snapshot(root)?.let { root to it } }
+        val composeViews = ArrayList<ComposeViewRef>()
+        val snapshotter = ViewSnapshotter(budget, notes, checkpoint, viewKeys, composeViews)
+        val trees = ArrayList<Pair<View, RawView>>()
+        for (root in roots) {
+            val tree = snapshotter.snapshot(root) ?: continue
+            for (i in composeViews.indices.reversed()) if (composeViews[i].window < 0) composeViews[i].window = trees.size else break
+            trees += root to tree
+        }
+        // Views met in a window that was cut by the node limit belong to no window and are left out.
+        composeViews.removeAll { it.window < 0 }
+        val compositions = readCompositions(composeViews, checkpoint, notes)
 
         // From here on it finishes within one slice. Screenshots start after all trees are read, so the windows are captured
         // at the same moment.
@@ -191,7 +236,20 @@ internal class AndroidLayoutCapturer(
         budget.note()?.let(notes::add)
         if (roots.indices.any { roots[it].drawingTime != drawnAt[it] }) notes += REDRAWN_NOTE
         val density = roots.firstOrNull()?.resources?.displayMetrics?.density ?: Resources.getSystem().displayMetrics.density
-        return MainPass(windows, density, notes.toList())
+        return MainPass(windows, density, notes.toList(), compositions)
+    }
+
+    /** Runs on the main thread. Never throws: the rest of the capture is sent even if the Composition tree fails. */
+    private suspend fun readCompositions(views: List<ComposeViewRef>, checkpoint: Checkpoint, notes: MutableCollection<String>): CompositionPass {
+        if (views.isEmpty()) return CompositionPass(CompositionStatus.NoCompose)
+        val recording = recorder.recording
+        return try {
+            snapshotCompositions(views, recording, checkpoint, notes)
+        } catch (t: Throwable) {
+            log.warn("Failed to read the Composition tree", t)
+            notes += "Composition 트리를 읽지 못했다: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
+            CompositionPass(if (recording) CompositionStatus.Recorded else CompositionStatus.Off)
+        }
     }
 
     private fun windowType(root: View): Int = (root.layoutParams as? WindowManager.LayoutParams)?.type ?: 0
@@ -382,7 +440,7 @@ internal class AndroidLayoutCapturer(
 
     private fun Long.ms(): String = "%.1f".format(this / 1_000_000.0)
 
-    private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>)
+    private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>, val compositions: CompositionPass)
 
     /** Main thread time: total across slices, the longest slice, and the slice count. */
     private class MainTime(val totalNanos: Long, val longestNanos: Long, val slices: Int)

@@ -14,6 +14,9 @@ import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.Artemis
 import hyunh.artemis.sdk.internal.layout.AndroidLayoutCapturer
 import hyunh.artemis.sdk.internal.layout.AndroidScreenWatcher
+import hyunh.artemis.sdk.internal.layout.ComposeRecordingSwitch
+import hyunh.artemis.sdk.internal.layout.CompositionRecording
+import hyunh.artemis.sdk.internal.layout.FileRecordingMarker
 
 /**
  * Provider that starts the SDK when the app starts. Not a class the user's app uses directly.
@@ -26,6 +29,9 @@ class ArtemisInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         runSafely(AndroidLog, "Starting Artemis") {
             val context = checkNotNull(context).let { it.applicationContext ?: it }
+            // Before the first screen is created, so a restart the Host asked for records from the first screen.
+            val recording = CompositionRecording(ComposeRecordingSwitch(), FileRecordingMarker(context), AndroidLog)
+                .also { it.startFromMarker() }
             ArtemisServer(
                 // The Host connects with `adb forward tcp:0 localabstract:<name>`. The name differs per user profile.
                 binder = LocalSocketBinder(SocketName.forUid(context.packageName, Process.myUid()).value),
@@ -33,9 +39,10 @@ class ArtemisInitProvider : ContentProvider() {
                 codec = ProtobufMessageCodec,
                 log = AndroidLog,
                 collector = Artemis.collector,
-                layout = AndroidLayoutCapturer(AndroidLog, context.packageName),
+                layout = AndroidLayoutCapturer(AndroidLog, context.packageName, recording),
                 settings = Artemis.settings,
                 watcher = AndroidScreenWatcher(),
+                recorder = recording,
             ).start()
         }
         return true

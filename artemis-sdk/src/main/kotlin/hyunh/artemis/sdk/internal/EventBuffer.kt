@@ -15,8 +15,8 @@ import kotlinx.coroutines.channels.SendChannel
  * - Over the count, the oldest unsent **request event** is dropped along with that request's end event. If the end
  *   event has not arrived yet, it is dropped when it arrives. If only end events are left in the queue, the oldest one
  *   is dropped then
- * - **Layout capture replies are never dropped.** The Host is waiting for them, and since only one capture runs at a
- *   time there are at most one or two in the queue. Screenshot sizes count toward the total body size but are not
+ * - **Layout capture replies are never dropped**, nor replies to Composition tree recording requests. The Host is
+ *   waiting for them, and since only one capture runs at a time there are at most one or two in the queue. Screenshot sizes count toward the total body size but are not
  *   stripped; network bodies are stripped instead to make room
  *
  * Keeps memory from growing without bound even when the Host is slow or stalled and sending falls behind. [offer] is
@@ -126,7 +126,8 @@ internal class EventBuffer(
         }
     }
 
-    private fun isLayoutReply(event: Message) = event is Message.LayoutCapture || event is Message.LayoutCaptureFailed
+    private fun isLayoutReply(event: Message) =
+        event is Message.LayoutCapture || event is Message.LayoutCaptureFailed || event is Message.CompositionRecordingState
 
     /** Size of the large data an event carries: network bodies and layout capture screenshots. */
     private fun bodySizeOf(event: Message): Long = when (event) {

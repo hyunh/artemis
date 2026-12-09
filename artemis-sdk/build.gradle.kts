@@ -30,6 +30,10 @@ android {
             // verification command, which must decide without a device.
             val deviceProbe = providers.gradleProperty("artemis.device").getOrElse("false")
             it.systemProperty("artemis.device", deviceProbe)
+            // Whether the probe also turns on and reads the Composition tree (restarting the app on the way).
+            it.systemProperty("artemis.device.composition", providers.gradleProperty("artemis.device.composition").getOrElse("false"))
+            // Texts of the elements the probe taps, in turn, before capturing (to open other screens).
+            it.systemProperty("artemis.device.tap", providers.gradleProperty("artemis.device.tap").getOrElse(""))
             // Where real-device probe results (screenshots, etc.) are written.
             it.systemProperty("artemis.device.out", layout.buildDirectory.dir("layout-probe").get().asFile.path)
             // Device state is not captured as an input, so previous results are not reused when probing.
@@ -61,6 +65,8 @@ dependencies {
     // In Android modules kotlin-test resolves to the default variant without a framework, so kotlin-test-junit is
     // specified directly. JUnit4 comes along with it.
     testImplementation(libs.kotlin.test.junit)
+    // Tests walk fake compositions through the tooling interfaces of the minimum supported Compose runtime.
+    testImplementation(libs.androidx.compose.runtime.min)
     // Checks that the interceptor compiled against the minimum version works with the latest OkHttp.
     testImplementation(libs.okhttp.latest)
     testImplementation(libs.okhttp.mockwebserver.latest)

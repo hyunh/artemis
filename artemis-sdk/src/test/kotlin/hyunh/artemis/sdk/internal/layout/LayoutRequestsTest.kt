@@ -1,5 +1,6 @@
 package hyunh.artemis.sdk.internal.layout
 
+import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.Rect
@@ -33,7 +34,7 @@ class LayoutRequestsTest {
 
         requests.submit(Message.LayoutCaptureRequest(7))
 
-        assertEquals(Message.LayoutCapture(7, 1234L, 2.75f, listOf(window), listOf("note")), sent.receive())
+        assertEquals(Message.LayoutCapture(7, 1234L, 2.75f, listOf(window), listOf("note"), composition = CompositionStatus.Off), sent.receive())
         worker.cancelAndJoin()
     }
 
