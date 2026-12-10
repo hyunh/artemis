@@ -3,6 +3,7 @@ import com.google.protobuf.gradle.id
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.protobuf)
+    alias(libs.plugins.maven.publish)
 }
 
 // A pure JVM module. The lite runtime and generated code work unchanged on Android, so

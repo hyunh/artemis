@@ -11,6 +11,56 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.protobuf) apply false
+    alias(libs.plugins.maven.publish) apply false
+}
+
+/**
+ * Shared settings for the modules published to Maven Central (artemis-core, artemis-proto, artemis-sdk,
+ * artemis-sdk-noop). Coordinates and POM metadata come from gradle.properties.
+ *
+ * - They are compiled with the language and API version of the lowest supported user Kotlin and declare that
+ *   kotlin-stdlib, so a user app on a supported Kotlin can compile against them and keeps its own kotlin-stdlib.
+ * - Uploading to Maven Central is done by hand (`publishToMavenCentral`). Publications are signed only when a signing
+ *   key is configured, so they can be published to the local `staging` repository without one to inspect them.
+ */
+subprojects {
+    pluginManager.withPlugin("com.vanniktech.maven.publish") {
+        val consumerKotlin = libs.versions.kotlin.consumer.min.get()
+        val consumerLanguage = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion(consumerKotlin.substringBeforeLast('.'))
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+            compilerOptions {
+                languageVersion.set(consumerLanguage)
+                apiVersion.set(consumerLanguage)
+            }
+        }
+        extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension>("kotlin") {
+            coreLibrariesVersion = consumerKotlin
+        }
+
+        extensions.configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
+            publishToMavenCentral()
+            if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+            // Android libraries publish only the release variant. The javadoc jar is empty: the Dokka run built into AGP
+            // fails on sealed classes ("PermittedSubclasses requires ASM9"), and Maven Central accepts an empty one.
+            pluginManager.withPlugin("com.android.library") {
+                configure(
+                    com.vanniktech.maven.publish.AndroidSingleVariantLibrary(
+                        com.vanniktech.maven.publish.JavadocJar.Empty(),
+                        com.vanniktech.maven.publish.SourcesJar.Sources(),
+                        "release",
+                    ),
+                )
+            }
+        }
+        extensions.configure<PublishingExtension> {
+            repositories {
+                maven {
+                    name = "staging"
+                    url = uri(rootProject.layout.buildDirectory.dir("staging-repo"))
+                }
+            }
+        }
+    }
 }
 
 // Print the names, assertion messages and stack traces of failed tests to the console, so the cause of a failure can

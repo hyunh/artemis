@@ -10,6 +10,10 @@ androidx-lifecycle = "2.11.0"
 androidx-compose-ui-min = "1.6.0"
 compose-multiplatform = "1.12.1"
 kotlin = "2.4.20"
+# Lowest Kotlin a user app may use. The published modules are compiled with this language and API version and declare this
+# kotlin-stdlib, so they do not raise the app's kotlin-stdlib. The compiler reads metadata one version ahead, so apps on
+# the version below this one cannot compile against them.
+kotlin-consumer-min = "2.2.0"
 kotlinx-coroutines = "1.11.0"
 ktor = "3.6.2"
 # OkHttp the SDK compiles against. It is compileOnly, so the user app's OkHttp is used as is. Also the minimum supported
@@ -18,6 +22,7 @@ okhttp-min = "4.12.0"
 # Version used to test that the SDK compiled against 4.x also works with the latest OkHttp.
 okhttp-latest = "5.5.1"
 material3 = "1.12.0-alpha03"
+maven-publish = "0.37.0"
 protobuf = "4.36.2"
 protobuf-plugin = "0.10.0"
 
@@ -58,4 +63,5 @@ compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-m
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }

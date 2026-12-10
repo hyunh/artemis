@@ -2,6 +2,7 @@ package hyunh.artemis.sdk
 
 import hyunh.artemis.sdk.internal.AndroidLog
 import hyunh.artemis.sdk.internal.EventCollector
+import hyunh.artemis.sdk.internal.SDK_VERSION
 import hyunh.artemis.sdk.internal.SettingsStore
 
 /**
@@ -20,7 +21,7 @@ object Artemis {
      * Not `const`: a constant would be inlined into the app at compile time and could disagree with the SDK actually
      * bundled.
      */
-    val VERSION: String = "0.1.0"
+    val VERSION: String = SDK_VERSION
 
     /**
      * Whether this build contains a working Artemis. `true` in this SDK, `false` in the release no-op.

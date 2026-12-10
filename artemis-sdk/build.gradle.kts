@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.maven.publish)
 }
 
 android {
@@ -8,6 +9,11 @@ android {
 
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
+        // AGP defaults this to our compileSdk, which would force user apps onto the same compileSdk. The public API uses
+        // no Android types, so require nothing beyond minSdk.
+        aarMetadata {
+            minCompileSdk = libs.versions.android.minSdk.get().toInt()
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -74,4 +80,38 @@ dependencies {
     // End-to-end tests: attach the real Host connection loop (ConnectionController, TcpConnector) to the SDK server.
     // The SDK server is internal to this module, so the tests live here.
     testImplementation(project(":desktopApp"))
+}
+
+/** Generates the SDK version constant from VERSION_NAME in gradle.properties, so the version is written in one place. */
+abstract class GenerateSdkVersion : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val file = outputDir.get().file("hyunh/artemis/sdk/internal/Version.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |// Generated from VERSION_NAME in gradle.properties. Do not edit.
+            |package hyunh.artemis.sdk.internal
+            |
+            |internal const val SDK_VERSION = "${version.get()}"
+            |""".trimMargin(),
+        )
+    }
+}
+
+val generateSdkVersion by tasks.registering(GenerateSdkVersion::class) {
+    version.set(providers.gradleProperty("VERSION_NAME"))
+    outputDir.set(layout.buildDirectory.dir("generated/source/sdkVersion"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSdkVersion, GenerateSdkVersion::outputDir)
+    }
 }
