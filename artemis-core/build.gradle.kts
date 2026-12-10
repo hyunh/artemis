@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.maven.publish)
 }
 
 // Protocol logic shared by the SDK (Android) and the Host (JVM): framing, domain messages, handshake/heartbeat
@@ -21,7 +22,10 @@ kotlin {
         commonMain.dependencies {
             // `api` because the only stream types the transport layer sees (ByteReadChannel/ByteWriteChannel) are
             // public API.
-            api(libs.ktor.io)
+            // ktor-io declares slf4j-api but none of its classes refer to it. Excluded so it is not pulled into user apps.
+            api(libs.ktor.io.get().toString()) {
+                exclude(group = "org.slf4j", module = "slf4j-api")
+            }
             api(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {

@@ -1,5 +1,7 @@
 package hyunh.artemis.sdk
 
+import hyunh.artemis.sdk.noop.SDK_VERSION
+
 /**
  * No-op implementation of the Artemis SDK entry point, for release builds.
  *
@@ -8,7 +10,7 @@ package hyunh.artemis.sdk
  */
 object Artemis {
     /** Version of the bundled Artemis artifact. Same value as in the debug SDK. */
-    val VERSION: String = "0.1.0"
+    val VERSION: String = SDK_VERSION
 
     /** Always `false`, since this is the no-op. It is `true` in the debug SDK. */
     val isEnabled: Boolean = false

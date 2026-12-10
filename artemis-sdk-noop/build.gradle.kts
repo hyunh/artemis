@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.maven.publish)
 }
 
 // Artemis for release builds. Same public API as artemis-sdk, but does nothing.
@@ -11,6 +12,11 @@ android {
 
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
+        // AGP defaults this to our compileSdk, which would force user apps onto the same compileSdk. The public API uses
+        // no Android types, so require nothing beyond minSdk.
+        aarMetadata {
+            minCompileSdk = libs.versions.android.minSdk.get().toInt()
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,6 +37,43 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.okhttp.latest)
     testImplementation(libs.okhttp.mockwebserver.latest)
+}
+
+/**
+ * Generates the SDK version constant from VERSION_NAME in gradle.properties, so the version is written in one place and
+ * matches artemis-sdk. It goes in a subpackage so it is not part of the public API compared with the SDK.
+ */
+abstract class GenerateSdkVersion : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val file = outputDir.get().file("hyunh/artemis/sdk/noop/Version.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |// Generated from VERSION_NAME in gradle.properties. Do not edit.
+            |package hyunh.artemis.sdk.noop
+            |
+            |internal const val SDK_VERSION = "${version.get()}"
+            |""".trimMargin(),
+        )
+    }
+}
+
+val generateSdkVersion by tasks.registering(GenerateSdkVersion::class) {
+    version.set(providers.gradleProperty("VERSION_NAME"))
+    outputDir.set(layout.buildDirectory.dir("generated/source/sdkVersion"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSdkVersion, GenerateSdkVersion::outputDir)
+    }
 }
 
 /**

@@ -26,9 +26,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
-/** The Host's own version, reported to the SDK during the handshake. */
-const val HOST_VERSION = "0.1.0"
-
 fun main() {
     val connector = TcpConnector()
     val locator = AdbLocator.system()

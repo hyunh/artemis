@@ -1,0 +1,51 @@
+# Builds the Host installers on each OS when a release tag (v1.2.3) is pushed, and attaches them to a draft GitHub
+# Release. Verification is not done here: `./gradlew check` runs locally before every commit. Maven Central uploads are
+# also done locally, not here.
+name: Release Host
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Runs the Gradle launcher. The daemon JDK (21) is provisioned by Gradle itself.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check that the tag matches VERSION_NAME
+        shell: bash
+        run: |
+          version=$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION_NAME=$version in gradle.properties"
+            exit 1
+          fi
+
+      # The runner images provide the Android SDK (ANDROID_HOME) that configuring the Android modules needs.
+      - name: Build the installer
+        shell: bash
+        run: ./gradlew desktopApp:packageDistributionForCurrentOS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            desktopApp/build/compose/binaries/main/dmg/*.dmg
+            desktopApp/build/compose/binaries/main/msi/*.msi
+            desktopApp/build/compose/binaries/main/deb/*.deb
