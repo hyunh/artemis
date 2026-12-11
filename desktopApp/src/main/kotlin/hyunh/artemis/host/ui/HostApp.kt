@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -88,9 +89,9 @@ enum class Feature {
 }
 
 /**
- * The left menu holds the connection state, the device/app info and the feature list, so they are always visible. The
- * selected feature fills the rest: its main screen in the middle and the details of what is selected on the right.
- * Until the first connection, the network feature shows connection guidance instead.
+ * The left menu holds the connection state, why it is not connected and what to do, the device/app info and the
+ * feature list, so they are always visible whichever feature is shown. The selected feature fills the rest: its main
+ * screen in the middle and the details of what is selected on the right.
  */
 @Composable
 fun HostScreen(
@@ -161,22 +162,12 @@ private fun HostLayout(
         },
         modifier = Modifier.fillMaxSize(),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            when (feature) {
-                Feature.Network -> if (showsNetworkScreen(state, entries.isNotEmpty())) {
-                    ProblemBanner(state)
-                    NetworkScreen(entries, onClear, Modifier.fillMaxSize(), panes)
-                } else {
-                    StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
-                }
-                Feature.Layout -> {
-                    ProblemBanner(state)
-                    LayoutScreen(
-                        layout, captureTimeout, onCapture, Modifier.fillMaxSize(),
-                        onAutoRefreshChange, onCompositionChange, onRestartApp, panes,
-                    )
-                }
-            }
+        when (feature) {
+            Feature.Network -> NetworkScreen(entries, onClear, Modifier.fillMaxSize(), panes)
+            Feature.Layout -> LayoutScreen(
+                layout, captureTimeout, onCapture, Modifier.fillMaxSize(),
+                onAutoRefreshChange, onCompositionChange, onRestartApp, panes,
+            )
         }
     }
 }
@@ -245,6 +236,7 @@ private fun ConnectionInfo(
 ) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatusIndicator(state)
+        ConnectionGuide(state)
         DeviceSelector(devices, target, onSelectDevice)
         AppSelector(state, apps, targetApp, onSelectApp)
     }
@@ -354,30 +346,30 @@ private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetAp
     }
 }
 
+/**
+ * While not connected, why and what to do, right under the connection state. Shown the same way for every feature, so
+ * the features need not show it themselves.
+ */
 @Composable
-private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
-    val strings = LocalStrings.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val message = state.problem?.let(strings::problem)
-        if (message == null) {
-            Text(strings.searchingForDevices, style = MaterialTheme.typography.titleLarge)
-        } else {
-            Text(message.cause, style = MaterialTheme.typography.titleLarge)
-            Text(message.action, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-/** A banner above the feature screen telling the cause and next step while not connected. */
-@Composable
-private fun ProblemBanner(state: ConnectionState) {
+private fun ConnectionGuide(state: ConnectionState) {
     if (state is ConnectionState.Connected) return
     val strings = LocalStrings.current
     val message = state.problem?.let(strings::problem)
-    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            message?.let { "${it.cause} ${it.action}" } ?: strings.searchingForDevices,
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+    if (message == null) {
+        Text(strings.searchingForDevices, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionContainer {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    message.cause,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(message.action, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
     }
 }
