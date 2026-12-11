@@ -1,0 +1,132 @@
+package hyunh.artemis.host.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.use
+import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.HttpBody
+import hyunh.artemis.core.HttpHeader
+import hyunh.artemis.core.SocketName
+import hyunh.artemis.host.adb.Device
+import hyunh.artemis.host.adb.DeviceState
+import hyunh.artemis.host.connection.ConnectionProblem
+import hyunh.artemis.host.connection.ConnectionState
+import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.network.CapturedBody
+import hyunh.artemis.host.network.NetworkEntry
+import hyunh.artemis.host.network.Outcome
+import kotlin.test.Test
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Actually draws the main layout (left menu, main screen, details panel) into an offscreen scene to check for errors that
+ * only show up when drawing. Screen content is not compared pixel by pixel.
+ */
+class HostRenderTest {
+    private val phone = Device("emulator-5554", DeviceState.Online, "Pixel")
+    private val tablet = Device("R5CT1234", DeviceState.Unauthorized, "Galaxy Tab")
+    private val app = AppInfo("com.example.app", "1.0", 1, "1.0.0")
+
+    private fun entries() = List(30) { i ->
+        val json = """{"id":$i,"items":[1,2,3]}""".encodeToByteArray()
+        NetworkEntry(
+            key = i.toLong(),
+            requestId = i.toLong(),
+            startTimeMs = 1_000L * i,
+            method = if (i % 2 == 0) "GET" else "POST",
+            url = "https://api.example.com/items/$i?query=" + "x".repeat(i * 10),
+            requestHeaders = listOf(HttpHeader("Authorization", "****", masked = true)),
+            requestBody = null,
+            outcome = when (i % 4) {
+                0 -> Outcome.Completed(200, listOf(HttpHeader("Content-Type", "application/json")), CapturedBody.of(HttpBody(json, json.size.toLong(), false)), 120)
+                1 -> Outcome.Failed("SocketTimeoutException: timeout", 10_000)
+                2 -> Outcome.Pending
+                else -> Outcome.Interrupted
+            },
+        )
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun ImageComposeScene.click(x: Float, y: Float) {
+        sendPointerEvent(PointerEventType.Press, Offset(x, y))
+        sendPointerEvent(PointerEventType.Release, Offset(x, y))
+        render()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun ImageComposeScene.drag(fromX: Float, toX: Float, y: Float) {
+        sendPointerEvent(PointerEventType.Press, Offset(fromX, y))
+        for (step in 1..5) sendPointerEvent(PointerEventType.Move, Offset(fromX + (toX - fromX) * step / 5, y))
+        sendPointerEvent(PointerEventType.Release, Offset(toX, y))
+        render()
+    }
+
+    @Test
+    fun `FR-GUI-01 FR-GUI-02 FR-NET-10 the main layout draws the left menu, the request list and the details panel, and panels resize`() {
+        val entries = entries()
+        for ((width, height) in listOf(1440 to 860, 700 to 500)) {
+            ImageComposeScene(width = width, height = height).use { scene ->
+                scene.setContent {
+                    MaterialTheme {
+                        HostScreen(
+                            state = ConnectionState.Connected(phone, app),
+                            devices = listOf(phone, tablet),
+                            target = phone,
+                            entries = entries,
+                            layout = LayoutState(),
+                            captureTimeout = 5.seconds,
+                            onSelectDevice = {},
+                            onClear = {},
+                            onCapture = {},
+                            apps = listOf(SocketName("com.example.app", 0), SocketName("com.example.app", 95)),
+                            targetApp = SocketName("com.example.app", 0),
+                        )
+                    }
+                }
+                scene.render()
+                // Pick rows in the list so the details panel shows a request.
+                for (y in listOf(140f, 170f, 200f, 230f)) scene.click(width / 2f, y)
+                // Drag the border of the left menu and the details panel both ways, past their limits too.
+                scene.drag(232f, 600f, 400f)
+                scene.drag(400f, 0f, 400f)
+                scene.drag(width - 382f, 0f, 400f)
+                scene.drag(300f, width.toFloat(), 400f)
+                // Open the device menu and switch to the layout feature in the left menu.
+                scene.click(100f, 70f)
+                scene.click(100f, 300f)
+                scene.click(100f, 350f)
+            }
+        }
+    }
+
+    @Test
+    fun `FR-GUI-02 NFR-USE-02 the main layout draws connection guidance before the first connection`() {
+        for (state in listOf(
+            ConnectionState.Waiting(null),
+            ConnectionState.Waiting(ConnectionProblem.DeviceSelectionRequired),
+            ConnectionState.Reconnecting(phone, app, ConnectionProblem.HeartbeatTimeout),
+        )) {
+            ImageComposeScene(width = 1200, height = 700).use { scene ->
+                scene.setContent {
+                    MaterialTheme {
+                        HostScreen(
+                            state = state,
+                            devices = emptyList(),
+                            target = null,
+                            entries = emptyList(),
+                            layout = LayoutState(),
+                            captureTimeout = 5.seconds,
+                            onSelectDevice = {},
+                            onClear = {},
+                            onCapture = {},
+                        )
+                    }
+                }
+                scene.render()
+            }
+        }
+    }
+}

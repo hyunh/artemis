@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,9 +63,9 @@ private val SIZE_WIDTH = 72.dp
 
 private class FilteredList(val entries: List<NetworkEntry>, val methods: List<String>)
 
-/** Filter bar, request list and the details of the selected request. */
+/** Filter bar and request list in the middle, and the details of the selected request on the right. */
 @Composable
-fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Modifier = Modifier) {
+fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Modifier = Modifier, panes: PaneWidths = remember { PaneWidths() }) {
     var filter by remember { mutableStateOf(NetworkFilter()) }
     var selectedKey by remember { mutableStateOf<Long?>(null) }
 
@@ -85,25 +84,33 @@ fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Mo
         entries.getOrNull(entries.binarySearchBy(key) { it.key })
     }
 
-    Column(modifier) {
-        FilterBar(filter, filtered.methods, countText(filtered.entries.size, entries.size, filter.isActive), { filter = it }, onClear)
-        HorizontalDivider()
-        Row(Modifier.fillMaxSize()) {
+    DetailSplit(
+        panes = panes,
+        modifier = modifier,
+        detail = {
+            if (selected != null) {
+                RequestDetail(selected, onClose = { selectedKey = null }, Modifier.fillMaxSize())
+            } else {
+                DetailPlaceholder(NO_REQUEST_SELECTED_TEXT)
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            FilterBar(filter, filtered.methods, countText(filtered.entries.size, entries.size, filter.isActive), { filter = it }, onClear)
+            HorizontalDivider()
             RequestList(
                 entries = filtered.entries,
                 selectedKey = selected?.key,
                 emptyText = if (entries.isEmpty()) "아직 받은 요청이 없습니다." else "필터에 맞는 요청이 없습니다.",
                 onSelect = { selectedKey = it },
-                // Make the list slightly wider than the details so URLs are not cut off.
-                modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                modifier = Modifier.fillMaxSize(),
             )
-            if (selected != null) {
-                VerticalDivider()
-                RequestDetail(selected, onClose = { selectedKey = null }, Modifier.weight(1f).fillMaxHeight())
-            }
         }
     }
 }
+
+/** Shown in the details panel while no request is selected. */
+const val NO_REQUEST_SELECTED_TEXT = "목록에서 요청을 고르면 헤더와 바디를 여기에 보여줍니다."
 
 @Composable
 private fun FilterBar(

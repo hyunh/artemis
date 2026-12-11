@@ -9,18 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,8 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
@@ -79,8 +82,9 @@ enum class Feature(val label: String) {
 }
 
 /**
- * The connection state and device/app info are always visible in the top bar. Tabs below it choose the feature area.
- * Until the first connection, the network screen shows connection guidance instead.
+ * The left menu holds the connection state, the device/app info and the feature list, so they are always visible. The
+ * selected feature fills the rest: its main screen in the middle and the details of what is selected on the right.
+ * Until the first connection, the network feature shows connection guidance instead.
  */
 @Composable
 fun HostScreen(
@@ -103,54 +107,78 @@ fun HostScreen(
     onRestartApp: () -> Unit = {},
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
+    val panes = remember { PaneWidths() }
     // Auto-refresh runs only while the layout screen is showing.
     LaunchedEffect(feature) { onLayoutVisible(feature == Feature.Layout) }
-    Column(Modifier.fillMaxSize()) {
-        StatusBar(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
-        HorizontalDivider()
-        FeatureTabs(feature, onSelect = { feature = it })
-        HorizontalDivider()
-        when (feature) {
-            Feature.Network -> if (showsNetworkScreen(state, entries.isNotEmpty())) {
-                ProblemBanner(state)
-                NetworkScreen(entries, onClear, Modifier.fillMaxSize())
-            } else {
-                StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+    SplitRow(
+        side = PanelSide.Start,
+        width = { panes.sidebar },
+        onWidthChange = { panes.sidebar = it },
+        limits = SIDEBAR_LIMITS,
+        panel = {
+            Sidebar(feature, { feature = it }) {
+                ConnectionInfo(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
             }
-            Feature.Layout -> {
-                ProblemBanner(state)
-                LayoutScreen(layout, captureTimeout, onCapture, Modifier.fillMaxSize(), onAutoRefreshChange, onCompositionChange, onRestartApp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeatureTabs(selected: Feature, onSelect: (Feature) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Feature.entries.forEach { feature ->
-            val active = feature == selected
-            Column(
-                Modifier.clickable { onSelect(feature) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    feature.label,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier.width(32.dp).height(2.dp)
-                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent),
-                )
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            when (feature) {
+                Feature.Network -> if (showsNetworkScreen(state, entries.isNotEmpty())) {
+                    ProblemBanner(state)
+                    NetworkScreen(entries, onClear, Modifier.fillMaxSize(), panes)
+                } else {
+                    StatusDetail(state, Modifier.fillMaxSize().padding(32.dp))
+                }
+                Feature.Layout -> {
+                    ProblemBanner(state)
+                    LayoutScreen(
+                        layout, captureTimeout, onCapture, Modifier.fillMaxSize(),
+                        onAutoRefreshChange, onCompositionChange, onRestartApp, panes,
+                    )
+                }
             }
         }
     }
 }
 
+/** The left menu: [connection] on top and the feature list below it. */
 @Composable
-private fun StatusBar(
+private fun Sidebar(selected: Feature, onSelect: (Feature) -> Unit, connection: @Composable () -> Unit) {
+    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            connection()
+            HorizontalDivider()
+            Text(
+                "기능",
+                Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Feature.entries.forEach { feature -> FeatureItem(feature, feature == selected) { onSelect(feature) } }
+        }
+    }
+}
+
+@Composable
+private fun FeatureItem(feature: Feature, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        feature.label,
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+/** The connection state, and the device and app it is about. Each is a menu when there is something to choose from. */
+@Composable
+private fun ConnectionInfo(
     state: ConnectionState,
     devices: List<Device>,
     target: Device?,
@@ -159,16 +187,10 @@ private fun StatusBar(
     targetApp: SocketName?,
     onSelectApp: (SocketName) -> Unit,
 ) {
-    Surface(tonalElevation = 2.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            StatusIndicator(state)
-            DeviceSelector(devices, target, onSelectDevice)
-            AppSelector(state, apps, targetApp, onSelectApp)
-        }
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatusIndicator(state)
+        DeviceSelector(devices, target, onSelectDevice)
+        AppSelector(state, apps, targetApp, onSelectApp)
     }
 }
 
@@ -187,30 +209,59 @@ private fun StatusIndicator(state: ConnectionState) {
     }
 }
 
+/** A field name above its value in the left menu. */
+@Composable
+private fun Field(name: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
+/** A value that opens a menu of [options] when clicked. */
+@Composable
+private fun <T> Picker(current: String, options: List<T>, label: (T) -> String, onSelect: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { expanded = true }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                current,
+                Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text("▾", color = MaterialTheme.colorScheme.primary)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevice: (String) -> Unit) {
     val current = target?.displayName ?: if (devices.isNotEmpty()) "기기 선택" else "기기 없음"
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("기기", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
+    Field("기기") {
         if (showsDevicePicker(devices)) {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                TextButton(onClick = { expanded = true }) { Text("$current ▾") }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    devices.forEach { device ->
-                        DropdownMenuItem(
-                            text = { Text(device.menuLabel) },
-                            onClick = {
-                                expanded = false
-                                onSelectDevice(device.serial)
-                            },
-                        )
-                    }
-                }
-            }
+            Picker(current, devices, { it.menuLabel }) { onSelectDevice(it.serial) }
         } else {
-            Text(current)
+            Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -218,39 +269,28 @@ private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevic
 /**
  * The target app and its info. If the device has apps embedding the SDK, one can be picked from a list. The list shows
  * the package name and user ID read from the socket name. The version is only known after connecting, so the version of
- * the connected or last connected app is appended.
+ * the connected or last connected app is shown below it.
  */
 @Composable
 private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetApp: SocketName?, onSelectApp: (SocketName) -> Unit) {
     val app = state.app
     val dimmed = state !is ConnectionState.Connected
     val dimColor = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("앱", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        if (showsAppPicker(apps)) {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                TextButton(onClick = { expanded = true }) { Text("${targetApp?.label ?: "앱 선택"} ▾") }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    apps.forEach { candidate ->
-                        DropdownMenuItem(
-                            text = { Text(candidate.label) },
-                            onClick = {
-                                expanded = false
-                                onSelectApp(candidate)
-                            },
-                        )
-                    }
-                }
-            }
-            app?.takeIf { it.packageName == targetApp?.packageName }?.let {
-                Text("${it.versionText} · SDK ${it.sdkVersion}", color = dimColor)
-            }
+    Field("앱") {
+        val info = if (showsAppPicker(apps)) {
+            Picker(targetApp?.label ?: "앱 선택", apps, { it.label }, onSelectApp)
+            app?.takeIf { it.packageName == targetApp?.packageName }
         } else {
+            Text(app?.packageName ?: "—", color = dimColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            app
+        }
+        info?.let {
             Text(
-                text = app?.let { "${it.packageName} · ${it.versionText} · SDK ${it.sdkVersion}" } ?: "—",
+                "${it.versionText} · SDK ${it.sdkVersion}",
                 color = dimColor,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -269,7 +309,7 @@ private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
     }
 }
 
-/** A banner above the network screen telling the cause and next step while not connected. */
+/** A banner above the feature screen telling the cause and next step while not connected. */
 @Composable
 private fun ProblemBanner(state: ConnectionState) {
     if (state is ConnectionState.Connected) return
