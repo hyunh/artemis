@@ -1,12 +1,7 @@
 package hyunh.artemis.host.ui
 
-import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
-import hyunh.artemis.host.adb.Device
-import hyunh.artemis.host.adb.DeviceState
-import hyunh.artemis.host.connection.ConnectionProblem
-import hyunh.artemis.host.connection.ConnectionState
 import hyunh.artemis.host.network.BodyContent
 import hyunh.artemis.host.network.CapturedBody
 import hyunh.artemis.host.network.bodyContent
@@ -17,7 +12,6 @@ import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -119,17 +113,6 @@ class NetworkTextTest {
         assertContains(en.bodyNotes(captured(5).discard(), BodyContent.Discarded, null).last(), "memory limit")
         assertContains(en.bodyNotes(captured(5), BodyContent.Text("{", TextKind.InvalidJson), null).last(), "Not valid JSON")
         assertContains(en.bodyNotes(captured(5), BodyContent.Text("[", TextKind.UnformattedJson), null).last(), "too complex")
-    }
-
-    @Test
-    fun `FR-NET-07 FR-GUI-02 shows the network screen once connected or when there is a list, and connection guidance before that`() {
-        val device = Device("emulator-5554", DeviceState.Online, "Pixel")
-        val app = AppInfo("com.example.app", "1.0", 1, "0.1.0")
-        val waiting = ConnectionState.Waiting(ConnectionProblem.NoDevice)
-        assertFalse(showsNetworkScreen(waiting, hasEntries = false))
-        assertTrue(showsNetworkScreen(waiting, hasEntries = true))
-        assertTrue(showsNetworkScreen(ConnectionState.Connected(device, app), hasEntries = false))
-        assertTrue(showsNetworkScreen(ConnectionState.Reconnecting(device, app, ConnectionProblem.AppNotRunning), hasEntries = false))
     }
 
     @Test

@@ -1,7 +1,6 @@
 package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.HttpBody
-import hyunh.artemis.host.connection.ConnectionState
 import hyunh.artemis.host.network.BodyContent
 import hyunh.artemis.host.network.CapturedBody
 import hyunh.artemis.host.network.NetworkEntry
@@ -102,10 +101,4 @@ fun Strings.bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: Strin
         }
     }
 }
-
-/**
- * Whether the main body shows the network screen. If never connected yet and there is no list to show, connection
- * guidance is shown instead.
- */
-fun showsNetworkScreen(state: ConnectionState, hasEntries: Boolean): Boolean = hasEntries || state.app != null
 
