@@ -111,7 +111,7 @@ class HostSession(
         val hello = when (val message = reply.message) {
             null -> return@guarded SessionEnd.AppNotRunning
             is Message.AppHello -> message
-            else -> return@guarded SessionEnd.ProtocolError("AppHello 대신 ${message::class.simpleName}을(를) 받았다")
+            else -> return@guarded SessionEnd.ProtocolError("Received ${message::class.simpleName} instead of AppHello")
         }
         if (hello.protocolVersion != ArtemisProtocol.VERSION) {
             return@guarded SessionEnd.VersionMismatch(ArtemisProtocol.VERSION, hello.protocolVersion)
@@ -205,7 +205,7 @@ class AppSession(
         val hello = when (val message = first.message) {
             null -> return@guarded SessionEnd.Closed
             is Message.HostHello -> message
-            else -> return@guarded SessionEnd.ProtocolError("HostHello 대신 ${message::class.simpleName}을(를) 받았다")
+            else -> return@guarded SessionEnd.ProtocolError("Received ${message::class.simpleName} instead of HostHello")
         }
 
         // Send AppHello even if the versions differ, so the Host can show both versions to the user.
@@ -271,13 +271,13 @@ private class MessageIO(
         val frame = try {
             reader.read()
         } catch (e: FramingException) {
-            throw ProtocolViolation(e.message ?: "프레임 오류")
+            throw ProtocolViolation(e.message ?: "Frame error")
         } ?: return null
         return try {
             codec.decode(frame)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            throw ProtocolViolation("메시지를 해석할 수 없다: ${e.message}")
+            throw ProtocolViolation("Cannot decode message: ${e.message}")
         }
     }
 
@@ -294,7 +294,7 @@ private class MessageIO(
         // A message built by this side exceeding the limit is an internal error, not the peer leaving. Check before
         // writing so that it does not get mixed into the write-failure handling (PeerClosed) below.
         check(bytes.size <= Framing.MAX_FRAME_SIZE) {
-            "보낼 메시지가 프레임 상한을 넘는다: ${bytes.size}바이트 (상한 ${Framing.MAX_FRAME_SIZE})"
+            "Message to send exceeds the frame limit: ${bytes.size} bytes (limit ${Framing.MAX_FRAME_SIZE})"
         }
         try {
             writer.write(bytes)

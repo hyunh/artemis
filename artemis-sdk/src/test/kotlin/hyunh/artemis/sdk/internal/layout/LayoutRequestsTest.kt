@@ -146,7 +146,7 @@ class LayoutRequestsTest {
 
         val failed = sent.receive() as Message.LayoutCaptureFailed
         assertEquals(1, failed.requestId)
-        assertTrue("시간" in failed.reason || "초" in failed.reason, failed.reason)
+        assertTrue("seconds" in failed.reason, failed.reason)
         worker.cancelAndJoin()
     }
 

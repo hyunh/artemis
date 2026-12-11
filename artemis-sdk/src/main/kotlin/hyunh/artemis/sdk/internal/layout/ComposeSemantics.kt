@@ -166,7 +166,7 @@ internal object ComposeSemantics {
         }
         SemanticsAttributes(text, contentDescription, testTag, role, properties)
     } catch (t: Throwable) {
-        SemanticsAttributes(properties = listOf("Artemis" to "semantics를 읽지 못했다: ${t::class.java.simpleName}"))
+        SemanticsAttributes(properties = listOf("Artemis" to "could not read semantics: ${t::class.java.simpleName}"))
     }
 
     /** Actions (click, etc.) show only their label instead of the lambda. If reading one value fails, only that value is left out. */

@@ -50,7 +50,7 @@ import hyunh.artemis.host.network.mimeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class DetailTab(val label: String) { Request("요청"), Response("응답") }
+private enum class DetailTab { Request, Response }
 
 /** The body to draw for one side (request or response). */
 private class RenderedBody(val notes: List<String>, val lines: List<String>)
@@ -58,12 +58,13 @@ private class RenderedBody(val notes: List<String>, val lines: List<String>)
 /** Summary of the selected request, and all headers and bodies of the request and response. */
 @Composable
 fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     var tab by remember { mutableStateOf(DetailTab.Request) }
     Column(modifier) {
         Overview(entry, onClose)
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             DetailTab.entries.forEach { item ->
-                Tab(selected = item == tab, onClick = { tab = item }, text = { Text(item.label) })
+                Tab(selected = item == tab, onClick = { tab = item }, text = { Text(if (item == DetailTab.Request) strings.request else strings.response) })
             }
         }
         // Switching rows or tabs resets the scroll position and body state.
@@ -73,7 +74,7 @@ fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier =
                 DetailTab.Response -> when (val outcome = entry.outcome) {
                     is Outcome.Completed -> HeadersAndBody(outcome.headers, outcome.body)
                     else -> Text(
-                        "받은 응답이 없습니다.",
+                        strings.noResponse,
                         Modifier.padding(12.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -85,7 +86,8 @@ fun RequestDetail(entry: NetworkEntry, onClose: () -> Unit, modifier: Modifier =
 
 @Composable
 private fun Overview(entry: NetworkEntry, onClose: () -> Unit) {
-    val summary = remember(entry) { entry.summary() }
+    val strings = LocalStrings.current
+    val summary = remember(entry, strings) { entry.summary(strings) }
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
         // Cap the height so a very long URL or failure reason does not push the headers and body away.
         SelectionContainer(Modifier.weight(1f)) {
@@ -95,37 +97,38 @@ private fun Overview(entry: NetworkEntry, onClose: () -> Unit) {
             ) {
                 Text("${entry.method} ${entry.url}", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("상태 ${summary.status}", color = statusColor(entry.outcome))
-                    Text("시각 ${summary.time}")
-                    Text("소요 시간 ${summary.duration}")
-                    Text("응답 크기 ${summary.size}")
+                    Text("${strings.status} ${summary.status}", color = statusColor(entry.outcome))
+                    Text("${strings.time} ${summary.time}")
+                    Text("${strings.duration} ${summary.duration}")
+                    Text("${strings.responseSize} ${summary.size}")
                 }
-                entry.outcome.explanation?.let { Text(it) }
+                strings.explanation(entry.outcome)?.let { Text(it) }
             }
         }
-        TextButton(onClick = onClose) { Text("닫기") }
+        TextButton(onClick = onClose) { Text(strings.close) }
     }
 }
 
 @Composable
 private fun HeadersAndBody(headers: List<HttpHeader>, body: CapturedBody?) {
+    val strings = LocalStrings.current
     // Decode and format large bodies off the UI thread.
-    val rendered by produceState<RenderedBody?>(null, headers, body) {
-        value = withContext(Dispatchers.Default) { render(headers, body) }
+    val rendered by produceState<RenderedBody?>(null, headers, body, strings) {
+        value = withContext(Dispatchers.Default) { strings.render(headers, body) }
     }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         SelectionContainer {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                item { SectionTitle("헤더 (${headers.size})") }
+                item { SectionTitle(strings.headers(headers.size)) }
                 items(headers) { HeaderLine(it) }
                 item {
                     HorizontalDivider(Modifier.padding(top = 8.dp))
-                    SectionTitle("바디")
+                    SectionTitle(strings.body)
                 }
                 val current = rendered
                 if (current == null) {
-                    item { Note("불러오는 중…") }
+                    item { Note(strings.loading) }
                 } else {
                     items(current.notes) { Note(it) }
                     items(current.lines) { line ->
@@ -141,13 +144,13 @@ private fun HeadersAndBody(headers: List<HttpHeader>, body: CapturedBody?) {
     }
 }
 
-private fun render(headers: List<HttpHeader>, body: CapturedBody?): RenderedBody = try {
+private fun Strings.render(headers: List<HttpHeader>, body: CapturedBody?): RenderedBody = try {
     val content = bodyContent(body, headers)
     val lines = if (content is BodyContent.Text) displayLines(content.text) else emptyList()
     RenderedBody(bodyNotes(body, content, mimeType(headers)), lines)
 } catch (e: Exception) {
     // Keep a body that cannot be decoded from bringing down the Host.
-    RenderedBody(listOf("바디를 표시하지 못했습니다: $e"), emptyList())
+    RenderedBody(listOf(bodyNotShown(e.toString())), emptyList())
 }
 
 @Composable
@@ -171,7 +174,7 @@ private fun HeaderLine(header: HttpHeader) {
         Text(header.name, Modifier.width(160.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
         if (header.masked) {
             Text(
-                "가림",
+                LocalStrings.current.masked,
                 Modifier
                     .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp),

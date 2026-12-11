@@ -38,75 +38,80 @@ class StatusTextTest {
         ConnectionProblem.Unexpected("boom"),
     )
 
+    private val en = EnglishStrings
+
     @Test
     fun `FR-CON-06 the app list distinguishes user spaces of the same app and is selectable with at least one app`() {
-        assertEquals("com.example.app · 사용자 95", SocketName("com.example.app", 95).label)
+        assertEquals("com.example.app · user 95", en.app(SocketName("com.example.app", 95)))
         assertFalse(showsAppPicker(emptyList()))
         assertTrue(showsAppPicker(listOf(SocketName("com.example.app", 0))))
-        val missing = ConnectionProblem.SelectedAppMissing(SocketName("com.example.app", 95)).toMessage()
-        assertTrue("사용자 95" in missing.cause, missing.cause)
+        val missing = en.problem(ConnectionProblem.SelectedAppMissing(SocketName("com.example.app", 95)))
+        assertTrue("user 95" in missing.cause, missing.cause)
     }
 
     @Test
     fun `NFR-USE-02 an unresponsive app first explains it may be frozen in the background and what to do`() {
         for (problem in listOf(ConnectionProblem.HandshakeTimeout, ConnectionProblem.HeartbeatTimeout)) {
-            val action = problem.toMessage().action
-            assertTrue(action.startsWith("앱이 백그라운드에 있으면") && "화면에 띄우세요" in action, "$problem: $action")
+            val action = en.problem(problem).action
+            assertTrue(action.startsWith("When the app is in the background") && "Bring the app to the foreground" in action, "$problem: $action")
         }
     }
 
     @Test
     fun `NFR-USE-02 every connection failure gives a cause and next step`() {
-        allProblems.forEach { problem ->
-            val message = problem.toMessage()
-            assertTrue(message.cause.isNotBlank() && message.action.isNotBlank(), "message for $problem is empty")
+        for (strings in Language.entries.map { it.strings }) {
+            allProblems.forEach { problem ->
+                val message = strings.problem(problem)
+                assertTrue(message.cause.isNotBlank() && message.action.isNotBlank(), "message for $problem is empty in $strings")
+            }
         }
     }
 
     @Test
     fun `NFR-USE-02 adb not installed tells where it looked and how to install`() {
-        val message = ConnectionProblem.AdbNotFound.toMessage()
+        val message = en.problem(ConnectionProblem.AdbNotFound)
         assertContains(message.cause, "ANDROID_HOME")
         assertContains(message.cause, "PATH")
-        assertContains(message.cause, "기본 SDK 위치")
+        assertContains(message.cause, "default Android Studio SDK location")
         assertContains(message.action, "Platform-Tools")
     }
 
     @Test
     fun `NFR-USE-02 no device says to enable USB debugging and awaiting authorization says to allow it on the device`() {
-        assertContains(ConnectionProblem.NoDevice.toMessage().action, "USB 디버깅")
-        val unauthorized = ConnectionProblem.DeviceUnauthorized(device.copy(state = DeviceState.Unauthorized)).toMessage()
+        assertContains(en.problem(ConnectionProblem.NoDevice).action, "USB debugging")
+        val unauthorized = en.problem(ConnectionProblem.DeviceUnauthorized(device.copy(state = DeviceState.Unauthorized)))
         assertContains(unauthorized.cause, device.serial)
-        assertContains(unauthorized.action, "허용")
+        assertContains(unauthorized.action, "Allow")
     }
 
     @Test
     fun `NFR-USE-02 when the app is not running rather than the device being broken it says to run the app`() {
-        assertContains(ConnectionProblem.AppNotRunning.toMessage().action, "실행")
+        assertContains(en.problem(ConnectionProblem.AppNotRunning).action, "Run the debug build")
     }
 
     @Test
     fun `FR-CON-03 version mismatch shows both versions and which side to upgrade`() {
-        val appNewer = ConnectionProblem.VersionMismatch(hostVersion = 1, appVersion = 2).toMessage()
+        val appNewer = en.problem(ConnectionProblem.VersionMismatch(hostVersion = 1, appVersion = 2))
         assertContains(appNewer.cause, "Host: 1")
-        assertContains(appNewer.cause, "앱 SDK: 2")
-        assertContains(appNewer.action, "Host를")
+        assertContains(appNewer.cause, "app SDK: 2")
+        assertContains(appNewer.action, "Update the Host")
 
-        val hostNewer = ConnectionProblem.VersionMismatch(hostVersion = 3, appVersion = 2).toMessage()
+        val hostNewer = en.problem(ConnectionProblem.VersionMismatch(hostVersion = 3, appVersion = 2))
         assertContains(hostNewer.action, "SDK")
         assertNotEquals(appNewer.action, hostNewer.action)
     }
 
     @Test
     fun `FR-CON-04 FR-CON-09 the four states have distinct names and app not running is not shown as connected`() {
-        val labels = listOf(
+        val states = listOf(
             ConnectionState.Waiting(null),
             ConnectionState.Connected(device, app),
             ConnectionState.Disconnected(device, app, ConnectionProblem.ConnectionClosed),
             ConnectionState.Reconnecting(device, app, ConnectionProblem.AppNotRunning),
-        ).map { it.label }
-        assertEquals(listOf("연결 대기", "연결됨", "끊김", "재연결 중"), labels)
-        assertNotEquals("연결됨", ConnectionState.Waiting(ConnectionProblem.AppNotRunning).label)
+        )
+        assertEquals(listOf("Waiting", "Connected", "Disconnected", "Reconnecting"), states.map(en::state))
+        assertEquals(listOf("연결 대기", "연결됨", "끊김", "재연결 중"), states.map(KoreanStrings::state))
+        assertNotEquals("Connected", en.state(ConnectionState.Waiting(ConnectionProblem.AppNotRunning)))
     }
 
     @Test
@@ -120,22 +125,23 @@ class StatusTextTest {
     fun `FR-GUI-02 app info contains package name, app version and SDK version`() {
         val connected = ConnectionState.Connected(device, app)
         assertEquals(app, connected.app)
-        assertEquals("2.3.4 (20304)", app.versionText)
+        assertEquals("2.3.4 (20304)", en.versionText(app))
         // An app without versionName shows just the code in a recognizable way.
-        assertEquals("버전 코드 0", app.copy(versionName = "", versionCode = 0).versionText)
-        assertEquals("버전 코드 7", app.copy(versionName = "  ").copy(versionCode = 7).versionText)
-        assertEquals("Pixel (emulator-5554)", device.displayName)
-        assertEquals("Pixel (emulator-5554) — 오프라인", device.copy(state = DeviceState.Offline).menuLabel)
+        assertEquals("version code 0", en.versionText(app.copy(versionName = "", versionCode = 0)))
+        assertEquals("version code 7", en.versionText(app.copy(versionName = "  ").copy(versionCode = 7)))
+        assertEquals("Pixel (emulator-5554)", en.deviceName(device))
+        assertEquals("Pixel (emulator-5554) — offline", en.menuLabel(device.copy(state = DeviceState.Offline)))
     }
 
     @Test
     fun `FR-CON-06 a wirelessly connected device shows its serial and wireless marker instead of the long adb name`() {
         val mdns = Device("adb-R3CX109Q4XK-kzoIWY._adb-tls-connect._tcp", DeviceState.Online, "SM S926N")
-        assertEquals("SM S926N (R3CX109Q4XK, 무선)", mdns.displayName)
-        assertEquals("SM S926N (192.168.35.92:5555, 무선)", mdns.copy(serial = "192.168.35.92:5555").displayName)
-        assertEquals("R3CX109Q4XK, 무선", mdns.copy(model = null).displayName)
+        assertEquals("SM S926N (R3CX109Q4XK, wireless)", en.deviceName(mdns))
+        assertEquals("SM S926N (192.168.35.92:5555, wireless)", en.deviceName(mdns.copy(serial = "192.168.35.92:5555")))
+        assertEquals("R3CX109Q4XK, wireless", en.deviceName(mdns.copy(model = null)))
+        assertEquals("SM S926N (R3CX109Q4XK, 무선)", KoreanStrings.deviceName(mdns))
         // USB and emulator serials are unchanged.
-        assertEquals("SM S926N (R3CX109Q4XK)", mdns.copy(serial = "R3CX109Q4XK").displayName)
-        assertEquals("emulator-5554", Device("emulator-5554", DeviceState.Online).displayName)
+        assertEquals("SM S926N (R3CX109Q4XK)", en.deviceName(mdns.copy(serial = "R3CX109Q4XK")))
+        assertEquals("emulator-5554", en.deviceName(Device("emulator-5554", DeviceState.Online)))
     }
 }

@@ -22,6 +22,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NetworkTextTest {
+    private val en = EnglishStrings
+
     private fun entry(outcome: Outcome) =
         NetworkEntry(1, 1, startTimeMs = 3_723_004, "GET", "https://api.example.com/a", emptyList(), null, outcome)
 
@@ -34,20 +36,20 @@ class NetworkTextTest {
     fun `FR-NET-08 a row summarizes method, URL, status code, duration and response size`() {
         assertEquals(
             RowSummary("01:02:03.004", "GET", "https://api.example.com/a", "201", "1.23 s", "1.5 KB"),
-            entry(completed(captured(1_536))).summary(ZoneOffset.UTC),
+            entry(completed(captured(1_536))).summary(en, ZoneOffset.UTC),
         )
-        assertEquals("—", entry(completed(null)).summary(ZoneOffset.UTC).size)
+        assertEquals("—", entry(completed(null)).summary(en, ZoneOffset.UTC).size)
     }
 
     @Test
     fun `FR-NET-08 FR-NET-05 pending, failed and interrupted are shown differently`() {
-        fun columns(outcome: Outcome) = entry(outcome).summary(ZoneOffset.UTC).let { Triple(it.status, it.duration, it.size) }
-        assertEquals(Triple("진행 중", "—", "—"), columns(Outcome.Pending))
-        assertEquals(Triple("실패", "10.00 s", "—"), columns(Outcome.Failed("timeout", 10_000)))
-        assertEquals(Triple("중단", "—", "—"), columns(Outcome.Interrupted))
-        assertContains(Outcome.Failed("SocketTimeoutException: timeout", 1).explanation!!, "SocketTimeoutException: timeout")
-        assertContains(Outcome.Interrupted.explanation!!, "연결이 끊겼습니다")
-        assertNull(completed(null).explanation)
+        fun columns(outcome: Outcome) = entry(outcome).summary(en, ZoneOffset.UTC).let { Triple(it.status, it.duration, it.size) }
+        assertEquals(Triple("Pending", "—", "—"), columns(Outcome.Pending))
+        assertEquals(Triple("Failed", "10.00 s", "—"), columns(Outcome.Failed("timeout", 10_000)))
+        assertEquals(Triple("Interrupted", "—", "—"), columns(Outcome.Interrupted))
+        assertContains(en.explanation(Outcome.Failed("SocketTimeoutException: timeout", 1))!!, "SocketTimeoutException: timeout")
+        assertContains(en.explanation(Outcome.Interrupted)!!, "connection was lost")
+        assertNull(en.explanation(completed(null)))
     }
 
     @Test
@@ -58,19 +60,19 @@ class NetworkTextTest {
 
     @Test
     fun `FR-NET-04 FR-NET-08 response size is the original size, not the received size`() {
-        assertEquals("2.0 KB", captured(10, totalSize = 2_048, truncated = true).sizeText)
-        assertEquals("≥ 10 B", captured(10, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true).sizeText)
-        assertEquals("10 B", captured(10, totalSize = HttpBody.UNKNOWN_SIZE).sizeText)
+        assertEquals("2.0 KB", en.sizeText(captured(10, totalSize = 2_048, truncated = true)))
+        assertEquals("≥ 10 B", en.sizeText(captured(10, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true)))
+        assertEquals("10 B", en.sizeText(captured(10, totalSize = HttpBody.UNKNOWN_SIZE)))
     }
 
     @Test
     fun `FR-NET-04 a body that arrived without content is reported as not received without inventing a size`() {
         val unknown = captured(0, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true)
-        assertEquals("알 수 없음", unknown.sizeText)
-        val notes = bodyNotes(captured(0, totalSize = 2_048, truncated = true), BodyContent.NotCaptured, null)
+        assertEquals("unknown", en.sizeText(unknown))
+        val notes = en.bodyNotes(captured(0, totalSize = 2_048, truncated = true), BodyContent.NotCaptured, null)
         assertEquals("2.0 KB", notes.first())
         assertEquals(2, notes.size)
-        assertContains(notes.last(), "내용을 받지 못했습니다")
+        assertContains(notes.last(), "content was not received")
     }
 
     @Test
@@ -80,9 +82,9 @@ class NetworkTextTest {
 
         val content = bodyContent(sizeOnly, headers)
         assertEquals(BodyContent.SizeOnly("image/png"), content)
-        val notes = bodyNotes(sizeOnly, content, "image/png")
+        val notes = en.bodyNotes(sizeOnly, content, "image/png")
         assertEquals("1.0 KB · image/png", notes.first())
-        assertContains(notes.last(), "크기만 받습니다")
+        assertContains(notes.last(), "size only")
         // A text format with no content is still not received.
         assertEquals(BodyContent.NotCaptured, bodyContent(sizeOnly, listOf(HttpHeader("Content-Type", "application/json"))))
         assertEquals(BodyContent.SizeOnly("multipart/form-data"), bodyContent(sizeOnly, listOf(HttpHeader("Content-Type", "multipart/form-data; boundary=x"))))
@@ -98,25 +100,25 @@ class NetworkTextTest {
     fun `FR-NET-04 a truncated body reports the total size and the received size`() {
         val text = BodyContent.Text("abc", TextKind.Plain)
         assertEquals(
-            listOf("2.0 KB · text/plain", "잘림: 전체 2.0 KB 중 앞 3 B만 받았습니다."),
-            bodyNotes(captured(3, totalSize = 2_048, truncated = true), text, "text/plain"),
+            listOf("2.0 KB · text/plain", "Truncated: received the first 3 B of 2.0 KB."),
+            en.bodyNotes(captured(3, totalSize = 2_048, truncated = true), text, "text/plain"),
         )
         // With unknown length, do not claim truncation. The app may just have closed before EOF after receiving it all.
-        val unknown = bodyNotes(captured(3, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true), text, null)[1]
-        assertTrue(unknown.startsWith("앞 3 B까지 받았습니다.") && "모릅니다" in unknown && "잘림" !in unknown, unknown)
-        assertEquals(listOf("3 B"), bodyNotes(captured(3), text, null))
+        val unknown = en.bodyNotes(captured(3, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true), text, null)[1]
+        assertTrue(unknown.startsWith("Received the first 3 B.") && "is unknown" in unknown && "Truncated" !in unknown, unknown)
+        assertEquals(listOf("3 B"), en.bodyNotes(captured(3), text, null))
     }
 
     @Test
     fun `FR-NET-10 FR-NET-11 a body whose content cannot be shown as is reports size, kind and reason`() {
-        assertEquals(listOf("바디 없음"), bodyNotes(null, BodyContent.None, null))
-        assertContains(bodyNotes(captured(0), BodyContent.Empty, null), "빈 바디")
-        val binary = bodyNotes(captured(2_048), BodyContent.Binary("image/png"), "image/png")
+        assertEquals(listOf("No body"), en.bodyNotes(null, BodyContent.None, null))
+        assertContains(en.bodyNotes(captured(0), BodyContent.Empty, null), "Empty body")
+        val binary = en.bodyNotes(captured(2_048), BodyContent.Binary("image/png"), "image/png")
         assertEquals("2.0 KB · image/png", binary.first())
-        assertContains(binary.last(), "텍스트가 아니어서")
-        assertContains(bodyNotes(captured(5).discard(), BodyContent.Discarded, null).last(), "메모리 상한")
-        assertContains(bodyNotes(captured(5), BodyContent.Text("{", TextKind.InvalidJson), null).last(), "올바르지 않아")
-        assertContains(bodyNotes(captured(5), BodyContent.Text("[", TextKind.UnformattedJson), null).last(), "복잡해")
+        assertContains(binary.last(), "Not text")
+        assertContains(en.bodyNotes(captured(5).discard(), BodyContent.Discarded, null).last(), "memory limit")
+        assertContains(en.bodyNotes(captured(5), BodyContent.Text("{", TextKind.InvalidJson), null).last(), "Not valid JSON")
+        assertContains(en.bodyNotes(captured(5), BodyContent.Text("[", TextKind.UnformattedJson), null).last(), "too complex")
     }
 
     @Test
@@ -132,7 +134,9 @@ class NetworkTextTest {
 
     @Test
     fun `FR-NET-09 shows the total count too when filtered`() {
-        assertEquals("3건", countText(3, 3, filtered = false))
-        assertEquals("1 / 3건", countText(1, 3, filtered = true))
+        assertEquals("3 requests", en.count(3, 3, filtered = false))
+        assertEquals("1 / 3 requests", en.count(1, 3, filtered = true))
+        assertEquals("1 request", en.count(1, 1, filtered = false))
+        assertEquals("1 / 3건", KoreanStrings.count(1, 3, filtered = true))
     }
 }

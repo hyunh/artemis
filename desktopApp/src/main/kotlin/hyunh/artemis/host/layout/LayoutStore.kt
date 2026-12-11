@@ -32,7 +32,8 @@ class LayoutSnapshot(
     val capture: Message.LayoutCapture,
     val tree: LayoutTree,
     val images: List<ImageBitmap?>,
-    val notes: List<String>,
+    /** Windows drawn as an outline only because their screenshot is missing or could not be decoded. */
+    val outlinedWindows: List<OutlinedWindow>,
 ) {
     companion object {
         /**
@@ -52,19 +53,20 @@ class LayoutSnapshot(
             val images = capture.windows.map { window ->
                 window.screenshot?.let { decoder.decode(it.jpeg, budget) }?.also { budget -= it.width.toLong() * it.height }
             }
-            val notes = buildList {
-                addAll(capture.notes)
-                capture.windows.forEachIndexed { index, window ->
-                    when {
-                        window.screenshot == null -> add("'${window.title}' 창은 스크린샷이 없어 테두리만 그립니다.")
-                        images[index] == null -> add("'${window.title}' 창의 스크린샷을 해석하지 못해 테두리만 그립니다.")
-                    }
+            val outlined = capture.windows.mapIndexedNotNull { index, window ->
+                when {
+                    window.screenshot == null -> OutlinedWindow(window.title, undecodable = false)
+                    images[index] == null -> OutlinedWindow(window.title, undecodable = true)
+                    else -> null
                 }
             }
-            return LayoutSnapshot(capture, LayoutTree(capture.windows), images, notes)
+            return LayoutSnapshot(capture, LayoutTree(capture.windows), images, outlined)
         }
     }
 }
+
+/** A window drawn as an outline only: it has no screenshot, or its screenshot could not be decoded ([undecodable]). */
+data class OutlinedWindow(val title: String, val undecodable: Boolean)
 
 /** The state of the layout screen. */
 data class LayoutState(
@@ -122,7 +124,7 @@ fun interface AppRestarter {
     suspend fun restart(serial: String, packageName: String, userId: Int)
 
     companion object {
-        val Unavailable = AppRestarter { _, _, _ -> throw IllegalStateException("앱을 다시 시작할 수 없습니다") }
+        val Unavailable = AppRestarter { _, _, _ -> throw IllegalStateException("Cannot restart the app") }
     }
 }
 
@@ -141,8 +143,11 @@ sealed interface AutoRefreshNotice {
     /** The app did not answer in time. Retried after a short while. */
     data object TimedOut : AutoRefreshNotice
 
-    /** The app could not capture, or the capture could not be decoded. Retried after a short while. */
+    /** The app could not capture, for [reason]. Retried after a short while. */
     data class Failed(val reason: String) : AutoRefreshNotice
+
+    /** The Host could not decode the received capture. Retried after a short while. */
+    data class Unreadable(val detail: String) : AutoRefreshNotice
 }
 
 /**
@@ -404,7 +409,7 @@ class LayoutStore(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    notice = AutoRefreshNotice.Failed("받은 캡처를 해석하지 못했습니다: $e")
+                    notice = AutoRefreshNotice.Unreadable(e.toString())
                     retryLater()
                     return
                 }

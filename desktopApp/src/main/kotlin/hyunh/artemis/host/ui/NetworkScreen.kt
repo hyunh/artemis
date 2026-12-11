@@ -66,6 +66,7 @@ private class FilteredList(val entries: List<NetworkEntry>, val methods: List<St
 /** Filter bar and request list in the middle, and the details of the selected request on the right. */
 @Composable
 fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Modifier = Modifier, panes: PaneWidths = remember { PaneWidths() }) {
+    val strings = LocalStrings.current
     var filter by remember { mutableStateOf(NetworkFilter()) }
     var selectedKey by remember { mutableStateOf<Long?>(null) }
 
@@ -91,26 +92,23 @@ fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Mo
             if (selected != null) {
                 RequestDetail(selected, onClose = { selectedKey = null }, Modifier.fillMaxSize())
             } else {
-                DetailPlaceholder(NO_REQUEST_SELECTED_TEXT)
+                DetailPlaceholder(strings.noRequestSelected)
             }
         },
     ) {
         Column(Modifier.fillMaxSize()) {
-            FilterBar(filter, filtered.methods, countText(filtered.entries.size, entries.size, filter.isActive), { filter = it }, onClear)
+            FilterBar(filter, filtered.methods, strings.count(filtered.entries.size, entries.size, filter.isActive), { filter = it }, onClear)
             HorizontalDivider()
             RequestList(
                 entries = filtered.entries,
                 selectedKey = selected?.key,
-                emptyText = if (entries.isEmpty()) "아직 받은 요청이 없습니다." else "필터에 맞는 요청이 없습니다.",
+                emptyText = if (entries.isEmpty()) strings.noRequests else strings.noMatchingRequests,
                 onSelect = { selectedKey = it },
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
-
-/** Shown in the details panel while no request is selected. */
-const val NO_REQUEST_SELECTED_TEXT = "목록에서 요청을 고르면 헤더와 바디를 여기에 보여줍니다."
 
 @Composable
 private fun FilterBar(
@@ -120,17 +118,18 @@ private fun FilterBar(
     onChange: (NetworkFilter) -> Unit,
     onClear: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InputField(filter.url, "URL 검색", { onChange(filter.copy(url = it)) }, Modifier.weight(1f))
+            InputField(filter.url, strings.searchUrl, { onChange(filter.copy(url = it)) }, Modifier.weight(1f))
             InputField(
                 value = filter.statusCode,
-                placeholder = "상태 코드",
+                placeholder = strings.statusCode,
                 onValueChange = { text -> onChange(filter.copy(statusCode = text.filter(Char::isDigit).take(3))) },
                 modifier = Modifier.width(120.dp),
             )
             MethodMenu(methods, filter.methods) { onChange(filter.copy(methods = it)) }
-            OutlinedButton(onClick = onClear) { Text("비우기") }
+            OutlinedButton(onClick = onClear) { Text(strings.clear) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusGroup.entries.forEach { group ->
@@ -138,10 +137,10 @@ private fun FilterBar(
                 FilterChip(
                     selected = on,
                     onClick = { onChange(filter.copy(statuses = if (on) filter.statuses - group else filter.statuses + group)) },
-                    label = { Text(group.label) },
+                    label = { Text(strings.statusGroup(group)) },
                 )
             }
-            if (filter.isActive) TextButton(onClick = { onChange(NetworkFilter()) }) { Text("필터 해제") }
+            if (filter.isActive) TextButton(onClick = { onChange(NetworkFilter()) }) { Text(strings.clearFilters) }
             Text(
                 count,
                 modifier = Modifier.weight(1f),
@@ -183,11 +182,12 @@ private fun InputField(value: String, placeholder: String, onValueChange: (Strin
 
 @Composable
 private fun MethodMenu(methods: List<String>, selected: Set<String>, onChange: (Set<String>) -> Unit) {
+    val strings = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }, enabled = methods.isNotEmpty()) {
-            val label = if (selected.isEmpty()) "전체" else selected.sorted().joinToString(", ")
-            Text("메서드: $label ▾", maxLines = 1)
+            val label = if (selected.isEmpty()) strings.allMethods else selected.sorted().joinToString(", ")
+            Text("${strings.methods(label)} ▾", maxLines = 1)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             methods.forEach { method ->
@@ -218,14 +218,15 @@ private fun RequestList(
         if (wasAtBottom && entries.isNotEmpty()) listState.requestScrollToItem(entries.lastIndex)
     }
 
+    val strings = LocalStrings.current
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            HeaderCell("시각", TIME_WIDTH)
-            HeaderCell("메서드", METHOD_WIDTH)
-            Text("URL", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            HeaderCell("상태", STATUS_WIDTH)
-            HeaderCell("소요 시간", DURATION_WIDTH, TextAlign.End)
-            HeaderCell("크기", SIZE_WIDTH, TextAlign.End)
+            HeaderCell(strings.time, TIME_WIDTH)
+            HeaderCell(strings.method, METHOD_WIDTH)
+            Text(strings.url, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            HeaderCell(strings.status, STATUS_WIDTH)
+            HeaderCell(strings.duration, DURATION_WIDTH, TextAlign.End)
+            HeaderCell(strings.size, SIZE_WIDTH, TextAlign.End)
         }
         HorizontalDivider()
         if (entries.isEmpty()) {
@@ -253,7 +254,8 @@ private fun HeaderCell(text: String, width: Dp, align: TextAlign = TextAlign.Sta
 
 @Composable
 private fun RequestRow(entry: NetworkEntry, selected: Boolean, onClick: () -> Unit) {
-    val summary = remember(entry) { entry.summary() }
+    val strings = LocalStrings.current
+    val summary = remember(entry, strings) { entry.summary(strings) }
     val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Row(
         Modifier.fillMaxWidth().background(background).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),

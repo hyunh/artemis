@@ -125,11 +125,11 @@ class LayoutValuesTest {
 
         val api30 = screenshotNotes(30, unsupported = listOf("Dialog"), failed = emptyList())
         assertEquals(1, api30.size)
-        assertTrue("Dialog" in api30.single() && "액티비티 창만" in api30.single())
+        assertTrue("Dialog" in api30.single() && "only activity windows" in api30.single())
 
         val api24 = screenshotNotes(24, unsupported = emptyList(), failed = listOf("MainActivity"))
-        assertTrue(api24.any { "절반 해상도" in it })
-        assertTrue(api24.any { "MainActivity" in it && "찍지 못한" in it })
+        assertTrue(api24.any { "half resolution" in it })
+        assertTrue(api24.any { "MainActivity" in it && "screenshot failed" in it })
     }
 
     @Test
@@ -147,6 +147,6 @@ class LayoutValuesTest {
         assertNull(budget.note())
         assertFalse(budget.take())
         assertEquals(2, budget.used)
-        assertTrue(budget.note()!!.contains("2개"))
+        assertTrue(budget.note()!!.contains("cut at 2"))
     }
 }

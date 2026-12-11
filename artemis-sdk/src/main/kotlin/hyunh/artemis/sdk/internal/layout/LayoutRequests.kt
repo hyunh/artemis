@@ -34,7 +34,7 @@ internal fun interface LayoutCapturer {
 
     companion object {
         /** Environment where capture is impossible (tests, etc.). Answers every request with a failure. */
-        val Unsupported = LayoutCapturer { throw LayoutCaptureException("이 환경에서는 레이아웃을 캡처할 수 없다") }
+        val Unsupported = LayoutCapturer { throw LayoutCaptureException("Layout capture is not available in this environment") }
     }
 }
 
@@ -207,7 +207,7 @@ internal class LayoutRequests(
         val limit = options.maxWaitMs.milliseconds + LayoutCaptureTimeouts.LIVE_MAX_DELAY + WATCH_GRACE
         val watching = async(workContext) {
             withTimeoutOrNull(limit) { watcher.awaitChange(options) ?: NO_CHANGE }
-                ?: throw LayoutCaptureException("화면 변화를 ${limit.inWholeSeconds}초 안에 확인하지 못했다. 메인 스레드가 응답하지 않았다")
+                ?: throw LayoutCaptureException("Could not check for screen changes within ${limit.inWholeSeconds} seconds. The main thread did not respond")
         }
         val frame = select {
             watching.onAwait { it }
@@ -221,7 +221,7 @@ internal class LayoutRequests(
         val capturedAt = clock()
         val layout = withContext(workContext) { withTimeoutOrNull(timeout) { capturer.capture(options) } }
         if (layout == null) {
-            Message.LayoutCaptureFailed(requestId, "캡처가 ${timeout.inWholeSeconds}초 안에 끝나지 않았다")
+            Message.LayoutCaptureFailed(requestId, "The capture did not finish within ${timeout.inWholeSeconds} seconds")
         } else {
             Message.LayoutCapture(requestId, capturedAt, layout.density, layout.windows, layout.notes, frame, layout.composition)
         }
@@ -250,8 +250,8 @@ internal class LayoutRequests(
         /** Stands for "no change" inside [awaitChange]; frame markers handed to a capture never take this value. */
         private const val NO_CHANGE = NO_WINDOWS
 
-        const val BUSY = "이전 캡처가 아직 끝나지 않았다"
+        const val BUSY = "The previous capture has not finished yet"
 
-        const val DISABLED = "앱 설정(Artemis.configure)에서 레이아웃 캡처를 껐다"
+        const val DISABLED = "Layout capture is turned off in the app settings (Artemis.configure)"
     }
 }

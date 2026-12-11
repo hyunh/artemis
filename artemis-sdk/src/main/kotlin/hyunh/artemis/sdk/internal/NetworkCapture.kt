@@ -132,7 +132,7 @@ internal object NetworkCapture {
             copy = BodyCopy(captureLimit(settings, contentType), declaredSize),
             declaredSize = declaredSize,
             onEnd = { exchange.respond(status, headers, it) },
-            onError = { exchange.fail("HTTP $status 본문 수신 중 ${describe(it)}") },
+            onError = { exchange.fail("HTTP $status, while receiving the body: ${describe(it)}") },
         )
         return response.newBuilder().body(TeeResponseBody(body, source.buffer())).build()
     }

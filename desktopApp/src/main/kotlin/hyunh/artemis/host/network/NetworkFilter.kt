@@ -1,15 +1,15 @@
 package hyunh.artemis.host.network
 
 /** The groups to choose from when filtering by status. */
-enum class StatusGroup(val label: String) {
-    Success("2xx"),
-    Redirect("3xx"),
-    ClientError("4xx"),
-    ServerError("5xx"),
+enum class StatusGroup {
+    Success,
+    Redirect,
+    ClientError,
+    ServerError,
 
     /** Requests that got no response, including interrupted ones. */
-    Failed("실패"),
-    Pending("진행 중"),
+    Failed,
+    Pending,
     ;
 
     fun matches(outcome: Outcome): Boolean = when (this) {

@@ -103,6 +103,36 @@ class HostRenderTest {
     }
 
     @Test
+    fun `FR-GUI-03 the main layout draws in Korean and the language can be picked in the left menu`() {
+        val entries = entries()
+        ImageComposeScene(width = 1440, height = 860).use { scene ->
+            scene.setContent {
+                MaterialTheme {
+                    HostScreen(
+                        state = ConnectionState.Reconnecting(phone, app, ConnectionProblem.AppNotRunning),
+                        devices = listOf(phone),
+                        target = phone,
+                        entries = entries,
+                        layout = LayoutState(),
+                        captureTimeout = 5.seconds,
+                        onSelectDevice = {},
+                        onClear = {},
+                        onCapture = {},
+                        language = Language.Korean,
+                        onLanguageChange = {},
+                    )
+                }
+            }
+            scene.render()
+            for (y in listOf(140f, 170f)) scene.click(720f, y)
+            // Open the language menu at the bottom of the left menu and click where its items drop down. Where they land
+            // depends on the font, so only drawing without errors is checked.
+            scene.click(100f, 830f)
+            for (y in listOf(700f, 740f, 780f, 800f)) scene.click(100f, y)
+        }
+    }
+
+    @Test
     fun `FR-GUI-02 NFR-USE-02 the main layout draws connection guidance before the first connection`() {
         for (state in listOf(
             ConnectionState.Waiting(null),

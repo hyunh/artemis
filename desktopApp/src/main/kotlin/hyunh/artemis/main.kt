@@ -15,6 +15,8 @@ import hyunh.artemis.host.layout.AppRestarter
 import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkStore
 import hyunh.artemis.host.ui.HostApp
+import hyunh.artemis.host.ui.LanguageSetting
+import hyunh.artemis.host.ui.SettingStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ fun main() {
     val network = NetworkStore()
     val adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner())
     val layout = LayoutStore(restarter = AppRestarter(adb::restartApp))
+    val languages = LanguageSetting(SettingStore.system())
     val controller = ConnectionController(
         adb = adb,
         connector = connector,
@@ -69,7 +72,7 @@ fun main() {
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
             MaterialTheme {
-                HostApp(controller, network, layout)
+                HostApp(controller, network, layout, languages)
             }
         }
     }

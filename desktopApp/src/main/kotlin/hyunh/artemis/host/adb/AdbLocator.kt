@@ -62,9 +62,6 @@ class AdbLocator(
         /** Environment variables checked for the SDK location. Also used in the failure message. */
         val SDK_VARIABLES = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
 
-        /** The OS-specific default SDK location, as shown in the failure message. */
-        const val DEFAULT_SDK_DESCRIPTION = "Android Studio 기본 SDK 위치"
-
         /** Locates adb using this process's environment. */
         fun system(): AdbLocator {
             val osName = System.getProperty("os.name").orEmpty()
