@@ -5,7 +5,6 @@ import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.NodeKind
-import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.host.layout.AutoRefreshNotice
 import hyunh.artemis.host.layout.CaptureFailure
@@ -18,83 +17,75 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
-/** One section of the property panel. */
-data class PropertySection(val title: String, val rows: List<Pair<String, String>>)
+/**
+ * One row of the property panel: an attribute name and its value. A row with [children] can be expanded to show them,
+ * such as the four sides of padding.
+ */
+data class Property(val name: String, val value: String, val children: List<Property> = emptyList())
 
 /**
- * The property panel content of a node. Lengths are written in px, with dp alongside when [density] is usable.
+ * The property panel content of a node, as attribute names and values in one flat list. Lengths are written in dp when
+ * [density] is usable, otherwise in px. A Composable also shows the semantics of the node [linked] to it, which is what
+ * it draws.
  *
  * @param window the title of the window containing the node
  */
-fun propertySections(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null): List<PropertySection> = buildList {
-    val dp = Dp(density)
+fun properties(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null): List<Property> = buildList {
+    val length = Length(density)
+    val bounds = node.bounds
+    add(Property("name", node.name))
     add(
-        PropertySection(
-            "노드",
-            listOf(
-                "종류" to when (node.kind) {
-                    NodeKind.View -> "View"
-                    NodeKind.Compose -> "Compose"
-                    NodeKind.Composable -> "Composable"
-                },
-                "이름" to node.name,
-                "창" to window,
-            ),
+        Property(
+            "kind",
+            when (node.kind) {
+                NodeKind.View -> "View"
+                NodeKind.Compose -> "Compose"
+                NodeKind.Composable -> "Composable"
+            },
         ),
     )
+    add(Property("window", window))
     node.composable?.let { composable ->
-        add(
-            PropertySection(
-                "Composable",
-                listOf(
-                    "호출 위치" to callSite(composable),
-                    "호출한 코드" to if (composable.library) "Compose 라이브러리" else "앱",
-                ),
-            ),
-        )
+        add(Property("callSite", callSite(composable)))
+        add(Property("library", composable.library.toString()))
     }
-    add(
-        PropertySection(
-            "위치와 크기",
-            listOf(
-                "x, y" to dp.pair(node.bounds.left, node.bounds.top),
-                "너비 × 높이" to dp.size(node.bounds),
-                "좌, 상, 우, 하" to dp.list(node.bounds.left, node.bounds.top, node.bounds.right, node.bounds.bottom),
-            ),
-        ),
-    )
+    add(Property("x", length.of(bounds.left.toLong())))
+    add(Property("y", length.of(bounds.top.toLong())))
+    // Subtract as Long so absurd coordinates from the SDK cannot overflow.
+    add(Property("width", length.of(bounds.right.toLong() - bounds.left)))
+    add(Property("height", length.of(bounds.bottom.toLong() - bounds.top)))
+    add(length.sides("bounds", bounds.left, bounds.top, bounds.right, bounds.bottom))
     node.view?.let { view ->
-        add(
-            PropertySection(
-                "View",
-                listOf(
-                    "클래스" to view.className,
-                    "id" to (view.resourceId ?: "없음"),
-                    "padding (좌, 상, 우, 하)" to dp.insets(view.padding),
-                    "margin (좌, 상, 우, 하)" to (view.margin?.let(dp::insets) ?: "해당 없음"),
-                    "visibility" to view.visibility.label,
-                    "alpha" to view.alpha.toString(),
-                    "background" to (view.background ?: "없음"),
-                ),
-            ),
-        )
+        add(Property("class", view.className))
+        add(Property("id", view.resourceId ?: ABSENT))
+        add(length.sides("padding", view.padding))
+        // A View whose layout params have no margins has no margin row at all.
+        view.margin?.let { add(length.sides("margin", it)) }
+        add(Property("visibility", view.visibility.label))
+        add(Property("alpha", view.alpha.toString()))
+        add(Property("background", view.background ?: ABSENT))
     }
     (node.semantics ?: linked?.semantics)?.let { semantics ->
         add(
-            PropertySection(
-                if (node.semantics == null) "Semantics (이 Composable이 그리는 요소)" else "Semantics",
-                buildList {
-                    if (semantics.text.isEmpty()) add("text" to "없음")
-                    semantics.text.forEach { add("text" to it) }
-                    add("contentDescription" to (semantics.contentDescription ?: "없음"))
-                    add("testTag" to (semantics.testTag ?: "없음"))
-                    add("role" to (semantics.role ?: "없음"))
-                    addAll(semantics.properties)
-                },
-            ),
+            when (semantics.text.size) {
+                0 -> Property("text", ABSENT)
+                1 -> Property("text", semantics.text.single())
+                else -> Property(
+                    "text",
+                    semantics.text.joinToString(", "),
+                    semantics.text.mapIndexed { index, text -> Property("[$index]", text) },
+                )
+            },
         )
+        add(Property("contentDescription", semantics.contentDescription ?: ABSENT))
+        add(Property("testTag", semantics.testTag ?: ABSENT))
+        add(Property("role", semantics.role ?: ABSENT))
+        semantics.properties.forEach { (name, value) -> add(Property(name, value)) }
     }
 }
+
+/** The value of an absent attribute. */
+private const val ABSENT = "—"
 
 /**
  * The name shown in a tree row. Views append the resource id; Compose nodes append the testTag or text, and so do
@@ -111,7 +102,7 @@ fun nodeLabel(node: LayoutNode, linked: LayoutNode? = null): String {
 
 /** Where a Composable is called, as `File.kt:12`. */
 fun callSite(composable: ComposableAttributes): String {
-    val file = composable.file ?: return "알 수 없음"
+    val file = composable.file ?: return ABSENT
     return if (composable.line <= 0) file else "$file:${composable.line}"
 }
 
@@ -246,26 +237,22 @@ private val Visibility.label: String
         Visibility.Gone -> "GONE"
     }
 
-/** Writes a px value like "48px (16dp)". Only px if the density is zero or less, or not a number. */
-private class Dp(density: Float) {
+/** Writes lengths in dp like "16dp", or in px like "48px" if the density is zero or less, or not a number. */
+private class Length(density: Float) {
     private val density = density.takeIf { it.isFinite() && it > 0f }
 
-    fun pair(x: Int, y: Int) = list(x, y)
-
-    fun size(rect: Rect): String {
-        // Subtract as Long so absurd coordinates from the SDK cannot overflow.
-        val values = listOf(rect.right.toLong() - rect.left, rect.bottom.toLong() - rect.top)
-        return withDp("${values.joinToString(" × ")}px", values, " × ")
+    fun of(px: Long): String {
+        val density = density ?: return "${px}px"
+        return "${dpText(px / density)}dp"
     }
 
-    fun insets(insets: Insets) = list(insets.left, insets.top, insets.right, insets.bottom)
+    fun sides(name: String, insets: Insets) = sides(name, insets.left, insets.top, insets.right, insets.bottom)
 
-    fun list(vararg values: Int): String =
-        withDp("${values.joinToString(", ")}px", values.map(Int::toLong), ", ")
-
-    private fun withDp(px: String, values: List<Long>, separator: String): String {
-        val density = density ?: return px
-        return "$px (${values.joinToString(separator) { dpText(it / density) }}dp)"
+    /** A row whose value lists the four sides and which expands to one row per side. */
+    fun sides(name: String, left: Int, top: Int, right: Int, bottom: Int): Property {
+        val children = listOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)
+            .map { (side, px) -> Property(side, of(px.toLong())) }
+        return Property(name, children.joinToString(", ") { it.value }, children)
     }
 }
 

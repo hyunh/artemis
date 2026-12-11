@@ -55,51 +55,75 @@ class LayoutTextTest {
         ),
     )
 
-    private fun List<PropertySection>.value(section: String, name: String) =
-        single { it.title == section }.rows.filter { it.first == name }.map { it.second }
+    private fun List<Property>.value(name: String) = single { it.name == name }.value
+
+    private fun List<Property>.children(name: String) = single { it.name == name }.children.map { it.name to it.value }
 
     @Test
-    fun `FR-LAY-06 shows View properties in px and dp`() {
-        val sections = propertySections(button, "MainActivity", density = 3f)
-        assertEquals(listOf("노드", "위치와 크기", "View"), sections.map { it.title })
-        assertEquals(listOf("48, 96px (16, 32dp)"), sections.value("위치와 크기", "x, y"))
-        assertEquals(listOf("300 × 144px (100 × 48dp)"), sections.value("위치와 크기", "너비 × 높이"))
-        assertEquals(listOf("com.google.android.material.button.MaterialButton"), sections.value("View", "클래스"))
-        assertEquals(listOf("submit"), sections.value("View", "id"))
-        assertEquals(listOf("24, 12, 24, 12px (8, 4, 8, 4dp)"), sections.value("View", "padding (좌, 상, 우, 하)"))
-        assertEquals(listOf("0, 8, 0, 8px (0, 2.7, 0, 2.7dp)"), sections.value("View", "margin (좌, 상, 우, 하)"))
-        assertEquals(listOf("INVISIBLE"), sections.value("View", "visibility"))
-        assertEquals(listOf("0.5"), sections.value("View", "alpha"))
-        assertEquals(listOf("#FF6200EE"), sections.value("View", "background"))
-        assertEquals(listOf("MainActivity"), sections.value("노드", "창"))
+    fun `FR-LAY-06 shows View attributes as names and values, with lengths in dp`() {
+        val properties = properties(button, "MainActivity", density = 3f)
+        assertEquals(
+            listOf(
+                "name", "kind", "window", "x", "y", "width", "height", "bounds",
+                "class", "id", "padding", "margin", "visibility", "alpha", "background",
+            ),
+            properties.map { it.name },
+        )
+        assertEquals("MaterialButton", properties.value("name"))
+        assertEquals("View", properties.value("kind"))
+        assertEquals("MainActivity", properties.value("window"))
+        assertEquals("16dp", properties.value("x"))
+        assertEquals("32dp", properties.value("y"))
+        assertEquals("100dp", properties.value("width"))
+        assertEquals("48dp", properties.value("height"))
+        assertEquals("com.google.android.material.button.MaterialButton", properties.value("class"))
+        assertEquals("submit", properties.value("id"))
+        assertEquals("INVISIBLE", properties.value("visibility"))
+        assertEquals("0.5", properties.value("alpha"))
+        assertEquals("#FF6200EE", properties.value("background"))
     }
 
     @Test
-    fun `FR-LAY-06 missing properties show as absent and only px is shown when density is unknown`() {
+    fun `FR-LAY-06 padding, margin and bounds list their sides and expand to one row per side`() {
+        val properties = properties(button, "MainActivity", density = 3f)
+        assertEquals("8dp, 4dp, 8dp, 4dp", properties.value("padding"))
+        assertEquals(listOf("left" to "8dp", "top" to "4dp", "right" to "8dp", "bottom" to "4dp"), properties.children("padding"))
+        assertEquals("0dp, 2.7dp, 0dp, 2.7dp", properties.value("margin"))
+        assertEquals(listOf("left" to "16dp", "top" to "32dp", "right" to "116dp", "bottom" to "80dp"), properties.children("bounds"))
+        assertTrue(properties.filter { it.name !in setOf("padding", "margin", "bounds") }.all { it.children.isEmpty() })
+    }
+
+    @Test
+    fun `FR-LAY-06 missing attributes show as absent and lengths are in px when density is unknown`() {
         val bare = button.copy(view = button.view!!.copy(resourceId = null, margin = null, background = null))
-        val sections = propertySections(bare, "Main", density = 0f)
-        assertEquals(listOf("없음"), sections.value("View", "id"))
-        assertEquals(listOf("해당 없음"), sections.value("View", "margin (좌, 상, 우, 하)"))
-        assertEquals(listOf("없음"), sections.value("View", "background"))
-        assertEquals(listOf("48, 96px"), sections.value("위치와 크기", "x, y"))
-        assertEquals(listOf("48, 96px"), propertySections(bare, "Main", Float.NaN).value("위치와 크기", "x, y"))
+        val properties = properties(bare, "Main", density = 0f)
+        assertEquals("—", properties.value("id"))
+        assertEquals("—", properties.value("background"))
+        // A View whose layout params have no margins has no margin row.
+        assertTrue(properties.none { it.name == "margin" })
+        assertEquals("48px", properties.value("x"))
+        assertEquals("24px, 12px, 24px, 12px", properties.value("padding"))
+        assertEquals("48px", properties(bare, "Main", Float.NaN).value("x"))
     }
 
     @Test
     fun `FR-LAY-08 shows semantics of Compose nodes`() {
-        val sections = propertySections(text, "Main", density = 2f)
-        assertEquals(listOf("노드", "위치와 크기", "Semantics"), sections.map { it.title })
-        assertEquals(listOf("Confirm", "OK"), sections.value("Semantics", "text"))
-        assertEquals(listOf("없음"), sections.value("Semantics", "contentDescription"))
-        assertEquals(listOf("confirm"), sections.value("Semantics", "testTag"))
-        assertEquals(listOf("Button"), sections.value("Semantics", "role"))
-        assertEquals(listOf("true"), sections.value("Semantics", "Disabled"))
+        val properties = properties(text, "Main", density = 2f)
+        assertEquals("Compose", properties.value("kind"))
+        assertEquals("Confirm, OK", properties.value("text"))
+        assertEquals(listOf("[0]" to "Confirm", "[1]" to "OK"), properties.children("text"))
+        assertEquals("—", properties.value("contentDescription"))
+        assertEquals("confirm", properties.value("testTag"))
+        assertEquals("Button", properties.value("role"))
+        assertEquals("true", properties.value("Disabled"))
+        assertTrue(properties.none { it.name == "class" })
+        assertEquals("Hi", properties(text.copy(semantics = SemanticsAttributes(text = listOf("Hi"))), "Main", 2f).value("text"))
     }
 
     @Test
     fun `NFR-REL-05 absurd coordinates are shown without overflow`() {
         val huge = button.copy(bounds = Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 1))
-        assertEquals(listOf("4294967295 × 1px"), propertySections(huge, "Main", 0f).value("위치와 크기", "너비 × 높이"))
+        assertEquals("4294967295px", properties(huge, "Main", 0f).value("width"))
     }
 
     @Test
@@ -137,19 +161,18 @@ class LayoutTextTest {
     private val linked = LayoutNode(4, 1, NodeKind.Compose, "Node", Rect(0, 0, 100, 50), semantics = SemanticsAttributes(text = listOf("Hi")))
 
     @Test
-    fun `FR-LAY-07 a Composable shows its call site, who called it and the semantics of what it draws`() {
-        val sections = propertySections(greeting, "MainActivity", 2f, linked).associate { it.title to it.rows.toMap() }
-
-        assertEquals("Composable", sections.getValue("노드")["종류"])
-        assertEquals("MainActivity.kt:42", sections.getValue("Composable")["호출 위치"])
-        assertEquals("앱", sections.getValue("Composable")["호출한 코드"])
-        assertEquals("Hi", sections.getValue("Semantics (이 Composable이 그리는 요소)")["text"])
+    fun `FR-LAY-07 a Composable shows its call site, whether a library called it and the semantics of what it draws`() {
+        val properties = properties(greeting, "MainActivity", 2f, linked)
+        assertEquals("Composable", properties.value("kind"))
+        assertEquals("MainActivity.kt:42", properties.value("callSite"))
+        assertEquals("false", properties.value("library"))
+        assertEquals("Hi", properties.value("text"))
 
         val library = greeting.copy(composable = ComposableAttributes(file = null, library = true))
-        val bare = propertySections(library, "MainActivity", 2f).associate { it.title to it.rows.toMap() }
-        assertEquals("알 수 없음", bare.getValue("Composable")["호출 위치"])
-        assertEquals("Compose 라이브러리", bare.getValue("Composable")["호출한 코드"])
-        assertTrue(bare.keys.none { it.startsWith("Semantics") })
+        val bare = properties(library, "MainActivity", 2f)
+        assertEquals("—", bare.value("callSite"))
+        assertEquals("true", bare.value("library"))
+        assertTrue(bare.none { it.name == "text" })
     }
 
     @Test
