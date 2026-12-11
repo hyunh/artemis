@@ -45,7 +45,7 @@ internal interface CompositionRecorder {
             override fun onSessionEnded() = Unit
         }
 
-        const val NO_COMPOSE = "앱에 Compose가 없어 Composition 트리를 기록할 수 없다"
+        const val NO_COMPOSE = "The app has no Compose, so there is no Composition tree to record"
     }
 }
 
@@ -146,7 +146,7 @@ internal class CompositionRecording(
                             null
                         } catch (e: Exception) {
                             log.warn("Failed to write the marker that records the Composition tree at app start", e)
-                            "앱을 다시 시작할 때 기록을 켜 두는 표시 파일을 쓰지 못했다: ${e.message.orEmpty()}".trimEnd(' ', ':')
+                            "Could not write the marker file that keeps recording on across the restart: ${e.message.orEmpty()}".trimEnd(' ', ':')
                         }
                     } else {
                         null
@@ -157,7 +157,7 @@ internal class CompositionRecording(
         }
     } catch (t: Throwable) {
         runCatching { log.warn("Failed to change Composition tree recording", t) }
-        Message.CompositionRecordingState(recording, onRestart = false, reason = "기록 설정을 바꾸지 못했다: ${t::class.java.simpleName}")
+        Message.CompositionRecordingState(recording, onRestart = false, reason = "Could not change the recording setting: ${t::class.java.simpleName}")
     }
 
     override fun onHostConnected() {

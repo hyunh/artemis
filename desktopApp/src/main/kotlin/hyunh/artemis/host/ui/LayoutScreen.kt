@@ -110,6 +110,7 @@ fun LayoutScreen(
     onRestartApp: () -> Unit = {},
     panes: PaneWidths = remember { PaneWidths() },
 ) {
+    val strings = LocalStrings.current
     // How the tree shows Compose. Kept across captures.
     var mode by remember { mutableStateOf(TreeMode.Composables) }
     var showLibrary by remember { mutableStateOf(false) }
@@ -119,11 +120,11 @@ fun LayoutScreen(
     }
     val snapshot = state.snapshot
     if (snapshot == null) {
-        DetailSplit(panes, modifier, detail = { DetailPlaceholder(NO_CAPTURE_DETAIL_TEXT) }) {
+        DetailSplit(panes, modifier, detail = { DetailPlaceholder(strings.noCaptureSelected) }) {
             Column(Modifier.fillMaxSize()) {
                 captureBar()
                 Text(
-                    "'캡처'를 누르면 앱의 지금 화면을 가져옵니다.",
+                    strings.captureHint,
                     Modifier.padding(32.dp),
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -135,9 +136,6 @@ fun LayoutScreen(
     }
 }
 
-/** Shown in the details panel before the first capture. */
-const val NO_CAPTURE_DETAIL_TEXT = "캡처한 뒤 트리나 스크린샷에서 노드를 고르면 속성을 여기에 보여줍니다."
-
 @Composable
 private fun CaptureBar(
     state: LayoutState,
@@ -147,40 +145,41 @@ private fun CaptureBar(
     onCompositionChange: (Boolean) -> Unit,
     onRestartApp: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     val status = state.status
     val autoRefresh = state.autoRefresh
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedButton(onClick = onCapture, enabled = status !is CaptureStatus.Pending) { Text("캡처") }
+            OutlinedButton(onClick = onCapture, enabled = status !is CaptureStatus.Pending) { Text(strings.capture) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = autoRefresh.enabled, onCheckedChange = onAutoRefreshChange)
-                Text(AUTO_REFRESH_LABEL)
+                Text(strings.autoRefresh)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = state.composition.enabled, onCheckedChange = onCompositionChange)
-                Text(COMPOSITION_LABEL)
+                Text(strings.compositionTree)
             }
             when {
-                status is CaptureStatus.Pending -> Text(CAPTURE_PENDING_TEXT)
-                state.snapshot != null -> Text(state.snapshot.summary(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                status is CaptureStatus.Pending -> Text(strings.capturePending)
+                state.snapshot != null -> Text(strings.summary(state.snapshot), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (status is CaptureStatus.Failed) {
-            val message = status.failure.toMessage(timeout)
+            val message = strings.captureFailure(status.failure, timeout)
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                 Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }
         val notice = autoRefresh.notice
         if (autoRefresh.enabled && notice != null) {
-            val message = notice.toMessage()
+            val message = strings.autoRefreshNotice(notice)
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                 Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         } else if (autoRefresh.enabled) {
-            Text(AUTO_REFRESH_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.autoRefreshHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        compositionNotice(state)?.let { notice ->
+        strings.compositionNotice(state)?.let { notice ->
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -190,13 +189,13 @@ private fun CaptureBar(
                     Text(notice.text, Modifier.weight(1f))
                     if (notice.offersRestart) {
                         OutlinedButton(onClick = onRestartApp, enabled = state.composition.restart != RestartState.Restarting) {
-                            Text(RESTART_LABEL)
+                            Text(strings.restartApp)
                         }
                     }
                 }
             }
         }
-        state.snapshot?.notes?.forEach { note ->
+        state.snapshot?.let(strings::notes)?.forEach { note ->
             Text("· $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -290,7 +289,7 @@ private fun TreeOptions(view: LayoutView, onModeChange: (TreeMode) -> Unit, onSh
         if (view.mode == TreeMode.Composables) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = view.showLibrary, onCheckedChange = onShowLibraryChange)
-                Text(SHOW_LIBRARY_LABEL, style = MaterialTheme.typography.bodySmall)
+                Text(LocalStrings.current.showLibrary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -325,7 +324,7 @@ private fun NodeTree(
                 itemsIndexed(rows, key = { _, row -> rowKey(tree, row) }) { _, row ->
                     when (row) {
                         is TreeRow.Window -> Text(
-                            "창 ${row.index + 1} · ${row.title}",
+                            LocalStrings.current.window(row.index + 1, row.title),
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -375,7 +374,7 @@ private fun NodeRow(row: TreeRow.Node, linked: LayoutNode?, selected: Boolean, o
         )
         if (row.detached) {
             Text(
-                "부모 없음",
+                LocalStrings.current.noParent,
                 Modifier.padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelSmall,
@@ -459,7 +458,8 @@ private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modi
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     Box(modifier) {
         if (node == null) {
-            DetailPlaceholder(if (lost) SELECTION_LOST_TEXT else "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다.")
+            val strings = LocalStrings.current
+            DetailPlaceholder(if (lost) strings.selectionLost else strings.pickNode)
             return@Box
         }
         val window = snapshot.capture.windows.getOrNull(selected.window)?.title.orEmpty()

@@ -125,13 +125,13 @@ internal const val SOFTWARE_SCALE = 0.5f
  */
 internal fun screenshotNotes(sdkInt: Int, unsupported: List<String>, failed: List<String>): List<String> = buildList {
     if (sdkInt < 26) {
-        add("API $sdkInt: 스크린샷을 절반 해상도 software draw로 찍었다. SurfaceView·TextureView 내용은 빠질 수 있다")
+        add("API $sdkInt: screenshots are taken at half resolution with software drawing. SurfaceView and TextureView content may be missing")
     }
     if (unsupported.isNotEmpty()) {
-        add("스크린샷이 없는 창: ${unsupported.joinToString(", ")} (API $sdkInt 에서는 액티비티 창만 찍을 수 있다)")
+        add("Windows without a screenshot: ${unsupported.joinToString(", ")} (only activity windows can be taken on API $sdkInt)")
     }
     if (failed.isNotEmpty()) {
-        add("스크린샷을 찍지 못한 창: ${failed.joinToString(", ")}")
+        add("Windows whose screenshot failed: ${failed.joinToString(", ")}")
     }
 }
 
@@ -207,5 +207,5 @@ internal class NodeBudget(private val max: Int = MAX_NODES) {
         return true
     }
 
-    fun note(): String? = if (exhausted) "노드가 많아 ${max}개에서 잘랐다. 나머지 노드는 빠졌다" else null
+    fun note(): String? = if (exhausted) "Too many nodes: cut at ${max}. The remaining nodes are left out" else null
 }

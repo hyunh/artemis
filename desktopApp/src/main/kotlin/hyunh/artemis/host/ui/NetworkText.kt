@@ -27,37 +27,20 @@ data class RowSummary(
     val size: String,
 )
 
-fun NetworkEntry.summary(zone: ZoneId = ZoneId.systemDefault()) = RowSummary(
+fun NetworkEntry.summary(strings: Strings, zone: ZoneId = ZoneId.systemDefault()) = RowSummary(
     time = timeText(startTimeMs, zone),
     method = method,
     url = url.take(MAX_ROW_URL),
-    status = outcome.statusText,
+    status = strings.outcome(outcome),
     duration = outcome.durationMs?.let(::durationText) ?: NONE,
-    size = (outcome as? Outcome.Completed)?.body?.sizeText ?: NONE,
+    size = (outcome as? Outcome.Completed)?.body?.let { strings.sizeText(it) } ?: NONE,
 )
-
-val Outcome.statusText: String
-    get() = when (this) {
-        Outcome.Pending -> "진행 중"
-        is Outcome.Completed -> statusCode.toString()
-        is Outcome.Failed -> "실패"
-        Outcome.Interrupted -> "중단"
-    }
 
 val Outcome.durationMs: Long?
     get() = when (this) {
         is Outcome.Completed -> durationMs
         is Outcome.Failed -> durationMs
         Outcome.Pending, Outcome.Interrupted -> null
-    }
-
-/** An explanation added under the status. `null` if there is nothing to explain. */
-val Outcome.explanation: String?
-    get() = when (this) {
-        Outcome.Pending -> "응답을 기다리는 중입니다."
-        is Outcome.Completed -> null
-        is Outcome.Failed -> "실패 사유: $reason"
-        Outcome.Interrupted -> "결과를 받기 전에 연결이 끊겼습니다. 앱에서 요청이 어떻게 됐는지는 알 수 없습니다."
     }
 
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
@@ -81,42 +64,40 @@ fun byteText(bytes: Long): String = when {
  * The original size of the body. If unknown and truncated, we only know it is at least the received size. If nothing
  * was received either, it is unknown.
  */
-val CapturedBody.sizeText: String
-    get() = when {
-        totalSize != HttpBody.UNKNOWN_SIZE && totalSize >= 0 -> byteText(totalSize)
-        truncated && capturedSize == 0 -> "알 수 없음"
-        truncated -> "≥ ${byteText(capturedSize.toLong())}"
-        else -> byteText(capturedSize.toLong())
-    }
+fun Strings.sizeText(body: CapturedBody): String = when {
+    body.totalSize != HttpBody.UNKNOWN_SIZE && body.totalSize >= 0 -> byteText(body.totalSize)
+    body.truncated && body.capturedSize == 0 -> unknownSize
+    body.truncated -> "≥ ${byteText(body.capturedSize.toLong())}"
+    else -> byteText(body.capturedSize.toLong())
+}
 
 /** The notice shown above the body. The first line is the size and kind. */
-fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): List<String> = buildList {
+fun Strings.bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): List<String> = buildList {
     if (body == null) {
-        add("바디 없음")
+        add(noBody)
         return@buildList
     }
-    add(listOfNotNull(body.sizeText, mimeType).joinToString(" · "))
+    add(listOfNotNull(sizeText(body), mimeType).joinToString(" · "))
     // A body with nothing received is reported separately below.
     if (body.truncated && body.capturedSize > 0) {
         val captured = byteText(body.capturedSize.toLong())
         if (body.totalSize >= 0) {
-            add("잘림: 전체 ${byteText(body.totalSize)} 중 앞 ${captured}만 받았습니다.")
+            add(truncated(byteText(body.totalSize), captured))
         } else {
             // A body of unknown length: the app closed it before reading to the end, or it hit the body limit, and the
             // SDK does not know whether anything was left. Do not claim it was truncated.
-            add("앞 ${captured}까지 받았습니다. 전체 크기를 알 수 없어 뒤에 내용이 더 있었는지는 모릅니다(앱이 끝까지 읽기 전에 닫았거나 바디 상한에 닿음).")
+            add(receivedOfUnknownLength(captured))
         }
     }
     when (content) {
-        BodyContent.None, BodyContent.Empty -> add("빈 바디")
-        BodyContent.NotCaptured ->
-            add("내용을 받지 못했습니다. 바디 상한이 0이거나, 앱이 읽지 않았거나, 다시 읽을 수 없는 바디입니다.")
-        is BodyContent.SizeOnly -> add("이미지 같은 바이너리 바디는 내용 없이 크기만 받습니다.")
-        BodyContent.Discarded -> add("Host의 메모리 상한 때문에 바디를 버렸습니다.")
-        is BodyContent.Binary -> add("텍스트가 아니어서 내용을 표시하지 않습니다.")
+        BodyContent.None, BodyContent.Empty -> add(emptyBody)
+        BodyContent.NotCaptured -> add(bodyNotCaptured)
+        is BodyContent.SizeOnly -> add(bodySizeOnly)
+        BodyContent.Discarded -> add(bodyDiscarded)
+        is BodyContent.Binary -> add(bodyNotText)
         is BodyContent.Text -> when (content.kind) {
-            TextKind.InvalidJson -> add("JSON 형식이 올바르지 않아 원문을 표시합니다.")
-            TextKind.UnformattedJson -> add("JSON이 너무 복잡해 정렬하지 않고 원문을 표시합니다.")
+            TextKind.InvalidJson -> add(invalidJson)
+            TextKind.UnformattedJson -> add(unformattedJson)
             TextKind.Json, TextKind.Plain -> Unit
         }
     }
@@ -128,5 +109,3 @@ fun bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: String?): Lis
  */
 fun showsNetworkScreen(state: ConnectionState, hasEntries: Boolean): Boolean = hasEntries || state.app != null
 
-/** The number of rows shown. When filtered, the total count is shown too. */
-fun countText(shown: Int, total: Int, filtered: Boolean): String = if (filtered) "$shown / ${total}건" else "${total}건"

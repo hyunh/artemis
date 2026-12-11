@@ -46,7 +46,7 @@ class ProcessCommandRunner(
             val stdoutDone = CompletableFuture.runAsync({ process.inputStream.copyTo(stdout) }, executor)
             val stderrDone = CompletableFuture.runAsync({ process.errorStream.copyTo(stderr) }, executor)
             val exited = withTimeoutOrNull(timeout) { process.onExit().await() }
-                ?: throw IOException("${command.first()}이(가) ${timeout} 안에 끝나지 않았다")
+                ?: throw IOException("${command.first()} did not finish within $timeout")
             withTimeoutOrNull(outputGrace) {
                 stdoutDone.await()
                 stderrDone.await()

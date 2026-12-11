@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,7 +50,7 @@ import hyunh.artemis.host.network.NetworkStore
 import kotlin.time.Duration
 
 @Composable
-fun HostApp(controller: ConnectionController, network: NetworkStore, layout: LayoutStore) {
+fun HostApp(controller: ConnectionController, network: NetworkStore, layout: LayoutStore, languages: LanguageSetting) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
     val target by controller.target.collectAsState()
@@ -55,6 +58,7 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
     val targetApp by controller.targetApp.collectAsState()
     val entries by network.entries.collectAsState()
     val layoutState by layout.state.collectAsState()
+    val language by languages.language.collectAsState()
     HostScreen(
         state = state,
         devices = devices,
@@ -72,13 +76,15 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
         onLayoutVisible = layout::setVisible,
         onCompositionChange = layout::setComposition,
         onRestartApp = layout::restartApp,
+        language = language,
+        onLanguageChange = languages::set,
     )
 }
 
 /** The feature areas the main body switches between. */
-enum class Feature(val label: String) {
-    Network("네트워크"),
-    Layout("레이아웃"),
+enum class Feature {
+    Network,
+    Layout,
 }
 
 /**
@@ -105,6 +111,39 @@ fun HostScreen(
     onLayoutVisible: (Boolean) -> Unit = {},
     onCompositionChange: (Boolean) -> Unit = {},
     onRestartApp: () -> Unit = {},
+    language: Language = Language.DEFAULT,
+    onLanguageChange: (Language) -> Unit = {},
+) {
+    CompositionLocalProvider(LocalStrings provides language.strings) {
+        HostLayout(
+            state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
+            apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
+            language, onLanguageChange,
+        )
+    }
+}
+
+@Composable
+private fun HostLayout(
+    state: ConnectionState,
+    devices: List<Device>,
+    target: Device?,
+    entries: List<NetworkEntry>,
+    layout: LayoutState,
+    captureTimeout: Duration,
+    onSelectDevice: (String) -> Unit,
+    onClear: () -> Unit,
+    onCapture: () -> Unit,
+    initialFeature: Feature,
+    apps: List<SocketName>,
+    targetApp: SocketName?,
+    onSelectApp: (SocketName) -> Unit,
+    onAutoRefreshChange: (Boolean) -> Unit,
+    onLayoutVisible: (Boolean) -> Unit,
+    onCompositionChange: (Boolean) -> Unit,
+    onRestartApp: () -> Unit,
+    language: Language,
+    onLanguageChange: (Language) -> Unit,
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
     val panes = remember { PaneWidths() }
@@ -116,7 +155,7 @@ fun HostScreen(
         onWidthChange = { panes.sidebar = it },
         limits = SIDEBAR_LIMITS,
         panel = {
-            Sidebar(feature, { feature = it }) {
+            Sidebar(feature, { feature = it }, language, onLanguageChange) {
                 ConnectionInfo(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
             }
         },
@@ -142,20 +181,37 @@ fun HostScreen(
     }
 }
 
-/** The left menu: [connection] on top and the feature list below it. */
+/** The left menu: [connection] on top, the feature list below it, and the language at the bottom. */
 @Composable
-private fun Sidebar(selected: Feature, onSelect: (Feature) -> Unit, connection: @Composable () -> Unit) {
+private fun Sidebar(
+    selected: Feature,
+    onSelect: (Feature) -> Unit,
+    language: Language,
+    onLanguageChange: (Language) -> Unit,
+    connection: @Composable () -> Unit,
+) {
+    val strings = LocalStrings.current
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            connection()
-            HorizontalDivider()
-            Text(
-                "기능",
-                Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Feature.entries.forEach { feature -> FeatureItem(feature, feature == selected) { onSelect(feature) } }
+        // At least as tall as the panel, so the language sits at the bottom; scrolls when the panel is shorter.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) {
+                connection()
+                HorizontalDivider()
+                Text(
+                    strings.features,
+                    Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Feature.entries.forEach { feature -> FeatureItem(feature, feature == selected) { onSelect(feature) } }
+                Spacer(Modifier.weight(1f))
+                HorizontalDivider()
+                Column(Modifier.padding(16.dp)) {
+                    Field(strings.language) {
+                        Picker(language.nativeName, Language.entries, { it.nativeName }, onLanguageChange)
+                    }
+                }
+            }
         }
     }
 }
@@ -163,7 +219,7 @@ private fun Sidebar(selected: Feature, onSelect: (Feature) -> Unit, connection: 
 @Composable
 private fun FeatureItem(feature: Feature, selected: Boolean, onClick: () -> Unit) {
     Text(
-        feature.label,
+        LocalStrings.current.feature(feature),
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
@@ -205,7 +261,7 @@ private fun StatusIndicator(state: ConnectionState) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Spacer(Modifier.width(8.dp))
-        Text(state.label, fontWeight = FontWeight.SemiBold)
+        Text(LocalStrings.current.state(state), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -256,10 +312,11 @@ private fun <T> Picker(current: String, options: List<T>, label: (T) -> String, 
 
 @Composable
 private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevice: (String) -> Unit) {
-    val current = target?.displayName ?: if (devices.isNotEmpty()) "기기 선택" else "기기 없음"
-    Field("기기") {
+    val strings = LocalStrings.current
+    val current = target?.let(strings::deviceName) ?: if (devices.isNotEmpty()) strings.selectDevice else strings.noDevice
+    Field(strings.device) {
         if (showsDevicePicker(devices)) {
-            Picker(current, devices, { it.menuLabel }) { onSelectDevice(it.serial) }
+            Picker(current, devices, strings::menuLabel) { onSelectDevice(it.serial) }
         } else {
             Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -276,9 +333,10 @@ private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetAp
     val app = state.app
     val dimmed = state !is ConnectionState.Connected
     val dimColor = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-    Field("앱") {
+    val strings = LocalStrings.current
+    Field(strings.app) {
         val info = if (showsAppPicker(apps)) {
-            Picker(targetApp?.label ?: "앱 선택", apps, { it.label }, onSelectApp)
+            Picker(targetApp?.let(strings::app) ?: strings.selectApp, apps, strings::app, onSelectApp)
             app?.takeIf { it.packageName == targetApp?.packageName }
         } else {
             Text(app?.packageName ?: "—", color = dimColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -286,7 +344,7 @@ private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetAp
         }
         info?.let {
             Text(
-                "${it.versionText} · SDK ${it.sdkVersion}",
+                "${strings.versionText(it)} · SDK ${it.sdkVersion}",
                 color = dimColor,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
@@ -298,10 +356,11 @@ private fun AppSelector(state: ConnectionState, apps: List<SocketName>, targetAp
 
 @Composable
 private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
+    val strings = LocalStrings.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val message = state.problem?.toMessage()
+        val message = state.problem?.let(strings::problem)
         if (message == null) {
-            Text("기기를 찾고 있습니다…", style = MaterialTheme.typography.titleLarge)
+            Text(strings.searchingForDevices, style = MaterialTheme.typography.titleLarge)
         } else {
             Text(message.cause, style = MaterialTheme.typography.titleLarge)
             Text(message.action, style = MaterialTheme.typography.bodyLarge)
@@ -313,10 +372,11 @@ private fun StatusDetail(state: ConnectionState, modifier: Modifier) {
 @Composable
 private fun ProblemBanner(state: ConnectionState) {
     if (state is ConnectionState.Connected) return
-    val message = state.problem?.toMessage()
+    val strings = LocalStrings.current
+    val message = state.problem?.let(strings::problem)
     Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
         Text(
-            message?.let { "${it.cause} ${it.action}" } ?: "기기를 찾고 있습니다…",
+            message?.let { "${it.cause} ${it.action}" } ?: strings.searchingForDevices,
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }

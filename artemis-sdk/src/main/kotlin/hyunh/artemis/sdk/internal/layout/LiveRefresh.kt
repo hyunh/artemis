@@ -105,7 +105,7 @@ internal fun liveScreenshotsAvailable(sdkInt: Int): Boolean = sdkInt >= 34
 
 /** Note sent with an auto-refresh capture that carries no screenshots because of the API level. */
 internal fun liveScreenshotNote(sdkInt: Int): String =
-    "API $sdkInt: 자동 새로고침은 트리만 새로고침한다. 스크린샷은 '캡처'로 받는다"
+    "API $sdkInt: auto-refresh updates the tree only. Use Capture to get a screenshot"
 
 /** Size of a [width] × [height] image at [scale], at least 1 × 1. */
 internal fun scaledSize(width: Int, height: Int, scale: Float): Pair<Int, Int> =

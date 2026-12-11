@@ -77,7 +77,7 @@ class FrameReader(
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             if (closedByThisSide()) return null
-            throw FramingException("프레임 본문을 읽는 중 스트림이 끝났다 (기대 ${length}바이트, 받은 ${offset}바이트)")
+            throw FramingException("Stream ended while reading a frame body (expected ${length} bytes, got ${offset})")
         }
         return body
     }
@@ -100,17 +100,17 @@ class FrameReader(
                 // Propagate only when this coroutine was actually cancelled; treat everything else as end of stream.
                 currentCoroutineContext().ensureActive()
                 if (index == 0 || closedByThisSide()) return null
-                throw FramingException("프레임 길이를 읽는 중 스트림이 끝났다")
+                throw FramingException("Stream ended while reading a frame length")
             }
             onProgress()
             result = result or ((byte and 0x7f).toLong() shl shift)
             if (byte and 0x80 == 0) {
-                if (result > maxFrameSize) throw FramingException("프레임이 너무 크다: ${result}바이트 (상한 ${maxFrameSize})")
+                if (result > maxFrameSize) throw FramingException("Frame too large: ${result} bytes (limit ${maxFrameSize})")
                 return result.toInt()
             }
             shift += 7
         }
-        throw FramingException("프레임 길이 varint가 너무 길다")
+        throw FramingException("Frame length varint too long")
     }
 }
 

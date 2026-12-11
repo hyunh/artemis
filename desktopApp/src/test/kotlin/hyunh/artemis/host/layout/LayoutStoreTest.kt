@@ -76,7 +76,8 @@ class LayoutStoreTest {
         assertEquals(CaptureStatus.Idle, store.state.value.status)
         assertEquals(1, snapshot.tree.nodeCount)
         assertNotNull(snapshot.images.single())
-        assertEquals(listOf("note"), snapshot.notes)
+        assertEquals(listOf("note"), snapshot.capture.notes)
+        assertEquals(emptyList(), snapshot.outlinedWindows)
 
         // A finished request does not fail as time passes.
         advanceTimeBy(10.seconds)
@@ -189,10 +190,7 @@ class LayoutStoreTest {
         runCurrent()
         val snapshot = assertNotNull(store.state.value.snapshot)
         assertEquals(listOf(null, null), snapshot.images)
-        assertEquals(
-            listOf("'Main' 창은 스크린샷이 없어 테두리만 그립니다.", "'Dialog' 창의 스크린샷을 해석하지 못해 테두리만 그립니다."),
-            snapshot.notes,
-        )
+        assertEquals(listOf(OutlinedWindow("Main", undecodable = false), OutlinedWindow("Dialog", undecodable = true)), snapshot.outlinedWindows)
     }
 
     @Test

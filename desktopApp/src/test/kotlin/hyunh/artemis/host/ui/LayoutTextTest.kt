@@ -136,14 +136,16 @@ class LayoutTextTest {
 
     @Test
     fun `FR-LAY-01 timeouts and disconnects explain that the app may be frozen in the background`() {
-        val timedOut = CaptureFailure.TimedOut.toMessage(5.seconds)
-        assertEquals("앱이 5초 안에 캡처를 보내지 않았습니다.", timedOut.cause)
-        assertTrue("백그라운드" in timedOut.action)
-        assertTrue("백그라운드" in CaptureFailure.Disconnected.toMessage(5.seconds).action)
-        assertTrue("연결되어 있지 않아" in CaptureFailure.NotConnected.toMessage(5.seconds).cause)
-        assertTrue("no screen" in CaptureFailure.Rejected("no screen").toMessage(5.seconds).cause)
-        assertTrue("boom" in CaptureFailure.Unreadable("boom").toMessage(5.seconds).cause)
-        assertEquals("앱이 0.5초 안에 캡처를 보내지 않았습니다.", CaptureFailure.TimedOut.toMessage(500.milliseconds).cause)
+        val en = EnglishStrings
+        val timedOut = en.captureFailure(CaptureFailure.TimedOut, 5.seconds)
+        assertEquals("The app did not send the capture within 5 seconds.", timedOut.cause)
+        assertTrue("background" in timedOut.action)
+        assertTrue("background" in en.captureFailure(CaptureFailure.Disconnected, 5.seconds).action)
+        assertTrue("not connected" in en.captureFailure(CaptureFailure.NotConnected, 5.seconds).cause)
+        assertTrue("no screen" in en.captureFailure(CaptureFailure.Rejected("no screen"), 5.seconds).cause)
+        assertTrue("boom" in en.captureFailure(CaptureFailure.Unreadable("boom"), 5.seconds).cause)
+        assertEquals("The app did not send the capture within 0.5 seconds.", en.captureFailure(CaptureFailure.TimedOut, 500.milliseconds).cause)
+        assertEquals("앱이 5초 안에 캡처를 보내지 않았습니다.", KoreanStrings.captureFailure(CaptureFailure.TimedOut, 5.seconds).cause)
     }
 
     @Test
@@ -185,7 +187,7 @@ class LayoutTextTest {
     fun `FR-LAY-07 screens created before turning it on are explained with a restart, other cases with their reason`() {
         val capture = Message.LayoutCapture(1, 0, 1f, emptyList())
         fun notice(status: CompositionStatus?, composition: CompositionState = CompositionState(enabled = true)) =
-            compositionNotice(LayoutState(snapshot = status?.let { LayoutSnapshot.of(capture.copy(composition = it), { _, _ -> null }) }, composition = composition))
+            EnglishStrings.compositionNotice(LayoutState(snapshot = status?.let { LayoutSnapshot.of(capture.copy(composition = it), { _, _ -> null }) }, composition = composition))
 
         assertEquals(null, notice(CompositionStatus.NotRecorded, CompositionState(enabled = false)), "nothing while off")
         assertEquals(null, notice(CompositionStatus.Recorded))
@@ -195,8 +197,8 @@ class LayoutTextTest {
         assertTrue(!notice(CompositionStatus.Unspecified)!!.offersRestart)
         assertTrue(notice(CompositionStatus.Unspecified)!!.text.contains("SDK"))
 
-        val refused = CompositionState(enabled = true, recording = Message.CompositionRecordingState(false, false, "앱에 Compose가 없다"))
-        assertTrue(notice(CompositionStatus.NoCompose, refused)!!.text.contains("앱에 Compose가 없다"))
+        val refused = CompositionState(enabled = true, recording = Message.CompositionRecordingState(false, false, "The app has no Compose"))
+        assertTrue(notice(CompositionStatus.NoCompose, refused)!!.text.contains("The app has no Compose"))
         val failed = CompositionState(enabled = true, restart = RestartState.Failed(RestartFailure.AdbFailed("device offline")))
         assertTrue(notice(CompositionStatus.Recorded, failed)!!.text.contains("device offline"))
         assertTrue(!notice(CompositionStatus.NotRecorded, CompositionState(enabled = true, restart = RestartState.Restarting))!!.offersRestart)

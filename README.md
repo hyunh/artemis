@@ -72,9 +72,10 @@ requests through untouched.
 
 1. Run the debug build of your app on the device
 2. Open the Artemis Host
-3. When the left menu says "연결됨" (connected), make a request in your app. It shows up in the network view right away
+3. When the left menu says "Connected", make a request in your app. It shows up in the network view right away
 
-The Host's interface is in Korean for now.
+The Host's interface is in English. To switch it to Korean, pick 한국어 under Language at the bottom of the left menu;
+the Host remembers it.
 
 ## Configuration
 
@@ -103,10 +104,10 @@ Drag the borders between them to resize.
 - **Left menu** — connection state (waiting / connected / disconnected / reconnecting), device and app at the top. If
   there are several devices, or several SDK-enabled apps on one device (including the same app in a dual-app or work
   profile), pick one from the menu. The Host reconnects by itself when the connection drops. Below them, pick the
-  network ("네트워크") or layout ("레이아웃") view
+  network or layout view
 - **Network** — request list and filters in the middle. Click a row to see the request and response headers and bodies
   on the right
-- **Layout** — "캡처" (capture) takes the current screen. Pick a node in the tree or on the screenshot, both in the
+- **Layout** — Capture takes the current screen. Pick a node in the tree or on the screenshot, both in the
   middle, to see its properties on the right. Clicking the same spot again moves to the node underneath. Turn on
   auto-refresh to update the tree and screenshot whenever the screen changes, keeping your selection
 
@@ -116,10 +117,10 @@ The Host looks for adb in `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `PATH`, and then A
 
 | Symptom (message in the Host) | What to check |
 |---|---|
-| "연결된 기기가 없습니다" (no device connected) | The USB cable carries data, USB debugging is on, and you accepted the "Allow USB debugging" prompt on the device |
-| "앱이 실행 중이 아닙니다" (app not running) | You are running the **debug** build. Release builds contain the no-op, which never connects |
-| "앱이 연결 요청에 응답하지 않았습니다" (app did not respond) / stuck reconnecting | The app may be in the background. Android pauses background apps after a few seconds; bring the app to the foreground and it reconnects within a few seconds. A debugger breakpoint has the same effect |
-| "앱이 여러 개 실행 중입니다" (several apps running) | Pick the app to connect to from the app menu in the left menu |
+| "No device is connected." | The USB cable carries data, USB debugging is on, and you accepted the "Allow USB debugging" prompt on the device |
+| "No app with the Artemis SDK is running on the device." | You are running the **debug** build. Release builds contain the no-op, which never connects |
+| "The app did not respond to the connection request." / stuck reconnecting | The app may be in the background. Android pauses background apps after a few seconds; bring the app to the foreground and it reconnects within a few seconds. A debugger breakpoint has the same effect |
+| "Several apps with the Artemis SDK are running on the device." | Pick the app to connect to from the app menu in the left menu |
 | Layout capture fails saying capture is turned off | The app turned it off with `Artemis.configure { layout = false }` |
 | A second Host does not connect | An app accepts one Host at a time. The one connected first stays |
 | A version mismatch message | The SDK and the Host speak different protocol versions. Use the Host from the same release as the SDK |
@@ -173,7 +174,7 @@ git clone https://github.com/hyunh/artemis.git && cd artemis
 ```
 
 Open the sample app on the device and the Host's left menu turns to connected and shows the app info. Tap the buttons in
-the sample app's Network section to see requests in the Host's network view, and press "캡처" in the Host's layout view
+the sample app's Network section to see requests in the Host's network view, and press Capture in the Host's layout view
 to see the current screen.
 
 ## Development

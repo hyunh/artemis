@@ -67,17 +67,17 @@ internal suspend fun snapshotCompositions(
                 failure = read.error
             }
             CompositionRead.TooLarge -> {
-                notes += "Composition 트리가 너무 커서 그룹 ${CompositionReader.MAX_GROUPS}개까지만 읽었다. 나머지 Composable은 빠졌다"
+                notes += "The Composition tree is too large: read only the first ${CompositionReader.MAX_GROUPS} groups. The remaining Composables are left out"
                 break
             }
         }
     }
     if (changing > 0) {
-        notes += "화면이 계속 바뀌어 Composition 트리의 일부(컴포지션 ${changing}개)를 읽지 못했다. 그 부분의 Composable은 빠졌고, " +
-            "semantics 트리와 스크린샷은 그대로다"
+        notes += "The screen kept changing, so part of the Composition tree (${changing} compositions) could not be read. Its Composables are left out; " +
+            "the semantics tree and screenshot are complete"
     }
     failure?.let {
-        notes += "Composition 트리의 일부(컴포지션 ${failed}개)를 읽지 못했다: ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200)
+        notes += "Could not read part of the Composition tree (${failed} compositions): ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200)
     }
     return CompositionPass(status, roots, windows, compositions, reader.groupsRead, reader.retries)
 }

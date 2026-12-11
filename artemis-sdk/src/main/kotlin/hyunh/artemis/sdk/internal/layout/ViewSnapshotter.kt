@@ -59,11 +59,11 @@ internal class ViewSnapshotter(
             try {
                 var detached = 0
                 semantics = ComposeSemantics.snapshot(view, number, budget, checkpoint) { detached++ }
-                if (detached > 0) notes += "캡처하는 동안 화면에서 사라진 Compose 노드 ${detached}개를 뺐다"
+                if (detached > 0) notes += "Left out ${detached} Compose nodes that left the screen during the capture"
             } catch (t: Throwable) {
                 // For example, the API changed in a Compose version other than the minimum supported one. The View tree is still sent.
                 role = ViewRole.Plain
-                notes += "Compose semantics를 읽지 못했다: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
+                notes += "Could not read Compose semantics: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
             }
         }
 

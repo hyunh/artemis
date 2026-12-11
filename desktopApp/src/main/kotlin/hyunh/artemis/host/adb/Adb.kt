@@ -6,28 +6,18 @@ import java.nio.file.Path
 /** One device as reported by `adb devices`. */
 data class Device(val serial: String, val state: DeviceState, val model: String? = null) {
     /**
-     * The name shown on screen. Includes the model name when known. A wireless connection shows the device serial and a
-     * wireless marker instead of the long serial.
+     * The short id to show if this is a wireless adb connection; otherwise `null`.
+     *
+     * - Wireless debugging (Android 11+) uses an mDNS name as the serial:
+     *   `adb-<device serial>-<random chars>._adb-tls-connect._tcp`. Only the device serial is kept
+     * - A connection made with `adb tcpip`/`adb connect` is `<address>:<port>`. It is kept as is
      */
-    val displayName: String
+    val wirelessId: String?
         get() {
-            val id = wirelessLabel(serial) ?: serial
-            return model?.let { "$it ($id)" } ?: id
+            MDNS_SERIAL.matchEntire(serial)?.let { return it.groupValues[1] }
+            if (TCP_SERIAL.matches(serial)) return serial
+            return null
         }
-}
-
-/**
- * The name to show if [serial] belongs to a wireless adb connection; otherwise `null`.
- *
- * - Wireless debugging (Android 11+) uses an mDNS name as the serial:
- *   `adb-<device serial>-<random chars>._adb-tls-connect._tcp`. Only the device serial is kept
- * - A connection made with `adb tcpip`/`adb connect` is `<address>:<port>`. It is kept as is, with only the wireless
- *   marker appended
- */
-internal fun wirelessLabel(serial: String): String? {
-    MDNS_SERIAL.matchEntire(serial)?.let { return "${it.groupValues[1]}, 무선" }
-    if (TCP_SERIAL.matches(serial)) return "$serial, 무선"
-    return null
 }
 
 private val MDNS_SERIAL = Regex("""adb-(.+)-[^-]+\._adb-tls-connect\._tcp\.?""")
@@ -51,7 +41,7 @@ enum class DeviceState {
 /** An adb call failed. */
 sealed class AdbException(message: String) : Exception(message) {
     /** The adb executable was not found. */
-    class NotFound : AdbException("adb를 찾지 못했다")
+    class NotFound : AdbException("adb not found")
 
     /** adb failed or its output could not be parsed. [message] holds what adb reported. */
     class CommandFailed(message: String) : AdbException(message)
@@ -114,7 +104,7 @@ class AdbClient(
     override suspend fun forward(serial: String, socketName: String): Int {
         val output = adb("-s", serial, "forward", "tcp:0", "localabstract:$socketName")
         return output.trim().toIntOrNull()
-            ?: throw AdbException.CommandFailed("adb forward가 포트 번호 대신 다른 것을 출력했다: ${output.trim()}")
+            ?: throw AdbException.CommandFailed("adb forward printed something other than a port number: ${output.trim()}")
     }
 
     override suspend fun removeForward(serial: String, port: Int) {
@@ -137,7 +127,7 @@ class AdbClient(
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageName,
         )
         val component = parseLauncherActivity(resolved, packageName)
-            ?: throw AdbException.CommandFailed("$packageName 의 시작 화면(런처 액티비티)을 찾지 못했다: ${resolved.trim()}")
+            ?: throw AdbException.CommandFailed("Could not find the launcher activity of $packageName: ${resolved.trim()}")
         val started = adb("-s", serial, "shell", "am", "start", "--user", user, "-n", component)
         // Older devices exit with 0 even when the activity did not start.
         started.lines().firstOrNull { it.trim().startsWith("Error") }?.let { throw AdbException.CommandFailed(it.trim()) }
@@ -148,10 +138,10 @@ class AdbClient(
         val result = try {
             runner.run(listOf(path.toString()) + args)
         } catch (e: IOException) {
-            throw AdbException.CommandFailed("adb를 실행하지 못했다: ${e.message}")
+            throw AdbException.CommandFailed("Could not run adb: ${e.message}")
         }
         if (result.exitCode != 0) {
-            val detail = result.stderr.trim().ifEmpty { result.stdout.trim() }.ifEmpty { "종료 코드 ${result.exitCode}" }
+            val detail = result.stderr.trim().ifEmpty { result.stdout.trim() }.ifEmpty { "exit code ${result.exitCode}" }
             throw AdbException.CommandFailed(detail)
         }
         return result.stdout
@@ -219,7 +209,7 @@ internal fun parseForwards(output: String): List<Forward> = output.lines().mapNo
 internal fun parseDevices(output: String): List<Device> {
     val lines = output.lines()
     val header = lines.indexOfFirst { it.trim().startsWith("List of devices attached") }
-    if (header < 0) throw AdbException.CommandFailed("adb devices의 출력을 해석할 수 없다: ${output.trim()}")
+    if (header < 0) throw AdbException.CommandFailed("Cannot parse the output of adb devices: ${output.trim()}")
     return lines.drop(header + 1)
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("*") }

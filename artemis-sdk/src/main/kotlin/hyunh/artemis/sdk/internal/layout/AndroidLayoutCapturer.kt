@@ -71,7 +71,7 @@ internal class AndroidLayoutCapturer(
         val started = System.nanoTime()
         val shots = shotPlan(options)
         val (pass, mainTime) = snapshotInSlices(shots)
-        if (pass.windows.isEmpty()) throw LayoutCaptureException("보이는 창이 없다. 앱이 화면에 떠 있지 않을 수 있다")
+        if (pass.windows.isEmpty()) throw LayoutCaptureException("No visible window. The app may not be on screen")
 
         var drawNanos = 0L
         val unsupported = mutableListOf<String>()
@@ -152,8 +152,8 @@ internal class AndroidLayoutCapturer(
         )
         val notes = pass.notes + screenshotNotes(sdkInt, unsupported, failed) + listOfNotNull(
             shots.note,
-            composableBudget.note()?.let { "Composable 노드가 많아 ${MAX_COMPOSABLES}개에서 잘랐다. 나머지 Composable은 빠졌다" },
-            composableFailure?.let { "Composition 트리를 만들지 못했다: ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200) },
+            composableBudget.note()?.let { "Too many Composable nodes: cut at ${MAX_COMPOSABLES}. The remaining Composables are left out" },
+            composableFailure?.let { "Could not build the Composition tree: ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200) },
         )
         return CapturedLayout(pass.density, windows, notes, compositions.status)
     }
@@ -247,7 +247,7 @@ internal class AndroidLayoutCapturer(
             snapshotCompositions(views, recording, checkpoint, notes)
         } catch (t: Throwable) {
             log.warn("Failed to read the Composition tree", t)
-            notes += "Composition 트리를 읽지 못했다: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
+            notes += "Could not read the Composition tree: ${t::class.java.simpleName} ${t.message.orEmpty()}".trim().clipped(200)
             CompositionPass(if (recording) CompositionStatus.Recorded else CompositionStatus.Off)
         }
     }
@@ -431,7 +431,7 @@ internal class AndroidLayoutCapturer(
                 mainHandler.post(task)
                 continuation.invokeOnCancellation { mainHandler.removeCallbacks(task) }
             }
-        } ?: throw LayoutCaptureException("메인 스레드가 ${MAIN_TIMEOUT.inWholeSeconds}초 안에 응답하지 않았다")
+        } ?: throw LayoutCaptureException("The main thread did not respond within ${MAIN_TIMEOUT.inWholeSeconds} seconds")
 
     @OptIn(ExperimentalCoroutinesApi::class) // getCompleted: called only after completion
     private fun CompletableDeferred<Bitmap?>.recycleWhenDone() {
@@ -487,8 +487,8 @@ internal class AndroidLayoutCapturer(
          */
         val MAIN_SLICE: Duration = 8.milliseconds
 
-        const val REDRAWN_NOTE = "캡처하는 동안 화면이 다시 그려졌다. 노드가 많아 메인 스레드를 나눠 쓰는 사이에 바뀐 것이라, " +
-            "트리의 일부는 서로 다른 순간의 값일 수 있다"
+        const val REDRAWN_NOTE = "The screen was redrawn during the capture. With many nodes the main thread is used in turns, so " +
+            "parts of the tree may come from different moments"
         val COPY_TIMEOUT: Duration = 2.seconds
         const val JPEG_QUALITY = 80
     }
