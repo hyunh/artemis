@@ -445,36 +445,71 @@ private fun DrawScope.outline(rect: androidx.compose.ui.geometry.Rect, color: Co
 /** Rounded integer pixels. Even absurdly large values are clamped to the integer range without throwing. */
 private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
+/** Width of the attribute name column in the property panel. */
+private val PROPERTY_NAME_WIDTH = 140.dp
+
+/**
+ * The attributes of the selected node, one name and value per row. Rows such as padding expand to their sides; which
+ * ones are expanded is kept while picking other nodes.
+ */
 @Composable
 private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modifier: Modifier) {
     val snapshot = view.snapshot
     val node = selected?.let(view.tree::node)
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
     Box(modifier) {
         if (node == null) {
-            Text(
-                if (lost) SELECTION_LOST_TEXT else "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다.",
-                Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            DetailPlaceholder(if (lost) SELECTION_LOST_TEXT else "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다.")
             return@Box
         }
         val window = snapshot.capture.windows.getOrNull(selected.window)?.title.orEmpty()
         val linked = view.linkedSemantics(selected.window, node)
-        val sections = remember(snapshot, node, window, linked) { propertySections(node, window, snapshot.capture.density, linked) }
+        val properties = remember(snapshot, node, window, linked) { properties(node, window, snapshot.capture.density, linked) }
         val scroll = rememberScrollState()
-        SelectionContainer {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                sections.forEach { section ->
-                    Text(section.title, fontWeight = FontWeight.SemiBold)
-                    section.rows.forEach { (name, value) ->
-                        Column {
-                            Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                        }
-                    }
-                }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 8.dp)) {
+            properties.forEach { property ->
+                val open = property.name in expanded
+                PropertyRow(
+                    property = property,
+                    depth = 0,
+                    expanded = open,
+                    onToggle = { expanded = if (open) expanded - property.name else expanded + property.name },
+                )
+                if (open) property.children.forEach { PropertyRow(it, depth = 1) }
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+/** One attribute: its name, and its value which can be selected and copied. A row with children toggles them on click. */
+@Composable
+private fun PropertyRow(property: Property, depth: Int, expanded: Boolean = false, onToggle: () -> Unit = {}) {
+    val expandable = property.children.isNotEmpty()
+    val indent = 16.dp * depth
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Spacer(Modifier.width(indent))
+        Text(
+            if (expandable) (if (expanded) "▾" else "▸") else "",
+            Modifier.width(16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            property.name,
+            Modifier.width(PROPERTY_NAME_WIDTH - indent).padding(end = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Only the value is selectable, so clicking a row with children still toggles it.
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(property.value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
     }
 }

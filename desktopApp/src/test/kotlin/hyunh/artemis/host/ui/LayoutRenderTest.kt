@@ -77,7 +77,7 @@ class LayoutRenderTest {
     }
 
     @Test
-    fun `FR-GUI-01 FR-LAY-03 FR-LAY-04 NFR-REL-05 the layout screen draws even a corrupt capture and nodes can be picked by tapping the screenshot`() {
+    fun `FR-GUI-01 FR-LAY-03 FR-LAY-04 FR-LAY-06 NFR-REL-05 the layout screen draws even a corrupt capture, nodes can be picked by tapping the screenshot and their properties expanded`() {
         val snapshot = LayoutSnapshot.of(messyCapture(), SkiaScreenshotDecoder)
         ImageComposeScene(width = 1400, height = 900).use { scene ->
             scene.setContent {
@@ -99,6 +99,8 @@ class LayoutRenderTest {
             scene.render()
             // Tap around the screenshot area. Tapping the same spot twice also moves to the next candidate.
             for ((x, y) in listOf(700f to 400f, 700f to 400f, 690f to 600f, 1000f to 850f, 360f to 200f)) scene.click(x, y)
+            // Click down the property panel on the right, expanding rows such as bounds and padding.
+            for (y in 20..600 step 20) scene.click(1100f, y.toFloat())
         }
     }
 
