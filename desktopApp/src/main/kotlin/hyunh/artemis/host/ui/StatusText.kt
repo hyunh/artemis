@@ -38,11 +38,11 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
     )
     ConnectionProblem.DeviceSelectionRequired -> ProblemMessage(
         "기기가 여러 대 연결되어 있습니다.",
-        "상단의 기기 목록에서 연결할 기기를 고르세요.",
+        "왼쪽 메뉴의 기기 목록에서 연결할 기기를 고르세요.",
     )
     is ConnectionProblem.SelectedDeviceMissing -> ProblemMessage(
         "고른 기기($serial)가 연결되어 있지 않습니다.",
-        "기기를 다시 연결하거나, 상단의 기기 목록에서 다른 기기를 고르세요.",
+        "기기를 다시 연결하거나, 왼쪽 메뉴의 기기 목록에서 다른 기기를 고르세요.",
     )
     is ConnectionProblem.ConnectFailed -> ProblemMessage(
         "기기로 가는 포트에 접속하지 못했습니다: $detail",
@@ -54,11 +54,11 @@ fun ConnectionProblem.toMessage(): ProblemMessage = when (this) {
     )
     ConnectionProblem.AppSelectionRequired -> ProblemMessage(
         "기기에서 Artemis SDK를 탑재한 앱이 여러 개 실행 중입니다.",
-        "상단의 앱 목록에서 연결할 앱을 고르세요. 같은 앱이 여러 사용자 공간(듀얼 앱, 업무 프로필)에서 실행 중일 수 있습니다.",
+        "왼쪽 메뉴의 앱 목록에서 연결할 앱을 고르세요. 같은 앱이 여러 사용자 공간(듀얼 앱, 업무 프로필)에서 실행 중일 수 있습니다.",
     )
     is ConnectionProblem.SelectedAppMissing -> ProblemMessage(
         "고른 앱(${app.label})이 기기에서 실행 중이 아닙니다.",
-        "그 앱을 기기에서 실행하거나, 상단의 앱 목록에서 다른 앱을 고르세요.",
+        "그 앱을 기기에서 실행하거나, 왼쪽 메뉴의 앱 목록에서 다른 앱을 고르세요.",
     )
     is ConnectionProblem.VersionMismatch -> ProblemMessage(
         "Host와 앱 SDK의 프로토콜 버전이 달라 연결하지 않았습니다. (Host: $hostVersion, 앱 SDK: $appVersion)",

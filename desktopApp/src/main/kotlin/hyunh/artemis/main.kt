@@ -66,7 +66,7 @@ fun main() {
                 exitApplication()
             },
             title = "Artemis",
-            state = rememberWindowState(width = 1200.dp, height = 760.dp),
+            state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
             MaterialTheme {
                 HostApp(controller, network, layout)

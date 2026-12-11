@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +33,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,8 +78,6 @@ import hyunh.artemis.host.layout.screenshotArea
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
-private val TREE_WIDTH = 340.dp
-private val PROPERTIES_WIDTH = 340.dp
 private const val MAX_INDENT_LEVELS = 40
 
 /** Minimum width of the name column. However deep the tree, at least this much of the name is visible. */
@@ -90,9 +88,9 @@ internal fun indentOf(depth: Int): Dp = 8.dp + 12.dp * depth.coerceIn(0, MAX_IND
 
 /**
  * Width of the tree content when the deepest row is at [maxDepth]: indent plus the collapse toggle plus the name
- * column, and never narrower than the panel.
+ * column, and never narrower than the [panel].
  */
-internal fun treeContentWidth(maxDepth: Int): Dp = maxOf(TREE_WIDTH, indentOf(maxDepth) + 20.dp + TREE_LABEL_WIDTH)
+internal fun treeContentWidth(maxDepth: Int, panel: Dp): Dp = maxOf(panel, indentOf(maxDepth) + 20.dp + TREE_LABEL_WIDTH)
 
 private val WINDOW_OUTLINE = Color(0xFF9E9E9E)
 private val HIGHLIGHT = Color(0xFF1E88E5)
@@ -100,7 +98,7 @@ private val HIGHLIGHT = Color(0xFF1E88E5)
 /** Minimum side of the highlight, so even a tiny selected node is visible. */
 private val HIGHLIGHT_MIN_SIZE = 8.dp
 
-/** Capture bar, node tree, screenshot and property panel. */
+/** Capture bar, node tree and screenshot in the middle, and the properties of the selected node on the right. */
 @Composable
 fun LayoutScreen(
     state: LayoutState,
@@ -110,26 +108,35 @@ fun LayoutScreen(
     onAutoRefreshChange: (Boolean) -> Unit = {},
     onCompositionChange: (Boolean) -> Unit = {},
     onRestartApp: () -> Unit = {},
+    panes: PaneWidths = remember { PaneWidths() },
 ) {
     // How the tree shows Compose. Kept across captures.
     var mode by remember { mutableStateOf(TreeMode.Composables) }
     var showLibrary by remember { mutableStateOf(false) }
-    Column(modifier) {
+    val captureBar: @Composable () -> Unit = {
         CaptureBar(state, timeout, onCapture, onAutoRefreshChange, onCompositionChange, onRestartApp)
         HorizontalDivider()
-        val snapshot = state.snapshot
-        if (snapshot == null) {
-            Text(
-                "'캡처'를 누르면 앱의 지금 화면을 가져옵니다.",
-                Modifier.padding(32.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        } else {
-            val view = remember(snapshot, mode, showLibrary) { LayoutView(snapshot, mode, showLibrary) }
-            CaptureView(view, Modifier.fillMaxSize(), onModeChange = { mode = it }, onShowLibraryChange = { showLibrary = it })
+    }
+    val snapshot = state.snapshot
+    if (snapshot == null) {
+        DetailSplit(panes, modifier, detail = { DetailPlaceholder(NO_CAPTURE_DETAIL_TEXT) }) {
+            Column(Modifier.fillMaxSize()) {
+                captureBar()
+                Text(
+                    "'캡처'를 누르면 앱의 지금 화면을 가져옵니다.",
+                    Modifier.padding(32.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
+    } else {
+        val view = remember(snapshot, mode, showLibrary) { LayoutView(snapshot, mode, showLibrary) }
+        CaptureView(view, panes, captureBar, modifier, onModeChange = { mode = it }, onShowLibraryChange = { showLibrary = it })
     }
 }
+
+/** Shown in the details panel before the first capture. */
+const val NO_CAPTURE_DETAIL_TEXT = "캡처한 뒤 트리나 스크린샷에서 노드를 고르면 속성을 여기에 보여줍니다."
 
 @Composable
 private fun CaptureBar(
@@ -198,6 +205,8 @@ private fun CaptureBar(
 @Composable
 private fun CaptureView(
     view: LayoutView,
+    panes: PaneWidths,
+    captureBar: @Composable () -> Unit,
     modifier: Modifier,
     onModeChange: (TreeMode) -> Unit,
     onShowLibraryChange: (Boolean) -> Unit,
@@ -215,43 +224,57 @@ private fun CaptureView(
     var scrollRequest by remember(snapshot) { mutableIntStateOf(0) }
     val rows = remember(tree, selection.collapsed) { tree.visibleRows(selection.collapsed) }
 
-    Row(modifier) {
-        Column(Modifier.width(TREE_WIDTH).fillMaxHeight()) {
-            if (view.hasComposables) {
-                TreeOptions(view, onModeChange, onShowLibraryChange)
-                HorizontalDivider()
-            }
-            NodeTree(
-                view = view,
-                rows = rows,
-                selected = selected,
-                scrollRequest = scrollRequest,
-                onSelect = {
-                    held = selection.select(it)
-                    lastPick = null
+    DetailSplit(
+        panes = panes,
+        modifier = modifier,
+        detail = { Properties(view, selected, selection.lost, Modifier.fillMaxSize()) },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            captureBar()
+            SplitRow(
+                side = PanelSide.Start,
+                width = { panes.tree },
+                onWidthChange = { panes.tree = it },
+                limits = TREE_LIMITS,
+                panel = {
+                    Column(Modifier.fillMaxSize()) {
+                        if (view.hasComposables) {
+                            TreeOptions(view, onModeChange, onShowLibraryChange)
+                            HorizontalDivider()
+                        }
+                        NodeTree(
+                            view = view,
+                            rows = rows,
+                            selected = selected,
+                            scrollRequest = scrollRequest,
+                            onSelect = {
+                                held = selection.select(it)
+                                lastPick = null
+                            },
+                            onToggle = { ref -> held = selection.toggle(ref) },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                    }
                 },
-                onToggle = { ref -> held = selection.toggle(ref) },
                 modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            ) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
+                    ScreenshotCanvas(
+                        snapshot = snapshot,
+                        tree = tree,
+                        selected = selected,
+                        onTap = { x, y ->
+                            val pick = PointPick.next(tree.nodesAt(x, y), lastPick)
+                            lastPick = pick
+                            val picked = selection.select(pick.selected)
+                            held = pick.selected?.let(picked::reveal) ?: picked
+                            scrollRequest++
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
         }
-        VerticalDivider()
-        Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
-            ScreenshotCanvas(
-                snapshot = snapshot,
-                tree = tree,
-                selected = selected,
-                onTap = { x, y ->
-                    val pick = PointPick.next(tree.nodesAt(x, y), lastPick)
-                    lastPick = pick
-                    val picked = selection.select(pick.selected)
-                    held = pick.selected?.let(picked::reveal) ?: picked
-                    scrollRequest++
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        VerticalDivider()
-        Properties(view, selected, selection.lost, Modifier.width(PROPERTIES_WIDTH).fillMaxHeight())
     }
 }
 
@@ -293,9 +316,10 @@ private fun NodeTree(
     }
     // So the name column does not shrink in a deep tree, widen the content to fit the deepest row and scroll
     // horizontally.
-    val contentWidth = remember(rows) { treeContentWidth(rows.maxOfOrNull { (it as? TreeRow.Node)?.depth ?: 0 } ?: 0) }
+    val maxDepth = remember(rows) { rows.maxOfOrNull { (it as? TreeRow.Node)?.depth ?: 0 } ?: 0 }
     val horizontal = rememberScrollState()
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+        val contentWidth = treeContentWidth(maxDepth, maxWidth)
         Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
             LazyColumn(Modifier.width(contentWidth).fillMaxHeight(), state = listState) {
                 itemsIndexed(rows, key = { _, row -> rowKey(tree, row) }) { _, row ->
