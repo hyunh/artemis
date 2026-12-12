@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import hyunh.artemis.layout.LayoutSection
 import hyunh.artemis.network.NetworkSection
 import hyunh.artemis.sdk.Artemis
+import hyunh.artemis.storage.StorageSection
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,6 +138,12 @@ fun SampleApp(appInfo: AppInfo, onTerminateProcess: () -> Unit) {
 
         Section("Layout") {
             LayoutSection()
+        }
+
+        HorizontalDivider()
+
+        Section("Storage") {
+            StorageSection()
         }
     }
 }

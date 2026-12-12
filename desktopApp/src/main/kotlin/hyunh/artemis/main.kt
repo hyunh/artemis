@@ -14,6 +14,8 @@ import hyunh.artemis.host.connection.TcpConnector
 import hyunh.artemis.host.layout.AppRestarter
 import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkStore
+import hyunh.artemis.host.storage.database.DatabaseStore
+import hyunh.artemis.host.storage.preferences.PreferencesStore
 import hyunh.artemis.host.ui.HostApp
 import hyunh.artemis.host.ui.LanguageSetting
 import hyunh.artemis.host.ui.SettingStore
@@ -34,12 +36,14 @@ fun main() {
     val network = NetworkStore()
     val adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner())
     val layout = LayoutStore(restarter = AppRestarter(adb::restartApp))
+    val databases = DatabaseStore()
+    val preferences = PreferencesStore()
     val languages = LanguageSetting(SettingStore.system())
     val controller = ConnectionController(
         adb = adb,
         connector = connector,
         hostVersion = HOST_VERSION,
-        listener = SessionListener.of(network, layout),
+        listener = SessionListener.of(network, layout, databases, preferences),
     )
     // The connection loop swallows its own exceptions, but catch anything that slips out here so the Host does not die.
     val scope = CoroutineScope(
@@ -50,6 +54,8 @@ fun main() {
     scope.launch { network.run() }
     // Run on the Default dispatcher so screenshots are decoded off the UI thread.
     scope.launch { layout.run() }
+    scope.launch { databases.run() }
+    scope.launch { preferences.run() }
     val connection = scope.launch { controller.run() }
 
     // Remove the adb forward we set up, both when the window closes and when the process ends on a signal.
@@ -72,7 +78,7 @@ fun main() {
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
             MaterialTheme {
-                HostApp(controller, network, layout, languages)
+                HostApp(controller, network, layout, databases, preferences, languages)
             }
         }
     }

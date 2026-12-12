@@ -2,6 +2,7 @@ package hyunh.artemis.sdk.internal
 
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.Reply
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 
@@ -15,9 +16,10 @@ import kotlinx.coroutines.channels.SendChannel
  * - Over the count, the oldest unsent **request event** is dropped along with that request's end event. If the end
  *   event has not arrived yet, it is dropped when it arrives. If only end events are left in the queue, the oldest one
  *   is dropped then
- * - **Layout capture replies are never dropped**, nor replies to Composition tree recording requests. The Host is
- *   waiting for them, and since only one capture runs at a time there are at most one or two in the queue. Screenshot sizes count toward the total body size but are not
- *   stripped; network bodies are stripped instead to make room
+ * - **Layout capture replies are never dropped**, nor replies to Composition tree recording requests or any other
+ *   [Reply] (storage replies). The Host is waiting for them, and requests are answered one at a time, so there are only
+ *   a few in the queue. Screenshot and reply sizes count toward the total body size but are not stripped; network
+ *   bodies are stripped instead to make room
  *
  * Keeps memory from growing without bound even when the Host is slow or stalled and sending falls behind. [offer] is
  * called on app threads, so it only enqueues under a short lock and never waits. Serialization and sending happen on
@@ -45,7 +47,7 @@ internal class EventBuffer(
             queue.addLast(event)
             bodyBytes += bodySizeOf(event)
             stripBodiesOverLimit()
-            while (queue.size > maxEvents && queue.any { !isLayoutReply(it) }) dropOldestRequest()
+            while (queue.size > maxEvents && queue.any { !isProtectedReply(it) }) dropOldestRequest()
         }
         signal.trySend(Unit)
     }
@@ -55,7 +57,7 @@ internal class EventBuffer(
         val events = queue.listIterator()
         while (bodyBytes > maxBodyBytes && events.hasNext()) {
             val event = events.next()
-            if (isLayoutReply(event)) continue
+            if (isProtectedReply(event)) continue
             val size = bodySizeOf(event)
             if (size == 0L) continue
             events.set(withoutBody(event))
@@ -67,7 +69,7 @@ internal class EventBuffer(
         val index = queue.indexOfFirst { it is Message.NetworkRequest }
         if (index < 0) {
             // Layout replies stay. If nothing else can be dropped, the limit is briefly exceeded (by one or two at most).
-            val oldest = queue.indexOfFirst { !isLayoutReply(it) }
+            val oldest = queue.indexOfFirst { !isProtectedReply(it) }
             if (oldest >= 0) bodyBytes -= bodySizeOf(queue.removeAt(oldest))
             return
         }
@@ -126,14 +128,16 @@ internal class EventBuffer(
         }
     }
 
-    private fun isLayoutReply(event: Message) =
-        event is Message.LayoutCapture || event is Message.LayoutCaptureFailed || event is Message.CompositionRecordingState
+    private fun isProtectedReply(event: Message) =
+        event is Message.LayoutCapture || event is Message.LayoutCaptureFailed || event is Message.CompositionRecordingState ||
+            event is Reply
 
     /** Size of the large data an event carries: network bodies and layout capture screenshots. */
     private fun bodySizeOf(event: Message): Long = when (event) {
         is Message.NetworkRequest -> event.body?.data?.size?.toLong()
         is Message.NetworkResponse -> event.body?.data?.size?.toLong()
         is Message.LayoutCapture -> event.windows.sumOf { it.screenshot?.jpeg?.size?.toLong() ?: 0L }
+        is Reply -> event.sizeBytes
         else -> null
     } ?: 0L
 

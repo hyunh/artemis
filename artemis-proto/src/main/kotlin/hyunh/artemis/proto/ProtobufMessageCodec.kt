@@ -3,6 +3,7 @@ package hyunh.artemis.proto
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.ComposableAttributes
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.DatabaseMessage
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.core.Insets
@@ -11,6 +12,7 @@ import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.MessageCodec
 import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.PreferencesMessage
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
 import hyunh.artemis.core.SemanticsAttributes
@@ -100,6 +102,9 @@ object ProtobufMessageCodec : MessageCodec {
                 reason = message.reason.orEmpty()
             }
         }
+        // Storage areas: each area converts its own messages into its single envelope field.
+        is DatabaseMessage -> envelope { database = DatabaseCodec.encode(message) }
+        is PreferencesMessage -> envelope { preferences = PreferencesCodec.encode(message) }
         Message.Unknown -> throw IllegalArgumentException("Message.Unknown only represents a received message and cannot be sent")
     }.toByteArray()
 
@@ -158,6 +163,8 @@ object ProtobufMessageCodec : MessageCodec {
                 Message.CompositionRecordingState(enabled, onRestart, reason.ifEmpty { null })
             }
             // A payload added by a newer peer. Passed on so it can be ignored, per the backward-compatibility rule.
+            Envelope.PayloadCase.DATABASE -> DatabaseCodec.decode(envelope.database)
+            Envelope.PayloadCase.PREFERENCES -> PreferencesCodec.decode(envelope.preferences)
             Envelope.PayloadCase.PAYLOAD_NOT_SET, null -> Message.Unknown
         }
     }

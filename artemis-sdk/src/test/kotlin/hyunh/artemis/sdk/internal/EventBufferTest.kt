@@ -1,7 +1,9 @@
 package hyunh.artemis.sdk.internal
 
+import hyunh.artemis.core.DatabaseMessage
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.PreferencesMessage
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
 import hyunh.artemis.core.WindowCapture
@@ -107,6 +109,18 @@ class EventBufferTest {
         val kept = generateSequence { buffer.poll() }.toList()
         assertEquals(3, kept.size)
         assertTrue(kept[0] is Message.LayoutCaptureFailed && kept[1] is Message.LayoutCapture, "layout replies remain: $kept")
+    }
+
+    @Test
+    fun `NFR-REL-04 storage replies the Host waits for are kept even on count overflow`() {
+        val buffer = EventBuffer(maxEvents = 3)
+        buffer.offer(DatabaseMessage.Failed(1, "not readable"))
+        buffer.offer(PreferencesMessage.Failed(2, "not readable"))
+        (10L..13L).forEach { buffer.offer(response(it, 0)) }
+
+        val kept = generateSequence { buffer.poll() }.toList()
+        assertEquals(3, kept.size)
+        assertTrue(kept[0] is DatabaseMessage.Failed && kept[1] is PreferencesMessage.Failed, "storage replies remain: $kept")
     }
 
     @Test

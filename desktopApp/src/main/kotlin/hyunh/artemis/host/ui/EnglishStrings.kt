@@ -2,6 +2,7 @@ package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.SocketName
+import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.adb.AdbLocator
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
@@ -12,12 +13,18 @@ import hyunh.artemis.host.layout.OutlinedWindow
 import hyunh.artemis.host.layout.RestartFailure
 import hyunh.artemis.host.network.Outcome
 import hyunh.artemis.host.network.StatusGroup
+import hyunh.artemis.host.storage.StorageFailure
 
 /** The Host's screen in English, the default language. */
-object EnglishStrings : Strings {
+object EnglishStrings :
+    Strings,
+    DatabaseStrings by EnglishDatabaseStrings,
+    PreferencesStrings by EnglishPreferencesStrings {
     override fun feature(feature: Feature) = when (feature) {
         Feature.Network -> "Network"
         Feature.Layout -> "Layout"
+        Feature.Database -> "Database"
+        Feature.Preferences -> "Preferences"
     }
     override val features = "Features"
     override val language = "Language"
@@ -290,6 +297,29 @@ object EnglishStrings : Strings {
      * seconds of it going to the background. The app is alive and the connection is fine, so the user can hardly guess
      * the cause.
      */
+    override val refresh = "Refresh"
+    override val reading = "Reading…"
+    override fun readAt(time: String) = "Read at $time"
+
+    override fun storageFailure(failure: StorageFailure) = when (failure) {
+        StorageFailure.NotConnected -> ProblemMessage(
+            "Cannot read: not connected to the app.",
+            "Run an app with the SDK on the device, and refresh once it is connected.",
+        )
+        StorageFailure.TimedOut -> ProblemMessage(
+            "The app did not answer within ${StorageTimeouts.RESPONSE.inWholeSeconds} seconds.",
+            "$FROZEN The app's SDK may also be a version that cannot read storage.",
+        )
+        StorageFailure.Disconnected -> ProblemMessage(
+            "The connection to the app was lost while reading.",
+            FROZEN,
+        )
+        is StorageFailure.Rejected -> ProblemMessage(
+            "The app could not read: ${failure.reason}",
+            "Refresh to try again.",
+        )
+    }
+
     private const val BACKGROUND_FROZEN = "When the app is in the background, Android pauses it so it cannot respond. Bring the app to the foreground."
 
     private const val FROZEN =

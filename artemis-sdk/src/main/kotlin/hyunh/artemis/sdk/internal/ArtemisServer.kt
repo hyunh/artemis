@@ -10,6 +10,9 @@ import hyunh.artemis.sdk.internal.layout.CompositionRecorder
 import hyunh.artemis.sdk.internal.layout.LayoutCapturer
 import hyunh.artemis.sdk.internal.layout.LayoutRequests
 import hyunh.artemis.sdk.internal.layout.ScreenWatcher
+import hyunh.artemis.sdk.internal.storage.DatabaseReader
+import hyunh.artemis.sdk.internal.storage.PreferencesReader
+import hyunh.artemis.sdk.internal.storage.StorageRequests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -38,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * When the Host requests a layout capture, it is captured with [layout] and sent through the same buffer. Captures run
  * on a session-only `artemis-layout` thread, created on the session's first capture and ended with the session.
+ * Storage requests (databases, preferences) are answered the same way on a session-only `artemis-storage` thread.
  *
  * No failure reaches the app. If startup (reading app info, binding) or `accept()` fails, it only logs and quietly
  * disables itself. A session failure ends only that session.
@@ -56,6 +60,10 @@ internal class ArtemisServer(
     private val watcher: ScreenWatcher = ScreenWatcher.Static,
     /** Turns Composition tree recording on and off as the Host asks. Turned off when a session ends. */
     private val recorder: CompositionRecorder = CompositionRecorder.Unsupported,
+    /** Reads the app's databases as the Host asks. */
+    private val databases: DatabaseReader = DatabaseReader.Unsupported,
+    /** Reads the app's key-value stores as the Host asks. */
+    private val preferences: PreferencesReader = PreferencesReader.Unsupported,
 ) {
     /** Transport of the ongoing session. A new session opens only when this is empty. */
     private val session = AtomicReference<StreamTransport?>(null)
@@ -178,11 +186,14 @@ internal class ArtemisServer(
         // Only capture work moves to this dispatcher. Waiting for requests happens on the session thread, so a session
         // that never receives a capture request never creates this thread. Closed after all coroutines finish (if
         // resumption is rejected by a closed executor, kotlinx-coroutines hands it to the global thread pool).
+        // The same goes for storage reads.
         val layoutDispatcher = sessionExecutor("artemis-layout").asCoroutineDispatcher()
+        val storageDispatcher = sessionExecutor("artemis-storage").asCoroutineDispatcher()
         try {
-            return runSession(transport, info, layoutDispatcher)
+            return runSession(transport, info, layoutDispatcher, storageDispatcher)
         } finally {
             layoutDispatcher.close()
+            storageDispatcher.close()
         }
     }
 
@@ -190,6 +201,7 @@ internal class ArtemisServer(
         transport: StreamTransport,
         info: AppInfo,
         layoutDispatcher: CoroutineDispatcher,
+        storageDispatcher: CoroutineDispatcher,
     ): SessionEnd = coroutineScope {
         val events = EventBuffer()
         // A channel with no capacity. Events not yet sent stay in the bounded events buffer.
@@ -215,8 +227,21 @@ internal class ArtemisServer(
                 log.warn("Failed to handle layout capture requests", t)
             }
         }
+        val storageRequests =
+            StorageRequests(databases, preferences, events, log, storageDispatcher, enabled = { settings.current.storage })
+        val storageWorker = launch {
+            try {
+                storageRequests.run()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                log.warn("Failed to handle storage requests", t)
+            }
+        }
         try {
-            AppSession(transport, codec, info, timings, outgoing).run(onMessage = { message -> receive(message, events, layoutRequests) }) {
+            AppSession(transport, codec, info, timings, outgoing).run(
+                onMessage = { message -> receive(message, events, layoutRequests, storageRequests) },
+            ) {
                 collector.attach(events)
                 recorder.onHostConnected()
                 log.info("Connected to the Host")
@@ -226,16 +251,17 @@ internal class ArtemisServer(
             events.close()
             forwarder.cancel()
             layoutWorker.cancel()
+            storageWorker.cancel()
             recorder.onSessionEnded()
         }
     }
 
     /** A message from the Host. Called where the session reads, so it only hands work over. Never throws. */
-    private fun receive(message: Message, events: EventBuffer, layoutRequests: LayoutRequests) {
+    private fun receive(message: Message, events: EventBuffer, layoutRequests: LayoutRequests, storageRequests: StorageRequests) {
         if (message is Message.CompositionRecordingRequest) {
             // Only flips a flag and touches one small file, so it is handled right here.
             events.offer(recorder.request(message.enabled, message.onRestart, allowed = settings.current.layout))
-        } else {
+        } else if (!storageRequests.submit(message)) {
             layoutRequests.submit(message)
         }
     }

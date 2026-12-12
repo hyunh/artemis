@@ -46,6 +46,8 @@ class EnvelopeTest {
             envelope { layoutUnchanged = layoutUnchanged { requestId = 1 } },
             envelope { compositionRecordingRequest = compositionRecordingRequest { enabled = true; onRestart = true } },
             envelope { compositionRecordingState = compositionRecordingState { enabled = true; reason = "no Compose" } },
+            envelope { database = databaseEnvelope { listRequest = databaseListRequest { requestId = 1 } } },
+            envelope { preferences = preferencesEnvelope { listRequest = preferencesListRequest { requestId = 1 } } },
         )
         samples.forEach { assertEquals(it, roundTrip(it)) }
 

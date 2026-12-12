@@ -12,6 +12,7 @@ import hyunh.artemis.host.layout.OutlinedWindow
 import hyunh.artemis.host.layout.RestartFailure
 import hyunh.artemis.host.network.Outcome
 import hyunh.artemis.host.network.StatusGroup
+import hyunh.artemis.host.storage.StorageFailure
 
 /** The languages the Host's screen can be shown in. */
 enum class Language(val strings: Strings, val nativeName: String) {
@@ -32,8 +33,11 @@ val LocalStrings = staticCompositionLocalOf<Strings> { Language.DEFAULT.strings 
  * details from adb or exceptions are shown as they are, inside these texts.
  *
  * Choosing which text to show is left to the callers; an implementation only words it.
+ *
+ * The texts of the storage screens live in their own interfaces ([DatabaseStrings], [PreferencesStrings]), which this
+ * one includes; each language delegates them to its object for that screen.
  */
-interface Strings {
+interface Strings : DatabaseStrings, PreferencesStrings {
     // Left menu
     fun feature(feature: Feature): String
     val features: String
@@ -129,4 +133,14 @@ interface Strings {
 
     /** What to tell about the Composition tree of a capture with [status], or `null` if nothing. */
     fun composition(status: CompositionStatus): String?
+
+    // Storage screens (databases and preferences)
+    val refresh: String
+    val reading: String
+
+    /** When the screen's content was read, as in `Read at 14:03:12`. */
+    fun readAt(time: String): String
+
+    /** Why a read failed and what to do. */
+    fun storageFailure(failure: StorageFailure): ProblemMessage
 }

@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+// Preferences inspector: the Host reads the app's key-value stores (Preferences DataStore, Proto DataStore and
+// SharedPreferences) through the SDK.
+//
+// Every message of this area travels inside PreferencesEnvelope, the area's single field in Envelope. The area adds
+// messages to the oneof below without touching envelope.proto. The same compatibility rules apply inside it: never
+// reuse a number, and an unknown payload (PAYLOAD_NOT_SET) is ignored.
+message PreferencesEnvelope {
+  oneof payload {
+    PreferencesListRequest list_request = 1;
+    PreferencesFailed failed = 2;
+  }
+}
+
+// Host → SDK. Asks for the app's key-value stores.
+message PreferencesListRequest {
+  uint64 request_id = 1;
+}
+
+// SDK → Host. The request with request_id could not be handled.
+message PreferencesFailed {
+  uint64 request_id = 1;
+  // Human-readable reason, shown in the Host as is.
+  string reason = 2;
+}
