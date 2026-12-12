@@ -4,6 +4,8 @@ import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.AppSession
 import hyunh.artemis.core.ComposableAttributes
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.DatabaseMessage
+import hyunh.artemis.core.PreferencesMessage
 import hyunh.artemis.core.ArtemisProtocol
 import hyunh.artemis.core.HostSession
 import hyunh.artemis.core.HttpBody
@@ -68,6 +70,9 @@ class ProtobufMessageCodecTest {
             Message.CompositionRecordingRequest(enabled = false),
             Message.CompositionRecordingState(enabled = true, onRestart = false, reason = "cannot write the marker"),
             Message.CompositionRecordingState(enabled = false, onRestart = false),
+            // Storage areas: their own tests cover every message of the area.
+            DatabaseMessage.ListRequest(requestId = 6),
+            PreferencesMessage.ListRequest(requestId = 7),
         )
         samples.forEach { assertEquals(it, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(it))) }
 

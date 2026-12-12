@@ -4,6 +4,7 @@ package hyunh.artemis.sdk.internal
 internal data class Settings(
     val network: Boolean = true,
     val layout: Boolean = true,
+    val storage: Boolean = true,
     val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,
     /** Header names normalized to lowercase. */
     val maskedHeaders: Set<String> = DEFAULT_MASKED_HEADERS,

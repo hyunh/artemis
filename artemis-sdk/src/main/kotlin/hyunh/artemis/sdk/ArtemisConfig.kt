@@ -23,6 +23,13 @@ class ArtemisConfig internal constructor() {
     var layout: Boolean = base.layout
 
     /**
+     * Whether the Host may read the app's storage: databases, DataStore and SharedPreferences. Default `true`. Values
+     * are shown as they are stored, without masking. When off, nothing is read even if the Host asks, and the reply
+     * gives "turned off" as the reason. Use it for an app whose stored data must not be shown.
+     */
+    var storage: Boolean = base.storage
+
+    /**
      * Limit in bytes for request and response bodies sent to the Host. Beyond it, only the beginning is sent and the
      * body is marked as truncated.
      *
@@ -51,6 +58,7 @@ class ArtemisConfig internal constructor() {
     internal fun toSettings(): Settings = Settings(
         network = network,
         layout = layout,
+        storage = storage,
         maxBodyBytes = maxBodyBytes.coerceAtLeast(0),
         maskedHeaders = maskedHeaders.toSet(),
     )

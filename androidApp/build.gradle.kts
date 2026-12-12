@@ -6,6 +6,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    // Room's annotation processor for the database scenarios.
+    alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -29,6 +31,13 @@ dependencies {
     // Uses the latest OkHttp like a user app would. The SDK is compiled against the minimum version.
     implementation(libs.okhttp.latest)
     implementation(libs.okhttp.mockwebserver.latest)
+
+    // Storage scenarios. Room (with an app-bundled SQLite for one database) and DataStore, used like a user app would.
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.sqlite.bundled)
+    implementation(libs.androidx.datastore)
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.compose.runtime)
     implementation(libs.compose.foundation)

@@ -38,6 +38,9 @@ val SIDEBAR_LIMITS = PanelLimits(default = 230.dp, min = 180.dp, max = 400.dp, m
 /** The right panel showing the details of what is selected in the main screen. */
 val DETAIL_LIMITS = PanelLimits(default = 380.dp, min = 260.dp, max = 1000.dp, minRest = 300.dp)
 
+/** The list of stores on the left of a storage screen. */
+val STORAGE_LIST_LIMITS = PanelLimits(default = 280.dp, min = 180.dp, max = 600.dp, minRest = 300.dp)
+
 /** The layout tree beside the screenshot in the main screen. */
 val TREE_LIMITS = PanelLimits(default = 320.dp, min = 200.dp, max = 800.dp, minRest = 160.dp)
 
@@ -54,6 +57,7 @@ class PaneWidths {
     var sidebar by mutableStateOf(SIDEBAR_LIMITS.default)
     var detail by mutableStateOf(DETAIL_LIMITS.default)
     var tree by mutableStateOf(TREE_LIMITS.default)
+    var storageList by mutableStateOf(STORAGE_LIST_LIMITS.default)
 }
 
 enum class PanelSide { Start, End }

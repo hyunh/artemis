@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package artemis;
+
+option java_package = "hyunh.artemis.proto";
+option java_multiple_files = true;
+
+// Database inspector: the Host reads the app's SQLite databases (tables, views and their rows) through the SDK.
+//
+// Every message of this area travels inside DatabaseEnvelope, the area's single field in Envelope. The area adds
+// messages to the oneof below without touching envelope.proto. The same compatibility rules apply inside it: never
+// reuse a number, and an unknown payload (PAYLOAD_NOT_SET) is ignored.
+message DatabaseEnvelope {
+  oneof payload {
+    DatabaseListRequest list_request = 1;
+    DatabaseFailed failed = 2;
+  }
+}
+
+// Host → SDK. Asks for the app's databases.
+message DatabaseListRequest {
+  uint64 request_id = 1;
+}
+
+// SDK → Host. The request with request_id could not be handled.
+message DatabaseFailed {
+  uint64 request_id = 1;
+  // Human-readable reason, shown in the Host as is.
+  string reason = 2;
+}

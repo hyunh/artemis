@@ -2,6 +2,7 @@ package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.SocketName
+import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.adb.AdbLocator
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
@@ -12,12 +13,19 @@ import hyunh.artemis.host.layout.OutlinedWindow
 import hyunh.artemis.host.layout.RestartFailure
 import hyunh.artemis.host.network.Outcome
 import hyunh.artemis.host.network.StatusGroup
+import hyunh.artemis.host.storage.StorageFailure
 
 /** The Host's screen in Korean. */
-object KoreanStrings : Strings {
+object KoreanStrings :
+    Strings,
+    DatabaseStrings by KoreanDatabaseStrings,
+    PreferencesStrings by KoreanPreferencesStrings {
     override fun feature(feature: Feature) = when (feature) {
         Feature.Network -> "네트워크"
         Feature.Layout -> "레이아웃"
+        Feature.Database -> "데이터베이스"
+        // The Android API name, as Android developers call it.
+        Feature.Preferences -> "Preferences"
     }
     override val features = "기능"
     override val language = "언어"
@@ -278,6 +286,29 @@ object KoreanStrings : Strings {
     }
 
     /** See the English text of the same name. */
+    override val refresh = "새로고침"
+    override val reading = "읽는 중…"
+    override fun readAt(time: String) = "${time}에 읽음"
+
+    override fun storageFailure(failure: StorageFailure) = when (failure) {
+        StorageFailure.NotConnected -> ProblemMessage(
+            "읽을 수 없습니다: 앱과 연결되어 있지 않습니다.",
+            "SDK를 붙인 앱을 기기에서 실행하고, 연결된 뒤 새로고침하세요.",
+        )
+        StorageFailure.TimedOut -> ProblemMessage(
+            "앱이 ${StorageTimeouts.RESPONSE.inWholeSeconds}초 안에 답하지 않았습니다.",
+            "$FROZEN 앱의 SDK가 저장소를 읽지 못하는 버전일 수도 있습니다.",
+        )
+        StorageFailure.Disconnected -> ProblemMessage(
+            "읽는 중에 앱과의 연결이 끊겼습니다.",
+            FROZEN,
+        )
+        is StorageFailure.Rejected -> ProblemMessage(
+            "앱이 읽지 못했습니다: ${failure.reason}",
+            "새로고침해 다시 시도하세요.",
+        )
+    }
+
     private const val BACKGROUND_FROZEN = "앱이 백그라운드에 있으면 Android가 앱을 일시 정지시켜 응답하지 못합니다. 앱을 화면에 띄우세요."
 
     private const val FROZEN =

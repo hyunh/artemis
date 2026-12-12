@@ -6,6 +6,8 @@ class ArtemisConfig internal constructor() {
 
     var layout: Boolean = true
 
+    var storage: Boolean = true
+
     var maxBodyBytes: Long = 4L * 1024 * 1024
 
     fun maskHeader(name: String) = Unit

@@ -118,6 +118,17 @@ sealed interface Message {
 }
 
 /**
+ * A reply the Host is waiting for. The SDK never drops one when its send queue overflows, because the Host would keep
+ * waiting for it until its timeout.
+ */
+interface Reply {
+    val requestId: Long
+
+    /** Size of the large data the reply carries, counted against the send queue's limit on large data. */
+    val sizeBytes: Long get() = 0
+}
+
+/**
  * A single HTTP header.
  *
  * @property value A fixed string if the header is masked

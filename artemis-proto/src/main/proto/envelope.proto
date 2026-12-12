@@ -5,10 +5,12 @@ package artemis;
 option java_package = "hyunh.artemis.proto";
 option java_multiple_files = true;
 
+import "database.proto";
 import "handshake.proto";
 import "heartbeat.proto";
 import "layout.proto";
 import "network.proto";
+import "preferences.proto";
 
 // Top-level shape of every message exchanged between the SDK and the Host.
 // The receiver routes by payload type. As features grow, fields are added to the payload.
@@ -36,5 +38,8 @@ message Envelope {
     LayoutUnchanged layout_unchanged = 11;
     CompositionRecordingRequest composition_recording_request = 12;
     CompositionRecordingState composition_recording_state = 13;
+    // Each storage area has one field here and its own oneof inside, so the areas grow without touching this file.
+    DatabaseEnvelope database = 14;
+    PreferencesEnvelope preferences = 15;
   }
 }

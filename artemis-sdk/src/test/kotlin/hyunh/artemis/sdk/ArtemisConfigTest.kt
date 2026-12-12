@@ -47,6 +47,14 @@ class ArtemisConfigTest {
     }
 
     @Test
+    fun `FR-SDK-03 storage reading is on by default and can be turned off on its own`() {
+        assertTrue(current.storage, "on by default")
+        Artemis.configure { storage = false }
+        assertFalse(current.storage)
+        assertTrue(current.network && current.layout, "turning storage off leaves the other features unchanged")
+    }
+
+    @Test
     fun `FR-SDK-03 settings accumulate and calling again changes them on top of the previous ones`() {
         Artemis.configure { maxBodyBytes = 1_000 }
         Artemis.configure { network = false }

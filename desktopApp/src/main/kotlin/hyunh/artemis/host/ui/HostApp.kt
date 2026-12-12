@@ -48,10 +48,23 @@ import hyunh.artemis.host.layout.LayoutState
 import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkEntry
 import hyunh.artemis.host.network.NetworkStore
+import hyunh.artemis.host.storage.database.DatabaseActions
+import hyunh.artemis.host.storage.database.DatabaseState
+import hyunh.artemis.host.storage.database.DatabaseStore
+import hyunh.artemis.host.storage.preferences.PreferencesActions
+import hyunh.artemis.host.storage.preferences.PreferencesState
+import hyunh.artemis.host.storage.preferences.PreferencesStore
 import kotlin.time.Duration
 
 @Composable
-fun HostApp(controller: ConnectionController, network: NetworkStore, layout: LayoutStore, languages: LanguageSetting) {
+fun HostApp(
+    controller: ConnectionController,
+    network: NetworkStore,
+    layout: LayoutStore,
+    databases: DatabaseStore,
+    preferences: PreferencesStore,
+    languages: LanguageSetting,
+) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
     val target by controller.target.collectAsState()
@@ -59,6 +72,8 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
     val targetApp by controller.targetApp.collectAsState()
     val entries by network.entries.collectAsState()
     val layoutState by layout.state.collectAsState()
+    val databaseState by databases.state.collectAsState()
+    val preferencesState by preferences.state.collectAsState()
     val language by languages.language.collectAsState()
     HostScreen(
         state = state,
@@ -79,6 +94,10 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
         onRestartApp = layout::restartApp,
         language = language,
         onLanguageChange = languages::set,
+        database = databaseState,
+        databaseActions = databases,
+        preferences = preferencesState,
+        preferencesActions = preferences,
     )
 }
 
@@ -86,6 +105,8 @@ fun HostApp(controller: ConnectionController, network: NetworkStore, layout: Lay
 enum class Feature {
     Network,
     Layout,
+    Database,
+    Preferences,
 }
 
 /**
@@ -114,12 +135,16 @@ fun HostScreen(
     onRestartApp: () -> Unit = {},
     language: Language = Language.DEFAULT,
     onLanguageChange: (Language) -> Unit = {},
+    database: DatabaseState = DatabaseState(),
+    databaseActions: DatabaseActions = DatabaseActions.None,
+    preferences: PreferencesState = PreferencesState(),
+    preferencesActions: PreferencesActions = PreferencesActions.None,
 ) {
     CompositionLocalProvider(LocalStrings provides language.strings) {
         HostLayout(
             state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
             apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
-            language, onLanguageChange,
+            language, onLanguageChange, database, databaseActions, preferences, preferencesActions,
         )
     }
 }
@@ -145,11 +170,19 @@ private fun HostLayout(
     onRestartApp: () -> Unit,
     language: Language,
     onLanguageChange: (Language) -> Unit,
+    database: DatabaseState,
+    databaseActions: DatabaseActions,
+    preferences: PreferencesState,
+    preferencesActions: PreferencesActions,
 ) {
     var feature by remember { mutableStateOf(initialFeature) }
     val panes = remember { PaneWidths() }
-    // Auto-refresh runs only while the layout screen is showing.
-    LaunchedEffect(feature) { onLayoutVisible(feature == Feature.Layout) }
+    // Auto-refresh runs only while the layout screen is showing. A storage screen reads when it first shows.
+    LaunchedEffect(feature) {
+        onLayoutVisible(feature == Feature.Layout)
+        databaseActions.setVisible(feature == Feature.Database)
+        preferencesActions.setVisible(feature == Feature.Preferences)
+    }
     SplitRow(
         side = PanelSide.Start,
         width = { panes.sidebar },
@@ -168,6 +201,8 @@ private fun HostLayout(
                 layout, captureTimeout, onCapture, Modifier.fillMaxSize(),
                 onAutoRefreshChange, onCompositionChange, onRestartApp, panes,
             )
+            Feature.Database -> DatabaseScreen(database, databaseActions, panes, Modifier.fillMaxSize())
+            Feature.Preferences -> PreferencesScreen(preferences, preferencesActions, panes, Modifier.fillMaxSize())
         }
     }
 }
