@@ -425,8 +425,7 @@ private fun ScreenshotCanvas(
                 )
             } else {
                 // No outline for windows with a screenshot, so they look exactly like the device screen. Only windows
-                // without one
-    // show their place as an outline.
+                // without one show their place as an outline.
                 outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
             }
         }
