@@ -17,6 +17,7 @@ import hyunh.artemis.host.storage.StorageStatus
 import hyunh.artemis.host.storage.database.DatabaseState
 import hyunh.artemis.host.storage.preferences.PreferencesState
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 /** Draws the storage screens and the shared table into an offscreen scene to catch errors that only show when drawing. */
@@ -88,5 +89,31 @@ class StorageRenderTest {
             scene.drag(165f, 400f, 15f)
             scene.drag(400f, 0f, 15f)
         }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `the shared table's header keeps its own height, so every row shows below it and clicking it selects it`() {
+        val clicked = mutableListOf<Int>()
+        ImageComposeScene(900, 600).use { scene ->
+            scene.setContent {
+                MaterialTheme {
+                    DataTable(
+                        columns = listOf(TableColumn("key"), TableColumn("type"), TableColumn("value")),
+                        rowCount = 10,
+                        cell = { row, column -> TableCell("r$row c$column") },
+                        onSelectRow = { clicked += it },
+                    )
+                }
+            }
+            scene.render()
+            // Click down the table below the header; every row must be hit at least once.
+            for (y in 40..580 step 6) {
+                scene.sendPointerEvent(PointerEventType.Press, Offset(100f, y.toFloat()))
+                scene.sendPointerEvent(PointerEventType.Release, Offset(100f, y.toFloat()))
+                scene.render()
+            }
+        }
+        assertEquals((0..9).toList(), clicked.distinct().sorted(), "every row shows and takes clicks")
     }
 }
