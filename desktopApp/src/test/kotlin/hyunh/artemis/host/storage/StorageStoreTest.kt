@@ -9,7 +9,9 @@ import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.RequestSender
 import hyunh.artemis.host.storage.database.DatabaseStore
 import hyunh.artemis.host.storage.preferences.PreferencesStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -128,5 +130,66 @@ class StorageStoreTest {
         runCurrent()
         assertIs<StorageStatus.Reading>(databases.state.value.header.status)
         assertEquals(StorageStatus.Failed(StorageFailure.Rejected("for preferences")), preferences.state.value.header.status)
+    }
+
+    /** A store whose [complete] the test controls. */
+    private class CompletingStore(private val completing: suspend (Message) -> Message) :
+        StorageStore(timeout = 5.seconds, clock = { 1_000L }) {
+        var status: StorageStatus = StorageStatus.Idle
+
+        override fun accepts(message: Message) = message is DatabaseMessage
+        override fun requestIdOf(reply: Message) = (reply as DatabaseMessage).requestId
+        override fun failureReason(reply: Message) = (reply as? DatabaseMessage.Failed)?.reason
+        override fun refreshRequest(requestId: Long): Message = DatabaseMessage.ListRequest(requestId)
+        override fun CoroutineScope.receive(reply: Message) = Unit
+        override fun clear() = Unit
+        override fun publish() {
+            status = header().status
+        }
+
+        override suspend fun complete(message: Message, source: StorageSource) = completing(message)
+    }
+
+    private fun TestScope.completing(requests: RequestSender = this@StorageStoreTest.requests, complete: suspend (Message) -> Message): CompletingStore {
+        val store = CompletingStore(complete)
+        backgroundScope.launch { store.run() }
+        store.onSessionStarted(phone, app, requests)
+        runCurrent()
+        return store
+    }
+
+    @Test
+    fun `a request is sent as completed just before sending, and as it is if completing fails`() = runTest {
+        var fail = false
+        val store = completing { if (fail) error("adb failed") else DatabaseMessage.Failed((it as DatabaseMessage).requestId, "completed") }
+        store.refresh()
+        runCurrent()
+        assertEquals(DatabaseMessage.Failed(1, "completed"), sent.last())
+
+        fail = true
+        store.refresh()
+        runCurrent()
+        assertEquals(DatabaseMessage.ListRequest(2), sent.last())
+        assertEquals(StorageStatus.Reading(2), store.status)
+    }
+
+    @Test
+    fun `completing counts toward the timeout and a newer request cancels it`() = runTest {
+        val store = completing { delay(10.seconds); it }
+        store.refresh()
+        runCurrent()
+        assertEquals(StorageStatus.Reading(1), store.status)
+        store.refresh()
+        advanceTimeBy(5.seconds + 1.seconds)
+        assertTrue(sent.isEmpty(), "the replaced and the timed out request are never sent")
+        assertEquals(StorageStatus.Failed(StorageFailure.TimedOut), store.status)
+    }
+
+    @Test
+    fun `a session that ended before the request is handed to it fails as not connected`() = runTest {
+        val store = completing(requests = { false }) { it }
+        store.refresh()
+        runCurrent()
+        assertEquals(StorageStatus.Failed(StorageFailure.NotConnected), store.status)
     }
 }

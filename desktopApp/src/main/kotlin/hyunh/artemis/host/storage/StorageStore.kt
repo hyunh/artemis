@@ -5,12 +5,14 @@ import hyunh.artemis.core.Message
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.RequestSender
 import hyunh.artemis.host.connection.SessionListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 
 /** Why a storage request failed. */
@@ -174,27 +176,50 @@ abstract class StorageStore(
     }
 
     /**
+     * Adds what only the Host knows to [message] just before it is sent, such as the output of an adb command. Runs off
+     * the store's coroutine, counts toward the request's timeout, and is cancelled when a newer request replaces this
+     * one. If it throws, [message] is sent as it is.
+     */
+    protected open suspend fun complete(message: Message, source: StorageSource): Message = message
+
+    /**
      * Sends the request [build] makes with a new id, replacing the one in flight. Fails as not connected if no app is
-     * connected.
+     * connected, or if the session turns out to have ended when the request is handed to it.
      *
-     * @return the id of the request sent, or `null` if it could not be sent
+     * @return the id of the request, or `null` if no app is connected
      */
     protected fun CoroutineScope.request(build: (Long) -> Message): Long? {
         cancelPending()
         requested = true
         val id = nextId++
-        if (sender?.send(build(id)) != true) {
+        val requests = sender
+        val from = source
+        if (requests == null || from == null) {
             status = StorageStatus.Failed(StorageFailure.NotConnected)
             return null
         }
+        val message = build(id)
         pendingId = id
         status = StorageStatus.Reading(id)
         timer = launch {
-            delay(timeout)
-            if (pendingId == id) {
-                pendingId = null
-                status = StorageStatus.Failed(StorageFailure.TimedOut)
-                publish()
+            val sent = withTimeoutOrNull(timeout) {
+                val completed = try {
+                    complete(message, from)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    message
+                }
+                if (!requests.send(completed)) return@withTimeoutOrNull false
+                awaitCancellation()
+            }
+            enqueue {
+                if (pendingId == id) {
+                    pendingId = null
+                    timer = null
+                    status = StorageStatus.Failed(if (sent == false) StorageFailure.NotConnected else StorageFailure.TimedOut)
+                    publish()
+                }
             }
         }
         return id
