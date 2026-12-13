@@ -17,7 +17,7 @@ sealed interface PreferencesMessage : Message {
     data class Failed(override val requestId: Long, val reason: String) : PreferencesMessage, Reply
 
     /** SDK → Host. Reply to [ListRequest]: the key-value stores in the app's default locations. */
-    data class FileList(override val requestId: Long, val files: List<PreferencesFileInfo>) : PreferencesMessage, Reply {
+    data class Files(override val requestId: Long, val files: List<PreferencesFileInfo>) : PreferencesMessage, Reply {
         override val sizeBytes: Long get() = files.sumOf { it.name.length.toLong() * 3 + 16 }
     }
 

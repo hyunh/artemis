@@ -71,7 +71,7 @@ class PreferencesStore(
 
     override fun CoroutineScope.receive(reply: Message) {
         when (reply) {
-            is PreferencesMessage.FileList -> {
+            is PreferencesMessage.Files -> {
                 files = reply.files
                 val still = selected?.takeIf { ref -> reply.files.any { it.kind == ref.kind && it.name == ref.name } }
                 if (still == null) {

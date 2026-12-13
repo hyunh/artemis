@@ -38,7 +38,7 @@ class KeyValueStoresTest {
     }
 
     private fun list(stores: KeyValueStores = stores()) =
-        assertIs<PreferencesMessage.FileList>(stores.read(PreferencesMessage.ListRequest(1))).files
+        assertIs<PreferencesMessage.Files>(stores.read(PreferencesMessage.ListRequest(1))).files
 
     @Test
     fun `FR-STO-01 the list shows DataStore files and SharedPreferences in the app's default locations`() {

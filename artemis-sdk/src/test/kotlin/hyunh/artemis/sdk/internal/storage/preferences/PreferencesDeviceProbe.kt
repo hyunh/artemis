@@ -91,7 +91,7 @@ class PreferencesDeviceProbe {
             }
 
             val (list, listMs) = ask { PreferencesMessage.ListRequest(it) }
-            val files = (list as PreferencesMessage.FileList).files
+            val files = (list as PreferencesMessage.Files).files
             summary.appendLine("# List: ${files.size} stores in ${listMs}ms")
             for (file in files) {
                 val (reply, ms) = ask { PreferencesMessage.FileRequest(it, file.kind, file.name) }

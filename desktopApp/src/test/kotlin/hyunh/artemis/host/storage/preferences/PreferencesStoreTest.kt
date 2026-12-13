@@ -55,7 +55,7 @@ class PreferencesStoreTest {
     private fun TestScope.listed(store: PreferencesStore, vararg files: PreferencesFileInfo) {
         store.setVisible(true)
         runCurrent()
-        store.onMessage(PreferencesMessage.FileList(last.requestId, files.toList()))
+        store.onMessage(PreferencesMessage.Files(last.requestId, files.toList()))
         runCurrent()
     }
 
@@ -102,7 +102,7 @@ class PreferencesStoreTest {
         store.refresh()
         runCurrent()
         assertEquals(PreferencesMessage.ListRequest(3), last)
-        store.onMessage(PreferencesMessage.FileList(3, listOf(settings, prefs.copy(sizeBytes = 30))))
+        store.onMessage(PreferencesMessage.Files(3, listOf(settings, prefs.copy(sizeBytes = 30))))
         runCurrent()
         assertEquals(PreferencesMessage.FileRequest(4, PreferencesKind.SharedPreferences, "prefs"), last)
 
@@ -126,7 +126,7 @@ class PreferencesStoreTest {
 
         store.refresh()
         runCurrent()
-        store.onMessage(PreferencesMessage.FileList(3, listOf(settings, prefs)))
+        store.onMessage(PreferencesMessage.Files(3, listOf(settings, prefs)))
         runCurrent()
         store.onMessage(sharedFile(4, "a" to 1))
         runCurrent()
@@ -135,7 +135,7 @@ class PreferencesStoreTest {
 
         store.refresh()
         runCurrent()
-        store.onMessage(PreferencesMessage.FileList(5, listOf(settings)))
+        store.onMessage(PreferencesMessage.Files(5, listOf(settings)))
         runCurrent()
         val state = store.state.value
         assertNull(state.selected)
@@ -155,7 +155,7 @@ class PreferencesStoreTest {
 
         // A reply to no request in flight (such as a late one) is ignored.
         store.onMessage(sharedFile(2, "a" to 99))
-        store.onMessage(PreferencesMessage.FileList(1, emptyList()))
+        store.onMessage(PreferencesMessage.Files(1, emptyList()))
         runCurrent()
         assertEquals(before, store.state.value)
     }
