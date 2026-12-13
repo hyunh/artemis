@@ -5,11 +5,13 @@ Artemis Host app on your computer connects to it over USB (adb) and shows, in re
 
 - **Network** — HTTP requests and responses made with OkHttp. A list with filters (URL, method, status), headers and
   bodies, and pretty-printed JSON
-- **Layout** — the View hierarchy and Compose semantics tree of the current screen, a screenshot, and node properties.
+- **Layout** — the View hierarchy and Compose tree of the current screen, a screenshot, and node properties.
   Pick a node by clicking the screenshot. Separate windows such as dialogs and bottom sheets are captured too. Turn on
   auto-refresh to follow the screen as it changes
 - **Database** — the app's SQLite databases, Room included: tables and views with their row counts, rows page by page,
   and each value as SQLite stored it. Read-only; press Refresh to see changes
+- **Preferences** — the app's Preferences DataStore, Proto DataStore and SharedPreferences: keys, types and values.
+  Read-only; press Refresh to see changes
 
 Release builds get a no-op artifact with the same API that does nothing. Captured data never leaves the device and your
 computer.
@@ -87,6 +89,7 @@ Only if you need it. Call it at any time; it applies from the next thing capture
 Artemis.configure {
     network = true            // Network capture (on by default)
     layout = true             // Allow layout capture (on by default). When off, the SDK answers the Host's requests that it is off
+    storage = true            // Allow reading databases, DataStore and SharedPreferences (on by default)
     maxBodyBytes = 100_000    // Limit on the body size sent to the Host (default 4 MiB). Longer bodies are cut
     maskHeader("X-Api-Key")   // Also hide the value of this header
     unmaskHeader("Cookie")    // Stop hiding a header hidden by default
@@ -96,6 +99,8 @@ Artemis.configure {
 - The values of `Authorization`, `Cookie`, `Set-Cookie` and `Proxy-Authorization` are hidden by default. Hiding happens
   on the device, before anything is sent to the Host
 - Bodies the Host cannot show (images, video, audio) are sent as their size only
+- Stored values (databases, DataStore, SharedPreferences) are shown as they are, without hiding. Turn `storage` off for an
+  app whose stored data must not be shown
 - `Artemis.isEnabled` is `true` with the SDK and `false` with the no-op
 
 ## Using the Host
@@ -166,17 +171,13 @@ Known conflicts:
 
 ## Known limitations
 
-- **Compose shows only the semantics tree.** The Composition tree (Composable function names) and recomposition
-  information are not supported yet
+- **Compose shows the semantics tree by default.** Turn on Composition tree in the layout view to see Composable
+  function names and where they are called. Screens created before it was turned on have no record; use Restart app
+  to recreate them. Recomposition information is not supported yet
 - **On API 26–33, screenshots of separate windows such as dialogs are missing** (the tree is there). On API 24–25,
   screenshots are taken at half resolution. These paths have not been tested on real devices
-- **Preferences shows the default locations only**: `files/datastore` and `shared_prefs`. DataStore files created
-  elsewhere are not listed. Values longer than 64 KiB show their beginning, and DataStore files over 4 MiB show their
-  size only. Reading a SharedPreferences file the app has not opened yet keeps it in the app's memory until the app
-  process ends, as if the app had opened it
 - Screens with hundreds of nodes can take a few hundred ms to capture. The main thread is used in slices of about 8 ms
   at a time so the screen does not stutter
-
 - **Databases of apps with their own SQLite.** Artemis reads a database with the same SQLite the app holds it with,
   because a second SQLite copy in the same process can damage it. Android's SQLite and androidx's bundled SQLite
   (`androidx.sqlite:sqlite-bundled` 2.5 or later, as used by Room's `BundledSQLiteDriver`) are supported; in an app
@@ -184,10 +185,14 @@ Known conflicts:
   the app, databases are listed but not read
 - After Artemis reads a database, logcat may show `SQLiteLog` lines such as `(10) POSIX Error : 9 SQLite Error : 3850`.
   They come from Artemis closing its read-only connection and do not affect the data
+- **Preferences shows the default locations only**: `files/datastore` and `shared_prefs`. DataStore files created
+  elsewhere are not listed. Values longer than 64 KiB show their beginning, and DataStore files over 4 MiB show their
+  size only. Reading a SharedPreferences file the app has not opened yet keeps it in the app's memory until the app
+  process ends, as if the app had opened it
 
 ## Try it with the sample app
 
-This repository contains a sample app with the SDK. Its buttons run network and layout scenarios.
+This repository contains a sample app with the SDK. Its buttons run network, layout and storage scenarios.
 
 ```bash
 git clone https://github.com/hyunh/artemis.git && cd artemis
@@ -197,7 +202,7 @@ git clone https://github.com/hyunh/artemis.git && cd artemis
 
 Open the sample app on the device and the Host's left menu turns to connected and shows the app info. Tap the buttons in
 the sample app's Network section to see requests in the Host's network view, and press Capture in the Host's layout view
-to see the current screen.
+to see the current screen. The Database and Preferences views show what the sample app's Storage section wrote.
 
 ## Development
 
