@@ -15,6 +15,10 @@ message PreferencesEnvelope {
   oneof payload {
     PreferencesListRequest list_request = 1;
     PreferencesFailed failed = 2;
+    PreferencesList list = 3;
+    PreferencesFileRequest file_request = 4;
+    DataStoreFile data_store_file = 5;
+    SharedPreferencesFile shared_preferences_file = 6;
   }
 }
 
@@ -28,4 +32,74 @@ message PreferencesFailed {
   uint64 request_id = 1;
   // Human-readable reason, shown in the Host as is.
   string reason = 2;
+}
+
+enum PreferencesKind {
+  PREFERENCES_KIND_UNSPECIFIED = 0;
+  PREFERENCES_DATA_STORE = 1;
+  PROTO_DATA_STORE = 2;
+  SHARED_PREFERENCES = 3;
+}
+
+// SDK → Host. Reply to PreferencesListRequest: the key-value stores in the app's default locations.
+message PreferencesList {
+  uint64 request_id = 1;
+  repeated PreferencesFileInfo files = 2;
+}
+
+message PreferencesFileInfo {
+  PreferencesKind kind = 1;
+  // DataStore: the file name. SharedPreferences: the name the app opens it by (the file name without ".xml").
+  string name = 2;
+  // Size of the file on the device.
+  uint64 size_bytes = 3;
+}
+
+// Host → SDK. Asks for the content of one store from the list.
+message PreferencesFileRequest {
+  uint64 request_id = 1;
+  PreferencesKind kind = 2;
+  string name = 3;
+}
+
+// SDK → Host. Reply to PreferencesFileRequest for a DataStore: the file's bytes, which the Host interprets.
+message DataStoreFile {
+  uint64 request_id = 1;
+  PreferencesKind kind = 2;
+  string name = 3;
+  // Size of the file on the device.
+  uint64 size_bytes = 4;
+  // The whole file, or empty if it is larger than the limit and was not read (too_large).
+  bytes content = 5;
+  bool too_large = 6;
+}
+
+// SDK → Host. Reply to PreferencesFileRequest for SharedPreferences: the values the app reads now, sorted by key.
+message SharedPreferencesFile {
+  uint64 request_id = 1;
+  string name = 2;
+  // Entries up to the reply's size limit.
+  repeated SharedPreferenceEntry entries = 3;
+  // Number of entries in the store. Larger than the entries above if the size limit cut the rest.
+  uint32 total_entries = 4;
+}
+
+message SharedPreferenceEntry {
+  string key = 1;
+  oneof value {
+    string string_value = 2;
+    sint32 int_value = 3;
+    sint64 long_value = 4;
+    float float_value = 5;
+    bool boolean_value = 6;
+    StringSetValue string_set_value = 7;
+  }
+  // Set when the value was cut at the value limit: its size in UTF-8 bytes before cutting. 0 if complete.
+  uint64 original_bytes = 8;
+  // String set only, set when items were dropped at the value limit: the number of items before. 0 if complete.
+  uint32 original_items = 9;
+}
+
+message StringSetValue {
+  repeated string items = 1;
 }
