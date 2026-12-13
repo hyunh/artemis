@@ -1,5 +1,8 @@
 # Artemis
 
+> **Alpha.** Artemis is in pre-release (`1.0.0-alpha01`). The API and behavior may still change before `1.0.0`; please
+> report problems in [Issues](https://github.com/hyunh/artemis/issues).
+
 Artemis lets you look inside the debug build of an Android app from your computer. Add the SDK to your app, and the
 Artemis Host app on your computer connects to it over USB (adb) and shows, in real time:
 
@@ -36,11 +39,19 @@ Android app (debug)                         Your computer
 
 ## 1. Install the Host
 
-Download the installer for your OS from [GitHub Releases](https://github.com/hyunh/artemis/releases): `.dmg` (macOS),
-`.msi` (Windows) or `.deb` (Linux). Use the Host from the same release as the SDK.
+Download the Host for your OS from [GitHub Releases](https://github.com/hyunh/artemis/releases). Use the Host from the
+same release as the SDK. Pre-releases are listed there too, marked as such.
 
-The installers are not signed. On macOS, the first launch is blocked: open **System Settings > Privacy & Security** and
-click **Open Anyway** for Artemis.
+| OS | Installer | Or run without installing |
+|---|---|---|
+| macOS (Apple silicon) | `.dmg` | `.zip`: unzip and open `Artemis.app` |
+| Windows (x64) | `.msi` | `.zip`: unzip and run `Artemis\Artemis.exe` |
+| Linux (x64) | `.deb` | `.tar.gz`: extract and run `Artemis/bin/Artemis` |
+
+Both include their own Java runtime; nothing else needs to be installed.
+
+The Host is not signed. On macOS, the first launch is blocked: open **System Settings > Privacy & Security** and click
+**Open Anyway** for Artemis. On Windows, SmartScreen may warn about an unknown publisher.
 
 To run the Host from source instead, clone this repository and run `./gradlew desktopApp:run`. The first run downloads
 a JDK.
@@ -51,8 +62,8 @@ The artifacts are on Maven Central. In your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0")
-    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0")
+    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0-alpha01")
+    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0-alpha01")
 }
 ```
 
