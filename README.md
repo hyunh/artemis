@@ -8,6 +8,8 @@ Artemis Host app on your computer connects to it over USB (adb) and shows, in re
 - **Layout** — the View hierarchy and Compose semantics tree of the current screen, a screenshot, and node properties.
   Pick a node by clicking the screenshot. Separate windows such as dialogs and bottom sheets are captured too. Turn on
   auto-refresh to follow the screen as it changes
+- **Database** — the app's SQLite databases, Room included: tables and views with their row counts, rows page by page,
+  and each value as SQLite stored it. Read-only; press Refresh to see changes
 
 Release builds get a no-op artifact with the same API that does nothing. Captured data never leaves the device and your
 computer.
@@ -110,6 +112,10 @@ Drag the borders between them to resize.
 - **Layout** — Capture takes the current screen. Pick a node in the tree or on the screenshot, both in the
   middle, to see its properties on the right. Clicking the same spot again moves to the node underneath. Turn on
   auto-refresh to update the tree and screenshot whenever the screen changes, keeping your selection
+- **Database** — the app's databases and their tables on the left (tables kept by Room, SQLite and Android folded
+  away), the selected table's rows in the middle, 100 at a time, and every value of the selected row on the right.
+  Refresh reads again, keeping the table and page; nothing is read in between. Only databases in the app's `databases`
+  folder are shown
 - **Preferences** — the app's Preferences DataStore, Proto DataStore and SharedPreferences files on the left. Pick one
   to see its keys, types and values, and a key to see its whole value on the right. Proto DataStore files are shown
   without their schema: field numbers, wire types and raw values, with the other ways a value can be read. Nothing is
@@ -170,6 +176,14 @@ Known conflicts:
   process ends, as if the app had opened it
 - Screens with hundreds of nodes can take a few hundred ms to capture. The main thread is used in slices of about 8 ms
   at a time so the screen does not stutter
+
+- **Databases of apps with their own SQLite.** Artemis reads a database with the same SQLite the app holds it with,
+  because a second SQLite copy in the same process can damage it. Android's SQLite and androidx's bundled SQLite
+  (`androidx.sqlite:sqlite-bundled` 2.5 or later, as used by Room's `BundledSQLiteDriver`) are supported; in an app
+  that bundles SQLite, a database is read only once the app has opened it. With SQLCipher or another SQLite library in
+  the app, databases are listed but not read
+- After Artemis reads a database, logcat may show `SQLiteLog` lines such as `(10) POSIX Error : 9 SQLite Error : 3850`.
+  They come from Artemis closing its read-only connection and do not affect the data
 
 ## Try it with the sample app
 

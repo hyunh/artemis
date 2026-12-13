@@ -15,6 +15,7 @@ import hyunh.artemis.host.layout.AppRestarter
 import hyunh.artemis.host.layout.LayoutStore
 import hyunh.artemis.host.network.NetworkStore
 import hyunh.artemis.host.storage.database.DatabaseStore
+import hyunh.artemis.host.storage.database.FrameworkDatabasesProbe
 import hyunh.artemis.host.storage.preferences.PreferencesStore
 import hyunh.artemis.host.ui.HostApp
 import hyunh.artemis.host.ui.LanguageSetting
@@ -36,7 +37,7 @@ fun main() {
     val network = NetworkStore()
     val adb = AdbClient(locate = locator::locate, runner = ProcessCommandRunner())
     val layout = LayoutStore(restarter = AppRestarter(adb::restartApp))
-    val databases = DatabaseStore()
+    val databases = DatabaseStore(framework = FrameworkDatabasesProbe(adb)::probe)
     val preferences = PreferencesStore()
     val languages = LanguageSetting(SettingStore.system())
     val controller = ConnectionController(

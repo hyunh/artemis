@@ -40,6 +40,8 @@ android {
             it.systemProperty("artemis.device.composition", providers.gradleProperty("artemis.device.composition").getOrElse("false"))
             // Texts of the elements the probe taps, in turn, before capturing (to open other screens).
             it.systemProperty("artemis.device.tap", providers.gradleProperty("artemis.device.tap").getOrElse(""))
+            // Which database checks the database probe runs, comma-separated (all when empty).
+            it.systemProperty("artemis.device.database", providers.gradleProperty("artemis.device.database").getOrElse(""))
             // Where real-device probe results (screenshots, etc.) are written.
             it.systemProperty("artemis.device.out", layout.buildDirectory.dir("layout-probe").get().asFile.path)
             // Device state is not captured as an input, so previous results are not reused when probing.
@@ -67,6 +69,11 @@ dependencies {
     // Layout capture reads Compose semantics. As compileOnly, apps without Compose are detected at runtime and skipped,
     // and apps with Compose use their own Compose version. The version compiled against is the minimum supported.
     compileOnly(libs.androidx.compose.ui.min)
+
+    // Databases the app opened with its bundled SQLite are read with that same native copy; another copy in the same
+    // process would damage them. As compileOnly, the app's own copy is used and only when the app already loaded it.
+    // The version compiled against is the minimum supported.
+    compileOnly(libs.androidx.sqlite.bundled.min)
 
     // In Android modules kotlin-test resolves to the default variant without a framework, so kotlin-test-junit is
     // specified directly. JUnit4 comes along with it.

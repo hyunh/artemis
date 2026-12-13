@@ -14,12 +14,16 @@ message DatabaseEnvelope {
   oneof payload {
     DatabaseListRequest list_request = 1;
     DatabaseFailed failed = 2;
+    DatabaseList list = 3;
+    TablePageRequest page_request = 4;
+    TablePage page = 5;
   }
 }
 
 // Host → SDK. Asks for the app's databases.
 message DatabaseListRequest {
   uint64 request_id = 1;
+  FrameworkDatabases framework = 2;
 }
 
 // SDK → Host. The request with request_id could not be handled.
@@ -27,4 +31,135 @@ message DatabaseFailed {
   uint64 request_id = 1;
   // Human-readable reason, shown in the Host as is.
   string reason = 2;
+}
+
+// The databases the app's processes opened with the Android framework's SQLite, as the Host found out from the device
+// just before sending a request. The SDK uses it to read each database with the same SQLite the app opened it with.
+message FrameworkDatabases {
+  // false when the Host could not find out (an older Host never sets it). Not the same as "none".
+  bool known = 1;
+  repeated FrameworkPool pools = 2;
+  // The app's processes whose databases were listed. A process missing here (its dump failed, for example while it
+  // was frozen in the background) may hold framework pools not in pools.
+  repeated int32 listed_pids = 3;
+}
+
+// One framework connection pool of one of the app's processes.
+message FrameworkPool {
+  // Path of the database file as the framework reported it.
+  string path = 1;
+  // Whether the pool had open connections. Pools closed for idleness are reported with false.
+  bool open = 2;
+  // Name of the process holding the pool, such as "com.example" or "com.example:sync".
+  string process = 3;
+  int32 pid = 4;
+}
+
+// SDK → Host. Reply to DatabaseListRequest.
+message DatabaseList {
+  uint64 request_id = 1;
+  repeated DatabaseFile databases = 2;
+}
+
+// Which SQLite a database was read with.
+enum SqliteEngine {
+  // Not read.
+  SQLITE_ENGINE_NONE = 0;
+  // The Android framework's SQLite.
+  SQLITE_ENGINE_FRAMEWORK = 1;
+  // The SQLite the app bundles (androidx.sqlite's bundled driver).
+  SQLITE_ENGINE_BUNDLED = 2;
+}
+
+// Why a database was listed without being read.
+enum DatabaseProblem {
+  DATABASE_PROBLEM_NONE = 0;
+  // The file is not an SQLite database (or is encrypted).
+  DATABASE_PROBLEM_NOT_SQLITE = 1;
+  // The app loaded an SQLite library other than the framework's and androidx's bundled one.
+  DATABASE_PROBLEM_OTHER_SQLITE_LIBRARY = 2;
+  // The app bundles its own SQLite, and the Host could not tell which databases the framework opened.
+  DATABASE_PROBLEM_ENGINE_UNKNOWN = 3;
+  // The app bundles its own SQLite and has not opened this database yet, so which SQLite it uses is unknown.
+  DATABASE_PROBLEM_NOT_OPEN = 4;
+  // The database must be read with the app's bundled SQLite, which the SDK could not use.
+  DATABASE_PROBLEM_ENGINE_UNAVAILABLE = 5;
+  // Opening or reading the database failed.
+  DATABASE_PROBLEM_READ_FAILED = 6;
+}
+
+message DatabaseFile {
+  // File name inside the app's databases folder. Identifies the database in page requests.
+  string name = 1;
+  int64 size_bytes = 2;
+  SqliteEngine engine = 3;
+  DatabaseProblem problem = 4;
+  // Details of the problem in English, such as the name of the other SQLite library or an error message.
+  string detail = 5;
+  repeated DatabaseTable tables = 6;
+}
+
+enum TableKind {
+  TABLE_KIND_TABLE = 0;
+  TABLE_KIND_VIEW = 1;
+  TABLE_KIND_VIRTUAL = 2;
+}
+
+message DatabaseTable {
+  string name = 1;
+  TableKind kind = 2;
+  // Created by Room, SQLite or Android rather than by the app, or a shadow table of a virtual table.
+  bool internal = 3;
+  // -1 when not counted (the list ran out of time, or counting failed).
+  sint64 row_count = 4;
+  repeated TableColumn columns = 5;
+}
+
+message TableColumn {
+  string name = 1;
+  // The type as declared in CREATE TABLE; empty when none was declared.
+  string declared_type = 2;
+  bool not_null = 3;
+  // Position in the primary key, from 1; 0 when the column is not part of it.
+  int32 primary_key = 4;
+}
+
+// Host → SDK. Asks for rows of a table or view.
+message TablePageRequest {
+  uint64 request_id = 1;
+  string database = 2;
+  string table = 3;
+  int64 offset = 4;
+  int32 limit = 5;
+  FrameworkDatabases framework = 6;
+}
+
+// SDK → Host. Reply to TablePageRequest. The rows and total_rows were read at the same point in time.
+message TablePage {
+  uint64 request_id = 1;
+  string database = 2;
+  string table = 3;
+  SqliteEngine engine = 4;
+  repeated TableColumn columns = 5;
+  int64 offset = 6;
+  int64 total_rows = 7;
+  repeated TableRow rows = 8;
+  // Fewer rows than asked were sent because the reply would have been too large.
+  bool shortened = 9;
+}
+
+message TableRow {
+  repeated SqlValue values = 1;
+}
+
+// One stored value. No value set means NULL.
+message SqlValue {
+  oneof value {
+    sint64 integer = 1;
+    double real = 2;
+    string text = 3;
+    bytes blob = 4;
+  }
+  // Original length of a text (in characters) or blob (in bytes), when only its beginning is sent.
+  int64 length = 5;
 }
