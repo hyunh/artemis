@@ -110,6 +110,10 @@ Drag the borders between them to resize.
 - **Layout** — Capture takes the current screen. Pick a node in the tree or on the screenshot, both in the
   middle, to see its properties on the right. Clicking the same spot again moves to the node underneath. Turn on
   auto-refresh to update the tree and screenshot whenever the screen changes, keeping your selection
+- **Preferences** — the app's Preferences DataStore, Proto DataStore and SharedPreferences files on the left. Pick one
+  to see its keys, types and values, and a key to see its whole value on the right. Proto DataStore files are shown
+  without their schema: field numbers, wire types and raw values, with the other ways a value can be read. Nothing is
+  read until you open the view or press Refresh, and values are view-only
 
 The Host looks for adb in `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `PATH`, and then Android Studio's default SDK location.
 
@@ -160,6 +164,10 @@ Known conflicts:
   information are not supported yet
 - **On API 26–33, screenshots of separate windows such as dialogs are missing** (the tree is there). On API 24–25,
   screenshots are taken at half resolution. These paths have not been tested on real devices
+- **Preferences shows the default locations only**: `files/datastore` and `shared_prefs`. DataStore files created
+  elsewhere are not listed. Values longer than 64 KiB show their beginning, and DataStore files over 4 MiB show their
+  size only. Reading a SharedPreferences file the app has not opened yet keeps it in the app's memory until the app
+  process ends, as if the app had opened it
 - Screens with hundreds of nodes can take a few hundred ms to capture. The main thread is used in slices of about 8 ms
   at a time so the screen does not stutter
 

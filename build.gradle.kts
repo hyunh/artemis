@@ -214,9 +214,9 @@ val requirementTrace by tasks.registering(RequirementTraceTask::class) {
     // Storage inspector (Phase 5), under way. Its requirements are enforced from the start and wait here until their
     // tests land; whoever adds the first test for an ID removes it. One set per area, so the two areas edit different
     // lines.
-    val storageCommon = setOf("FR-STO-01", "FR-STO-02", "FR-STO-03", "FR-STO-04")
+    val storageCommon = emptySet<String>()
     val storageDatabase = setOf("FR-STO-10", "FR-STO-11", "FR-STO-12", "FR-STO-13", "FR-STO-14")
-    val storagePreferences = setOf("FR-STO-20", "FR-STO-21", "FR-STO-22", "FR-STO-23")
+    val storagePreferences = emptySet<String>()
     // Postponed during Phase 3: recomposition info (FR-LAY-09).
     deferred.set(setOf("FR-LAY-09") + storageCommon + storageDatabase + storagePreferences)
     // Phase 1 (P1) to Phase 4 (P4) are complete. Phase 5 (P5) is enforced while under way; see the storage sets above.

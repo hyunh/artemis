@@ -18,7 +18,7 @@ import hyunh.artemis.sdk.internal.layout.ComposeRecordingSwitch
 import hyunh.artemis.sdk.internal.layout.CompositionRecording
 import hyunh.artemis.sdk.internal.layout.FileRecordingMarker
 import hyunh.artemis.sdk.internal.storage.DatabaseReader
-import hyunh.artemis.sdk.internal.storage.PreferencesReader
+import hyunh.artemis.sdk.internal.storage.preferences.androidPreferencesReader
 
 /**
  * Provider that starts the SDK when the app starts. Not a class the user's app uses directly.
@@ -46,7 +46,7 @@ class ArtemisInitProvider : ContentProvider() {
                 watcher = AndroidScreenWatcher(),
                 recorder = recording,
                 databases = DatabaseReader.Unsupported,
-                preferences = PreferencesReader.Unsupported,
+                preferences = androidPreferencesReader(context),
             ).start()
         }
         return true
