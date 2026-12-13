@@ -15,7 +15,7 @@ message PreferencesEnvelope {
   oneof payload {
     PreferencesListRequest list_request = 1;
     PreferencesFailed failed = 2;
-    PreferencesList list = 3;
+    PreferencesFiles files = 3;
     PreferencesFileRequest file_request = 4;
     DataStoreFile data_store_file = 5;
     SharedPreferencesFile shared_preferences_file = 6;
@@ -42,7 +42,7 @@ enum PreferencesKind {
 }
 
 // SDK → Host. Reply to PreferencesListRequest: the key-value stores in the app's default locations.
-message PreferencesList {
+message PreferencesFiles {
   uint64 request_id = 1;
   repeated PreferencesFileInfo files = 2;
 }

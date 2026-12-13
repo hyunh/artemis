@@ -116,4 +116,30 @@ class PreferencesRenderTest {
         }
         assertEquals(listOf(settings, profile, prefs), selectedStores.distinct())
     }
+
+    @Test
+    fun `FR-STO-23 clicking a key in the table selects it, and a Proto DataStore field likewise`() {
+        val selected = mutableListOf<String?>()
+        val actions = object : PreferencesActions {
+            override fun selectItem(id: String?) {
+                selected += id
+            }
+        }
+        for (state in listOf(
+            PreferencesState(files = files, selected = settings, content = PreferencesContent.Entries(settings, entries)),
+            PreferencesState(files = files, selected = profile, content = PreferencesContent.ProtoFields(profile, rows)),
+        )) {
+            ImageComposeScene(1440, 860).use { scene ->
+                scene.setContent {
+                    CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+                        MaterialTheme { PreferencesScreen(state, actions, PaneWidths()) }
+                    }
+                }
+                scene.render()
+                // Click down the table, without depending on exact row heights.
+                for (y in 60..840 step 6) scene.click(600f, y.toFloat())
+            }
+        }
+        assertEquals(entries.map { it.key } + rows.map { it.id }, selected.distinct())
+    }
 }

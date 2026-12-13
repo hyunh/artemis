@@ -62,7 +62,7 @@ internal class KeyValueStores(
     private val sharedPreferencesDir get() = File(dataDir, "shared_prefs")
 
     override fun read(request: PreferencesMessage): PreferencesMessage = when (request) {
-        is PreferencesMessage.ListRequest -> PreferencesMessage.FileList(request.requestId, list().map { it.info })
+        is PreferencesMessage.ListRequest -> PreferencesMessage.Files(request.requestId, list().map { it.info })
         is PreferencesMessage.FileRequest -> readFile(request)
         else -> throw StorageReadException("Not a request: ${request::class.simpleName}")
     }

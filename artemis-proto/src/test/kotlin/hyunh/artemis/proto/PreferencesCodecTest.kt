@@ -17,7 +17,7 @@ class PreferencesCodecTest {
     private val samples = listOf(
         PreferencesMessage.ListRequest(7),
         PreferencesMessage.Failed(8, "Reading is turned off"),
-        PreferencesMessage.FileList(
+        PreferencesMessage.Files(
             9,
             listOf(
                 PreferencesFileInfo(PreferencesKind.PreferencesDataStore, "settings.preferences_pb", 230),
@@ -73,6 +73,28 @@ class PreferencesCodecTest {
             "7a092207080110031a0170",
             ProtobufMessageCodec.encode(PreferencesMessage.FileRequest(1, PreferencesKind.SharedPreferences, "p")).toHex(),
         )
+        // files is field 3: request_id 1, then each store (kind 1, name 2, size_bytes 3) as field 2.
+        assertEquals(
+            "7a0d1a0b0801120708031201701802",
+            ProtobufMessageCodec.encode(
+                PreferencesMessage.Files(1, listOf(PreferencesFileInfo(PreferencesKind.SharedPreferences, "p", 2))),
+            ).toHex(),
+        )
+        // data_store_file is field 5: request_id 1, kind 2 (PROTO_DATA_STORE = 2), name 3, size_bytes 4, content 5,
+        // too_large 6 (false, so not written).
+        assertEquals(
+            "7a0e2a0c080110021a017020012a0108",
+            ProtobufMessageCodec.encode(
+                PreferencesMessage.DataStoreFile(1, PreferencesKind.ProtoDataStore, "p", 1, byteArrayOf(8), tooLarge = false),
+            ).toHex(),
+        )
+        // shared_preferences_file is field 6: request_id 1, name 2, entries 3 (key 1, int_value 3 as sint32), total_entries 4.
+        assertEquals(
+            "7a10320e08011201701a050a016b18012001",
+            ProtobufMessageCodec.encode(
+                PreferencesMessage.SharedPreferencesFile(1, "p", listOf(SharedPreferenceEntry("k", SharedPreferenceValue.IntValue(-1))), 1),
+            ).toHex(),
+        )
     }
 
     @Test
@@ -86,9 +108,9 @@ class PreferencesCodecTest {
 
     @Test
     fun `FR-CON-02 stores and values of kinds unknown to this side are left out`() {
-        val list = PreferencesMessage.FileList(1, listOf(PreferencesFileInfo(PreferencesKind.ProtoDataStore, "a.pb", 1)))
+        val list = PreferencesMessage.Files(1, listOf(PreferencesFileInfo(PreferencesKind.ProtoDataStore, "a.pb", 1)))
         val envelope = Envelope.parseFrom(ProtobufMessageCodec.encode(list)).copy {
-            preferences = preferences.copy { this.list = this.list.copy { files += preferencesFileInfo { kindValue = 9; name = "new" } } }
+            preferences = preferences.copy { files = files.copy { files += preferencesFileInfo { kindValue = 9; name = "new" } } }
         }
         assertEquals(list, ProtobufMessageCodec.decode(envelope.toByteArray()))
 

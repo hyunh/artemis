@@ -20,8 +20,8 @@ internal object PreferencesCodec {
                 reason = message.reason
             }
         }
-        is PreferencesMessage.FileList -> preferencesEnvelope {
-            list = preferencesList {
+        is PreferencesMessage.Files -> preferencesEnvelope {
+            files = preferencesFiles {
                 requestId = message.requestId
                 files += message.files.map { file ->
                     preferencesFileInfo {
@@ -63,12 +63,12 @@ internal object PreferencesCodec {
     fun decode(envelope: PreferencesEnvelope): Message = when (envelope.payloadCase) {
         PreferencesEnvelope.PayloadCase.LIST_REQUEST -> PreferencesMessage.ListRequest(envelope.listRequest.requestId)
         PreferencesEnvelope.PayloadCase.FAILED -> with(envelope.failed) { PreferencesMessage.Failed(requestId, reason) }
-        PreferencesEnvelope.PayloadCase.LIST -> with(envelope.list) {
+        PreferencesEnvelope.PayloadCase.FILES -> with(envelope.files) {
             // A kind added by a newer peer cannot be shown, so it is left out.
             val known = filesList.mapNotNull { file ->
                 file.kind.toDomain()?.let { PreferencesFileInfo(it, file.name, file.sizeBytes) }
             }
-            PreferencesMessage.FileList(requestId, known)
+            PreferencesMessage.Files(requestId, known)
         }
         PreferencesEnvelope.PayloadCase.FILE_REQUEST -> with(envelope.fileRequest) {
             kind.toDomain()?.let { PreferencesMessage.FileRequest(requestId, it, name) } ?: Message.Unknown
