@@ -9,10 +9,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -130,7 +132,7 @@ fun DataTable(
     val widths = remember(columns) { mutableStateListOf<Dp>().apply { addAll(columns.map { it.width }) } }
     val horizontal = rememberScrollState()
     Column(modifier.horizontalScroll(horizontal)) {
-        Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(Modifier.height(IntrinsicSize.Min).background(MaterialTheme.colorScheme.surfaceVariant)) {
             columns.forEachIndexed { index, column ->
                 Column(Modifier.width(widths[index]).padding(horizontal = 8.dp, vertical = 6.dp)) {
                     Text(column.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
