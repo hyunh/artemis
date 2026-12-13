@@ -65,8 +65,9 @@ compose.desktop {
             // Each installer can only be built on its own OS. Release builds run on each OS from a release tag.
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Artemis"
-            // Same version as the SDK. macOS installers require a major version above 0.
-            packageVersion = providers.gradleProperty("VERSION_NAME").get()
+            // Same version as the SDK, without a pre-release suffix: installers take only numbers (MAJOR.MINOR.PATCH),
+            // and macOS requires a major version above 0. The Host shows the full version.
+            packageVersion = providers.gradleProperty("VERSION_NAME").get().substringBefore('-')
             description = "Inspect the network traffic and layouts of Android debug builds"
             vendor = "Hyunhae Lee"
             copyright = "Copyright (c) 2026 Hyunhae Lee. MIT License."

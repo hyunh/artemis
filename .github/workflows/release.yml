@@ -1,5 +1,6 @@
-# Builds the Host installers on each OS when a release tag (v1.2.3) is pushed, and attaches them to a draft GitHub
-# Release. Verification is not done here: `./gradlew check` runs locally before every commit. Maven Central uploads are
+# Builds the Host on each OS when a release tag (v1.2.3, or v1.2.3-alpha01 for a pre-release) is pushed: an installer and
+# a zip/tar.gz that runs without installing. Both are attached to a draft GitHub Release, marked as a pre-release when the
+# tag has a suffix. Verification is not done here: `./gradlew check` runs locally before every commit. Maven Central uploads are
 # also done locally, not here.
 name: Release Host
 
@@ -38,14 +39,36 @@ jobs:
           fi
 
       # The runner images provide the Android SDK (ANDROID_HOME) that configuring the Android modules needs.
-      - name: Build the installer
+      - name: Build the installer and the app folder
         shell: bash
-        run: ./gradlew desktopApp:packageDistributionForCurrentOS
+        run: ./gradlew desktopApp:packageDistributionForCurrentOS desktopApp:createDistributable
+
+      # Installers carry only the numeric version, so name every file with the full version and the OS here.
+      - name: Collect the files to release
+        shell: bash
+        run: |
+          version=$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)
+          out=desktopApp/build/compose/binaries/main
+          mkdir dist
+          case "$RUNNER_OS" in
+            macOS)
+              cp "$out"/dmg/*.dmg "dist/Artemis-$version-macos-arm64.dmg"
+              # ditto keeps the app bundle's symlinks and signature.
+              ditto -c -k --keepParent "$out/app/Artemis.app" "dist/Artemis-$version-macos-arm64.zip"
+              ;;
+            Windows)
+              cp "$out"/msi/*.msi "dist/Artemis-$version-windows-x64.msi"
+              (cd "$out/app" && 7z a -tzip "$GITHUB_WORKSPACE/dist/Artemis-$version-windows-x64.zip" Artemis)
+              ;;
+            Linux)
+              cp "$out"/deb/*.deb "dist/artemis-$version-linux-x64.deb"
+              tar -czf "dist/Artemis-$version-linux-x64.tar.gz" -C "$out/app" Artemis
+              ;;
+          esac
+          ls -l dist
 
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: |
-            desktopApp/build/compose/binaries/main/dmg/*.dmg
-            desktopApp/build/compose/binaries/main/msi/*.msi
-            desktopApp/build/compose/binaries/main/deb/*.deb
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*
