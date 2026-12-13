@@ -17,7 +17,7 @@ import hyunh.artemis.sdk.internal.layout.AndroidScreenWatcher
 import hyunh.artemis.sdk.internal.layout.ComposeRecordingSwitch
 import hyunh.artemis.sdk.internal.layout.CompositionRecording
 import hyunh.artemis.sdk.internal.layout.FileRecordingMarker
-import hyunh.artemis.sdk.internal.storage.DatabaseReader
+import hyunh.artemis.sdk.internal.storage.database.AndroidDatabaseReader
 import hyunh.artemis.sdk.internal.storage.preferences.androidPreferencesReader
 
 /**
@@ -45,7 +45,7 @@ class ArtemisInitProvider : ContentProvider() {
                 settings = Artemis.settings,
                 watcher = AndroidScreenWatcher(),
                 recorder = recording,
-                databases = DatabaseReader.Unsupported,
+                databases = AndroidDatabaseReader.create(context),
                 preferences = androidPreferencesReader(context),
             ).start()
         }

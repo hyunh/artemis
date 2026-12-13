@@ -84,7 +84,26 @@ interface Adb {
      * @throws AdbException
      */
     suspend fun restartApp(serial: String, packageName: String, userId: Int)
+
+    /**
+     * What the framework reports about the SQLite databases each running process of app [packageName] of Android user
+     * [userId] holds (`dumpsys dbinfo`, one process at a time). Processes of other users are left out.
+     *
+     * @throws AdbException
+     */
+    suspend fun databaseInfo(serial: String, packageName: String, userId: Int): DatabaseInfoDump =
+        throw AdbException.CommandFailed("Reading database info is not supported")
 }
+
+/** A running process of an app. */
+data class AppProcess(val pid: Int, val name: String)
+
+/**
+ * The raw output of `dumpsys dbinfo` for each of [processes], one after another.
+ *
+ * @property output a `** Database info for pid N [name] **` section per process that could be dumped
+ */
+data class DatabaseInfoDump(val processes: List<AppProcess>, val output: String)
 
 /**
  * An [Adb] that runs adb through a [CommandRunner].
@@ -131,6 +150,14 @@ class AdbClient(
         val started = adb("-s", serial, "shell", "am", "start", "--user", user, "-n", component)
         // Older devices exit with 0 even when the activity did not start.
         started.lines().firstOrNull { it.trim().startsWith("Error") }?.let { throw AdbException.CommandFailed(it.trim()) }
+    }
+
+    override suspend fun databaseInfo(serial: String, packageName: String, userId: Int): DatabaseInfoDump {
+        val processes = parseAppProcesses(adb("-s", serial, "shell", "ps", "-A", "-o", "PID=,USER=,NAME="), packageName, userId)
+        if (processes.isEmpty()) return DatabaseInfoDump(processes, "")
+        // By pid: by name, dumpsys would also take the same app's processes of other users. One shell for all of them.
+        val command = processes.joinToString("; ") { "dumpsys dbinfo ${it.pid}" }
+        return DatabaseInfoDump(processes, adb("-s", serial, "shell", command))
     }
 
     private suspend fun adb(vararg args: String): String {
@@ -239,3 +266,26 @@ internal fun parseDevices(output: String): List<Device> {
  */
 internal fun parseLauncherActivity(output: String, packageName: String): String? =
     output.lines().map { it.trim() }.lastOrNull { it.startsWith("$packageName/") }
+
+/**
+ * The processes of app [packageName] running as Android user [userId], from `ps -A -o PID=,USER=,NAME=`. The main
+ * process is named after the package, the others `<package>:<name>`. Isolated processes (`u0_i2`) cannot open the app's
+ * files and are left out.
+ *
+ * ```
+ * 15398 u0_a35       com.example
+ * 15420 u0_a35       com.example:sync
+ * 16002 u95_a35      com.example
+ * ```
+ */
+internal fun parseAppProcesses(output: String, packageName: String, userId: Int): List<AppProcess> {
+    val user = Regex("""u${userId}_a\d+""")
+    return output.lines().mapNotNull { line ->
+        val tokens = line.trim().split(Regex("\\s+"))
+        if (tokens.size < 3) return@mapNotNull null
+        val pid = tokens[0].toIntOrNull() ?: return@mapNotNull null
+        val name = tokens[2]
+        if (!user.matches(tokens[1]) || (name != packageName && !name.startsWith("$packageName:"))) return@mapNotNull null
+        AppProcess(pid, name)
+    }
+}

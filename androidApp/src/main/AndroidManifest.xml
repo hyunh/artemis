@@ -44,6 +44,19 @@
             android:exported="false"
             android:name=".SecondaryProcessService"
             android:process=":secondary" />
+
+        <!--
+          Database scenarios. The command activity lets device checks run a scenario from the PC with `adb shell am start`;
+          it shows nothing. The service writes a database from the :secondary process.
+        -->
+        <activity
+            android:exported="true"
+            android:name=".storage.StorageCommandActivity"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <service
+            android:exported="false"
+            android:name=".storage.SecondaryDatabaseService"
+            android:process=":secondary" />
     </application>
 
 </manifest>
