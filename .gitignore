@@ -21,3 +21,4 @@ node_modules/
 CLAUDE.md
 docs/
 .claude/
+scripts/claude-stop-hook.sh
