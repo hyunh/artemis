@@ -1,12 +1,14 @@
 # Builds the Host on each OS when a release tag (v1.2.3, or v1.2.3-alpha01 for a pre-release) is pushed: an installer and
 # a zip/tar.gz that runs without installing. Both are attached to a draft GitHub Release, marked as a pre-release when the
-# tag has a suffix. Verification is not done here: `./gradlew check` runs locally before every commit. Maven Central uploads are
-# also done locally, not here.
+# tag has a suffix. Started by hand (workflow_dispatch), it does a dry run: the same files are built and uploaded as
+# workflow artifacts, and no release is created. Tests are not run here (see check.yml). Maven Central uploads are done
+# locally, not here.
 name: Release Host
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -30,6 +32,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Check that the tag matches VERSION_NAME
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           version=$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)
@@ -67,7 +70,16 @@ jobs:
           esac
           ls -l dist
 
+      - name: Upload the files of a dry run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ runner.os }}
+          path: dist/*
+          retention-days: 7
+
       - uses: softprops/action-gh-release@v2
+        if: github.ref_type == 'tag'
         with:
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
