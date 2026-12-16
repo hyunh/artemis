@@ -1,0 +1,45 @@
+# Runs `./gradlew check` on a fresh clone for pull requests and pushes to main. The local pre-commit gate stays the
+# primary check; this one covers contributions made without it and catches breakage hidden by local Gradle caches.
+# The requirement trace is skipped here because the requirement documents are not part of the repository.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Runs the Gradle launcher. The daemon JDK (21) is provisioned by Gradle itself.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Only main writes the Gradle cache, so pull requests cannot change what later runs start from.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      # The runner image provides the Android SDK (ANDROID_HOME) that the Android modules need.
+      - name: Check
+        run: ./gradlew check
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: "**/build/reports/"
+          retention-days: 7
