@@ -236,3 +236,6 @@ The version of every artifact and the Host is `VERSION_NAME` in `gradle.properti
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The Host app contains a Java runtime and third-party libraries under their own licenses. See
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), also packaged with the app in its `resources/licenses` folder.
