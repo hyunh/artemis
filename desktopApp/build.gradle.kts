@@ -168,7 +168,7 @@ compose.desktop {
             // Same version as the SDK, without a pre-release suffix: installers take only numbers (MAJOR.MINOR.PATCH),
             // and macOS requires a major version above 0. The Host shows the full version.
             packageVersion = providers.gradleProperty("VERSION_NAME").get().substringBefore('-')
-            description = "Inspect the network traffic and layouts of Android debug builds"
+            description = "Inspect the network traffic, layouts, databases and preferences of Android debug builds"
             vendor = "Hyunhae Lee"
             copyright = "Copyright (c) 2026 Hyunhae Lee. MIT License."
             licenseFile.set(rootProject.file("LICENSE"))
@@ -176,16 +176,21 @@ compose.desktop {
             // JDK modules the Host needs beyond java.base (from `suggestRuntimeModules`).
             modules("java.instrument", "java.management", "jdk.unsupported")
 
+            // Drawn from icons/artemis.svg (artemis-small.svg for small sizes). Without these the Compose plugin packages
+            // its default icon, the Kotlin logo.
             macOS {
+                iconFile.set(project.file("icons/artemis.icns"))
                 bundleID = "io.github.hyunh.artemis"
             }
             windows {
+                iconFile.set(project.file("icons/artemis.ico"))
                 menu = true
                 shortcut = true
                 // Fixed so that installing a newer version upgrades the installed one. Never change it.
                 upgradeUuid = "EC10E599-2810-4BD1-A427-F9A97DBD6F70"
             }
             linux {
+                iconFile.set(project.file("icons/artemis.png"))
                 packageName = "artemis"
                 shortcut = true
             }

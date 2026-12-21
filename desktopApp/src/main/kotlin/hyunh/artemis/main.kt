@@ -1,6 +1,8 @@
 package hyunh.artemis
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -69,6 +71,9 @@ fun main() {
     }
     Runtime.getRuntime().addShutdownHook(Thread { shutdown() })
 
+    // The window icon on Windows and Linux; macOS shows the icon of the app bundle.
+    val icon = object {}.javaClass.getResourceAsStream("/artemis.png")?.use { BitmapPainter(it.readBytes().decodeToImageBitmap()) }
+
     application {
         Window(
             onCloseRequest = {
@@ -76,6 +81,7 @@ fun main() {
                 exitApplication()
             },
             title = "Artemis",
+            icon = icon,
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
             MaterialTheme {

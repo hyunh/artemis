@@ -1,3 +1,5 @@
+<img src="desktopApp/icons/artemis.svg" alt="Artemis icon" width="96">
+
 # Artemis
 
 > **Alpha.** Artemis is in pre-release (`1.0.0-alpha01`). The API and behavior may still change before `1.0.0`; please
