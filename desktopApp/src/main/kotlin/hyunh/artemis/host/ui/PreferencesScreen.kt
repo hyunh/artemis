@@ -2,14 +2,15 @@ package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,9 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import hyunh.artemis.core.PreferencesFileInfo
@@ -92,8 +91,9 @@ private fun StoreList(state: PreferencesState, onSelect: (StoreRef) -> Unit) {
 private fun GroupTitle(text: String) {
     Text(
         text,
-        Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall,
+        Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -101,7 +101,7 @@ private fun GroupTitle(text: String) {
 private fun GroupEmpty(text: String) {
     Text(
         text,
-        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -109,20 +109,26 @@ private fun GroupEmpty(text: String) {
 
 @Composable
 private fun StoreItem(file: PreferencesFileInfo, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val size = byteText(file.sizeBytes)
-        Text(
-            if (file.kind == PreferencesKind.SharedPreferences) size else "${preferencesKindLabel(file.kind)} · $size",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val colors = MaterialTheme.colorScheme
+    SideListRow(selected, onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(HostIcons.File, null, Modifier.size(16.dp), tint = if (selected) colors.primary else colors.onSurfaceVariant)
+            Column {
+                Text(
+                    file.name,
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val size = byteText(file.sizeBytes)
+                Text(
+                    if (file.kind == PreferencesKind.SharedPreferences) size else "${preferencesKindLabel(file.kind)} · $size",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -132,7 +138,7 @@ private fun StoreContent(state: PreferencesState, onSelectItem: (String?) -> Uni
     val strings = LocalStrings.current
     val content = state.content
     when {
-        state.selected == null -> if (!state.files.isNullOrEmpty()) StorageNotice(strings.selectPreferenceFile)
+        state.selected == null -> if (!state.files.isNullOrEmpty()) EmptyState(HostIcons.File, strings.selectPreferenceFile)
         content == null -> StorageNotice(if (state.header.status is StorageStatus.Reading) strings.reading else strings.storeNotRead)
         else -> when (content) {
             is PreferencesContent.Entries -> EntryTable(content, state.selectedItem, onSelectItem)
@@ -274,14 +280,22 @@ private fun DetailBody(title: String, subtitle: String, notes: List<String>, tex
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         SelectionContainer {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 notes.forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                HorizontalDivider()
-                Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    text,
+                    Modifier
+                        .padding(top = 6.dp)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant, CONTROL_SHAPE)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())

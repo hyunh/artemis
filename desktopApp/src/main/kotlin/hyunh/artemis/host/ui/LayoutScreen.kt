@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,15 +26,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,8 +51,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -61,14 +62,14 @@ import androidx.compose.ui.unit.dp
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.host.layout.CaptureStatus
 import hyunh.artemis.host.layout.LayoutSelection
-import hyunh.artemis.host.layout.LayoutTree
-import hyunh.artemis.host.layout.LayoutView
-import hyunh.artemis.host.layout.RestartState
-import hyunh.artemis.host.layout.TreeMode
 import hyunh.artemis.host.layout.LayoutSnapshot
 import hyunh.artemis.host.layout.LayoutState
+import hyunh.artemis.host.layout.LayoutTree
+import hyunh.artemis.host.layout.LayoutView
 import hyunh.artemis.host.layout.NodeRef
 import hyunh.artemis.host.layout.PointPick
+import hyunh.artemis.host.layout.RestartState
+import hyunh.artemis.host.layout.TreeMode
 import hyunh.artemis.host.layout.TreeRow
 import hyunh.artemis.host.layout.Viewport
 import hyunh.artemis.host.layout.contentArea
@@ -79,6 +80,8 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration
 
 private const val MAX_INDENT_LEVELS = 40
+
+private val TREE_ROW_HEIGHT = 24.dp
 
 /** Minimum width of the name column. However deep the tree, at least this much of the name is visible. */
 private val TREE_LABEL_WIDTH = 280.dp
@@ -91,9 +94,6 @@ internal fun indentOf(depth: Int): Dp = 8.dp + 12.dp * depth.coerceIn(0, MAX_IND
  * column, and never narrower than the [panel].
  */
 internal fun treeContentWidth(maxDepth: Int, panel: Dp): Dp = maxOf(panel, indentOf(maxDepth) + 20.dp + TREE_LABEL_WIDTH)
-
-private val WINDOW_OUTLINE = Color(0xFF9E9E9E)
-private val HIGHLIGHT = Color(0xFF1E88E5)
 
 /** Minimum side of the highlight, so even a tiny selected node is visible. */
 private val HIGHLIGHT_MIN_SIZE = 8.dp
@@ -123,11 +123,7 @@ fun LayoutScreen(
         DetailSplit(panes, modifier, detail = { DetailPlaceholder(strings.noCaptureSelected) }) {
             Column(Modifier.fillMaxSize()) {
                 captureBar()
-                Text(
-                    strings.captureHint,
-                    Modifier.padding(32.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                EmptyState(HostIcons.Capture, strings.captureHint)
             }
         }
     } else {
@@ -148,49 +144,54 @@ private fun CaptureBar(
     val strings = LocalStrings.current
     val status = state.status
     val autoRefresh = state.autoRefresh
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedButton(onClick = onCapture, enabled = status !is CaptureStatus.Pending) { Text(strings.capture) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = autoRefresh.enabled, onCheckedChange = onAutoRefreshChange)
-                Text(strings.autoRefresh)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = state.composition.enabled, onCheckedChange = onCompositionChange)
-                Text(strings.compositionTree)
-            }
-            when {
-                status is CaptureStatus.Pending -> Text(strings.capturePending)
-                state.snapshot != null -> Text(strings.summary(state.snapshot), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wraps in a narrow window, so the switches stay reachable.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToolButton(
+                strings.capture,
+                onCapture,
+                icon = HostIcons.Capture,
+                enabled = status !is CaptureStatus.Pending,
+                primary = true,
+            )
+            LabeledSwitch(strings.autoRefresh, autoRefresh.enabled, onAutoRefreshChange)
+            LabeledSwitch(strings.compositionTree, state.composition.enabled, onCompositionChange)
+            val summary = if (status is CaptureStatus.Pending) strings.capturePending else state.snapshot?.let(strings::summary)
+            summary?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (status is CaptureStatus.Failed) {
-            val message = strings.captureFailure(status.failure, timeout)
-            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            }
-        }
+        if (status is CaptureStatus.Failed) ProblemBanner(strings.captureFailure(status.failure, timeout))
         val notice = autoRefresh.notice
         if (autoRefresh.enabled && notice != null) {
-            val message = strings.autoRefreshNotice(notice)
-            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            }
+            ProblemBanner(strings.autoRefreshNotice(notice))
         } else if (autoRefresh.enabled) {
             Text(strings.autoRefreshHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         strings.compositionNotice(state)?.let { notice ->
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(notice.text, Modifier.weight(1f))
+                    Text(notice.text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     if (notice.offersRestart) {
-                        OutlinedButton(onClick = onRestartApp, enabled = state.composition.restart != RestartState.Restarting) {
-                            Text(strings.restartApp)
-                        }
+                        ToolButton(
+                            strings.restartApp,
+                            onRestartApp,
+                            icon = HostIcons.Refresh,
+                            enabled = state.composition.restart != RestartState.Restarting,
+                        )
                     }
                 }
             }
@@ -257,7 +258,7 @@ private fun CaptureView(
                 },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(20.dp)) {
                     ScreenshotCanvas(
                         snapshot = snapshot,
                         tree = tree,
@@ -280,17 +281,12 @@ private fun CaptureView(
 /** Which tree Compose shows as, and whether library Composables are shown. */
 @Composable
 private fun TreeOptions(view: LayoutView, onModeChange: (TreeMode) -> Unit, onShowLibraryChange: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TreeMode.entries.forEach { mode ->
-                FilterChip(selected = view.mode == mode, onClick = { onModeChange(mode) }, label = { Text(mode.label) })
-            }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TreeMode.entries.forEach { mode -> ToggleChip(mode.label, view.mode == mode, onClick = { onModeChange(mode) }) }
         }
         if (view.mode == TreeMode.Composables) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = view.showLibrary, onCheckedChange = onShowLibraryChange)
-                Text(LocalStrings.current.showLibrary, style = MaterialTheme.typography.bodySmall)
-            }
+            LabeledSwitch(LocalStrings.current.showLibrary, view.showLibrary, onShowLibraryChange, Modifier.offset(x = (-6).dp))
         }
     }
 }
@@ -325,8 +321,8 @@ private fun NodeTree(
                     when (row) {
                         is TreeRow.Window -> Text(
                             LocalStrings.current.window(row.index + 1, row.title),
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            fontWeight = FontWeight.SemiBold,
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -351,22 +347,35 @@ private fun rowKey(tree: LayoutTree, row: TreeRow): Any = when (row) {
 
 @Composable
 private fun NodeRow(row: TreeRow.Node, linked: LayoutNode?, selected: Boolean, onSelect: (NodeRef) -> Unit, onToggle: (NodeRef) -> Unit) {
-    val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().background(background).clickable { onSelect(row.ref) }.padding(vertical = 2.dp),
+        Modifier
+            .fillMaxWidth()
+            .height(TREE_ROW_HEIGHT)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .clickable { onSelect(row.ref) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(indentOf(row.depth)))
-        val toggle = Modifier.width(20.dp)
+        val toggle = Modifier.width(20.dp).fillMaxHeight()
         if (row.hasChildren) {
-            Text(if (row.collapsed) "▸" else "▾", toggle.clickable { onToggle(row.ref) })
+            FoldArrow(open = !row.collapsed, toggle.clickable { onToggle(row.ref) })
         } else {
             Spacer(toggle)
         }
+        val label = nodeLabel(row.node, linked)
         Text(
-            nodeLabel(row.node, linked),
+            // The node's own name first, and what tells it apart from others of that name in a second color.
+            buildAnnotatedString {
+                append(label)
+                addStyle(SpanStyle(color = colors.onSurfaceVariant), row.node.name.length.coerceAtMost(label.length), label.length)
+            },
             Modifier.weight(1f),
-            color = if (row.node.composable?.library == true) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            color = when {
+                selected -> colors.onSecondaryContainer
+                row.node.composable?.library == true -> colors.onSurfaceVariant
+                else -> Color.Unspecified
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             fontFamily = FontFamily.Monospace,
@@ -426,13 +435,13 @@ private fun ScreenshotCanvas(
             } else {
                 // No outline for windows with a screenshot, so they look exactly like the device screen. Only windows
                 // without one show their place as an outline.
-                outline(viewport.toView(window.bounds), WINDOW_OUTLINE, 1f)
+                outline(viewport.toView(window.bounds), HostColors.windowOutline, 1f)
             }
         }
         selected?.let(tree::node)?.let { node ->
             val rect = highlightArea(viewport.toView(node.bounds), HIGHLIGHT_MIN_SIZE.toPx())
-            drawRect(HIGHLIGHT.copy(alpha = 0.25f), rect.topLeft, rect.size)
-            outline(rect, HIGHLIGHT, 2f)
+            drawRect(HostColors.highlight.copy(alpha = 0.25f), rect.topLeft, rect.size)
+            outline(rect, HostColors.highlight, 2.dp.toPx())
         }
     }
 }
@@ -465,7 +474,8 @@ private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modi
         val linked = view.linkedSemantics(selected.window, node)
         val properties = remember(snapshot, node, window, linked) { properties(node, window, snapshot.capture.density, linked) }
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 8.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
+            PropertyTitle(nodeLabel(node, linked))
             properties.forEach { property ->
                 val open = property.name in expanded
                 PropertyRow(
@@ -481,6 +491,21 @@ private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modi
     }
 }
 
+/** The selected node's name above its attributes. */
+@Composable
+private fun PropertyTitle(text: String) {
+    SelectionContainer {
+        Text(
+            text,
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    HorizontalDivider()
+}
+
 /** One attribute: its name, and its value which can be selected and copied. A row with children toggles them on click. */
 @Composable
 private fun PropertyRow(property: Property, depth: Int, expanded: Boolean = false, onToggle: () -> Unit = {}) {
@@ -490,20 +515,14 @@ private fun PropertyRow(property: Property, depth: Int, expanded: Boolean = fals
         Modifier
             .fillMaxWidth()
             .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
     ) {
         Spacer(Modifier.width(indent))
-        Text(
-            if (expandable) (if (expanded) "▾" else "▸") else "",
-            Modifier.width(16.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (expandable) FoldArrow(expanded, Modifier.width(20.dp).height(17.dp)) else Spacer(Modifier.width(20.dp))
         Text(
             property.name,
             Modifier.width(PROPERTY_NAME_WIDTH - indent).padding(end = 8.dp),
             style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Only the value is selectable, so clicking a row with children still toggles it.

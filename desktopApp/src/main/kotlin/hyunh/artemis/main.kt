@@ -1,6 +1,5 @@
 package hyunh.artemis
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
@@ -84,9 +83,7 @@ fun main() {
             icon = icon,
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
-            MaterialTheme {
-                HostApp(controller, network, layout, databases, preferences, languages)
-            }
+            HostApp(controller, network, layout, databases, preferences, languages)
         }
     }
 }

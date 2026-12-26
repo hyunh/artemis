@@ -90,14 +90,14 @@ class HostRenderTest {
                 // Pick rows in the list so the details panel shows a request.
                 for (y in listOf(140f, 170f, 200f, 230f)) scene.click(width / 2f, y)
                 // Drag the border of the left menu and the details panel both ways, past their limits too.
-                scene.drag(232f, 600f, 400f)
+                scene.drag(256f, 600f, 400f)
                 scene.drag(400f, 0f, 400f)
-                scene.drag(width - 382f, 0f, 400f)
+                scene.drag(width - 400f, 0f, 400f)
                 scene.drag(300f, width.toFloat(), 400f)
                 // Open the device menu and switch to the layout feature in the left menu.
-                scene.click(100f, 70f)
-                scene.click(100f, 300f)
-                scene.click(100f, 350f)
+                scene.click(100f, 130f)
+                scene.click(100f, 330f)
+                scene.click(100f, 330f)
             }
         }
     }

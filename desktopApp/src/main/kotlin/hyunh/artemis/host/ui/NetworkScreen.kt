@@ -2,31 +2,33 @@ package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,8 +41,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,11 +62,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
-private val TIME_WIDTH = 96.dp
+private val TIME_WIDTH = 100.dp
 private val METHOD_WIDTH = 68.dp
-private val STATUS_WIDTH = 52.dp
+private val STATUS_WIDTH = 72.dp
 private val DURATION_WIDTH = 72.dp
 private val SIZE_WIDTH = 72.dp
+private val ROW_HEIGHT = 32.dp
+
+private val SEARCH_BESIDE_MIN_WIDTH = 520.dp
+
+/** Which columns the request list has room for. The URL, method and status always show; the rest are in the details too. */
+private class ListColumns(width: Dp) {
+    val time = width >= 600.dp
+    val size = width >= 500.dp
+    val duration = width >= 420.dp
+
+    /** Whether URLs show their host. It is often the same for every request, so the path gets the little room there is. */
+    val host = width >= 420.dp
+}
 
 private class FilteredList(val entries: List<NetworkEntry>, val methods: List<String>)
 
@@ -102,6 +122,7 @@ fun NetworkScreen(entries: List<NetworkEntry>, onClear: () -> Unit, modifier: Mo
             RequestList(
                 entries = filtered.entries,
                 selectedKey = selected?.key,
+                emptyIcon = if (entries.isEmpty()) HostIcons.Network else HostIcons.Search,
                 emptyText = if (entries.isEmpty()) strings.noRequests else strings.noMatchingRequests,
                 onSelect = { selectedKey = it },
                 modifier = Modifier.fillMaxSize(),
@@ -119,65 +140,70 @@ private fun FilterBar(
     onClear: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InputField(filter.url, strings.searchUrl, { onChange(filter.copy(url = it)) }, Modifier.weight(1f))
-            InputField(
-                value = filter.statusCode,
-                placeholder = strings.statusCode,
-                onValueChange = { text -> onChange(filter.copy(statusCode = text.filter(Char::isDigit).take(3))) },
-                modifier = Modifier.width(120.dp),
-            )
-            MethodMenu(methods, filter.methods) { onChange(filter.copy(methods = it)) }
-            OutlinedButton(onClick = onClear) { Text(strings.clear) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val search: @Composable (Modifier) -> Unit = {
+            InputField(filter.url, strings.searchUrl, { url -> onChange(filter.copy(url = url)) }, it, HostIcons.Search)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusGroup.entries.forEach { group ->
-                val on = group in filter.statuses
-                FilterChip(
-                    selected = on,
-                    onClick = { onChange(filter.copy(statuses = if (on) filter.statuses - group else filter.statuses + group)) },
-                    label = { Text(strings.statusGroup(group)) },
-                )
+        BoxWithConstraints {
+            // The search field gets a line of its own where the controls beside it would leave it no room.
+            val oneLine = maxWidth >= SEARCH_BESIDE_MIN_WIDTH
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!oneLine) search(Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (oneLine) search(Modifier.weight(1f))
+                    InputField(
+                        value = filter.statusCode,
+                        placeholder = strings.statusCode,
+                        onValueChange = { text -> onChange(filter.copy(statusCode = text.filter(Char::isDigit).take(3))) },
+                        modifier = if (oneLine) Modifier.width(110.dp) else Modifier.weight(1f),
+                    )
+                    MethodMenu(methods, filter.methods) { onChange(filter.copy(methods = it)) }
+                    if (oneLine) {
+                        ToolButton(strings.clear, onClear, icon = HostIcons.Clear)
+                    } else {
+                        IconAction(HostIcons.Clear, strings.clear, onClear)
+                    }
+                }
             }
-            if (filter.isActive) TextButton(onClick = { onChange(NetworkFilter()) }) { Text(strings.clearFilters) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Wraps in a narrow window, so the last filters stay reachable.
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusGroup.entries.forEach { group ->
+                    val on = group in filter.statuses
+                    ToggleChip(strings.statusGroup(group), on, onClick = {
+                        onChange(filter.copy(statuses = if (on) filter.statuses - group else filter.statuses + group))
+                    })
+                }
+                if (filter.isActive) {
+                    Text(
+                        strings.clearFilters,
+                        Modifier
+                            .clip(CONTROL_SHAPE)
+                            .clickable(role = Role.Button) { onChange(NetworkFilter()) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Text(
                 count,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
+                Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }
-}
-
-/**
- * A single-line input field drawn with foundation's [BasicTextField]. Originally material3 and foundation versions did
- * not match and Material's TextField crashed when drawn; with the versions aligned, Material's TextField can now be
- * drawn too (the rendering test checks this). This field just predates that.
- */
-@Composable
-private fun InputField(value: String, placeholder: String, onValueChange: (String) -> Unit, modifier: Modifier) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier,
-        decorationBox = { field ->
-            Box(
-                Modifier
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                if (value.isEmpty()) {
-                    Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                }
-                field()
-            }
-        },
-    )
 }
 
 @Composable
@@ -185,16 +211,20 @@ private fun MethodMenu(methods: List<String>, selected: Set<String>, onChange: (
     val strings = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = methods.isNotEmpty()) {
-            val label = if (selected.isEmpty()) strings.allMethods else selected.sorted().joinToString(", ")
-            Text("${strings.methods(label)} ▾", maxLines = 1)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        val label = if (selected.isEmpty()) strings.allMethods else selected.sorted().joinToString(", ")
+        ToolButton(
+            strings.methods(label),
+            onClick = { expanded = true },
+            modifier = Modifier.widthIn(max = 220.dp),
+            trailingIcon = HostIcons.ChevronDown,
+            enabled = methods.isNotEmpty(),
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = RoundedCornerShape(10.dp)) {
             methods.forEach { method ->
                 val on = method in selected
                 DropdownMenuItem(
-                    text = { Text(method) },
-                    leadingIcon = { Text(if (on) "✓" else "") },
+                    text = { Text(method, style = MaterialTheme.typography.labelLarge, color = methodColor(method)) },
+                    leadingIcon = { if (on) Icon(HostIcons.Check, null, Modifier.size(16.dp)) },
                     onClick = { onChange(if (on) selected - method else selected + method) },
                 )
             }
@@ -206,6 +236,7 @@ private fun MethodMenu(methods: List<String>, selected: Set<String>, onChange: (
 private fun RequestList(
     entries: List<NetworkEntry>,
     selectedKey: Long?,
+    emptyIcon: ImageVector,
     emptyText: String,
     onSelect: (Long) -> Unit,
     modifier: Modifier,
@@ -219,60 +250,97 @@ private fun RequestList(
     }
 
     val strings = LocalStrings.current
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            HeaderCell(strings.time, TIME_WIDTH)
-            HeaderCell(strings.method, METHOD_WIDTH)
-            Text(strings.url, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            HeaderCell(strings.status, STATUS_WIDTH)
-            HeaderCell(strings.duration, DURATION_WIDTH, TextAlign.End)
-            HeaderCell(strings.size, SIZE_WIDTH, TextAlign.End)
-        }
-        HorizontalDivider()
-        if (entries.isEmpty()) {
-            Text(emptyText, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    items(entries, key = { it.key }) { entry ->
-                        RequestRow(entry, entry.key == selectedKey) { onSelect(entry.key) }
+    BoxWithConstraints(modifier) {
+        val columns = remember(maxWidth) { ListColumns(maxWidth) }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(HEADER_HEIGHT)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (columns.time) HeaderCell(strings.time, Modifier.width(TIME_WIDTH))
+                HeaderCell(strings.method, Modifier.width(METHOD_WIDTH))
+                HeaderCell(strings.url, Modifier.weight(1f))
+                HeaderCell(strings.status, Modifier.width(STATUS_WIDTH))
+                if (columns.duration) HeaderCell(strings.duration, Modifier.width(DURATION_WIDTH), TextAlign.End)
+                if (columns.size) HeaderCell(strings.size, Modifier.width(SIZE_WIDTH), TextAlign.End)
+            }
+            HorizontalDivider()
+            if (entries.isEmpty()) {
+                EmptyState(emptyIcon, emptyText)
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        items(entries, key = { it.key }) { entry ->
+                            RequestRow(entry, columns, entry.key == selectedKey) { onSelect(entry.key) }
+                        }
                     }
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(listState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    )
                 }
-                VerticalScrollbar(
-                    adapter = rememberScrollbarAdapter(listState),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                )
             }
         }
     }
 }
 
 @Composable
-private fun HeaderCell(text: String, width: Dp, align: TextAlign = TextAlign.Start) {
-    Text(text, Modifier.width(width), textAlign = align, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
+    Text(
+        text,
+        modifier,
+        textAlign = align,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
 }
 
 @Composable
-private fun RequestRow(entry: NetworkEntry, selected: Boolean, onClick: () -> Unit) {
+private fun RequestRow(entry: NetworkEntry, columns: ListColumns, selected: Boolean, onClick: () -> Unit) {
     val strings = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
     val summary = remember(entry, strings) { entry.summary(strings) }
-    val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Row(
-        Modifier.fillMaxWidth().background(background).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .height(ROW_HEIGHT)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cell(summary.time, TIME_WIDTH)
-        Cell(summary.method, METHOD_WIDTH, weight = FontWeight.SemiBold)
+        if (columns.time) Cell(summary.time, TIME_WIDTH, color = colors.onSurfaceVariant)
+        Cell(summary.method, METHOD_WIDTH, color = methodColor(entry.method), weight = FontWeight.SemiBold)
         Text(
-            summary.url,
-            Modifier.weight(1f).padding(end = 8.dp),
+            remember(summary.url, columns.host, colors) {
+                val url = urlText(summary.url, colors.onSurfaceVariant)
+                if (columns.host) url else url.subSequence(pathStart(summary.url), url.length)
+            },
+            Modifier.weight(1f).padding(end = 12.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Cell(summary.status, STATUS_WIDTH, color = statusColor(entry.outcome), weight = FontWeight.SemiBold)
-        Cell(summary.duration, DURATION_WIDTH, align = TextAlign.End)
-        Cell(summary.size, SIZE_WIDTH, align = TextAlign.End)
+        StatusCell(summary.status, entry.outcome)
+        if (columns.duration) Cell(summary.duration, DURATION_WIDTH, align = TextAlign.End, color = colors.onSurfaceVariant)
+        if (columns.size) Cell(summary.size, SIZE_WIDTH, align = TextAlign.End, color = colors.onSurfaceVariant)
+    }
+    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+}
+
+/** The status of a request. Errors are tinted so that they stand out in a long list. */
+@Composable
+private fun StatusCell(text: String, outcome: Outcome) {
+    val color = statusColor(outcome)
+    val isError = outcome is Outcome.Failed || outcome is Outcome.Completed && outcome.statusCode >= 400
+    // The tint reaches out of the column by its padding, so the text lines up with the rows that have none.
+    Box(Modifier.width(STATUS_WIDTH)) {
+        if (isError) Badge(text, color, Modifier.offset(x = (-6).dp)) else Cell(text, STATUS_WIDTH, color = color, weight = FontWeight.SemiBold)
     }
 }
 
@@ -292,18 +360,39 @@ private fun Cell(
         fontWeight = weight,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
+/** Where the path of [url] starts, or 0 if it has none. */
+internal fun pathStart(url: String): Int {
+    val hostStart = url.indexOf("://").let { if (it < 0) 0 else it + 3 }
+    return url.indexOf('/', hostStart).coerceAtLeast(0)
+}
+
+/** [url] with the scheme and host in [hostColor], so the path, which tells requests apart, stands out. */
+internal fun urlText(url: String, hostColor: Color): AnnotatedString = buildAnnotatedString {
+    append(url)
+    val path = pathStart(url)
+    if (path > 0) addStyle(SpanStyle(color = hostColor), 0, path)
+}
+
+fun methodColor(method: String): Color = when (method.uppercase()) {
+    "GET" -> HostColors.info
+    "POST" -> HostColors.success
+    "PUT", "PATCH" -> HostColors.warning
+    "DELETE" -> HostColors.danger
+    else -> HostColors.violet
+}
+
 fun statusColor(outcome: Outcome): Color = when (outcome) {
-    Outcome.Pending, Outcome.Interrupted -> Color(0xFF757575)
-    is Outcome.Failed -> Color(0xFFC62828)
+    Outcome.Pending, Outcome.Interrupted -> HostColors.neutral
+    is Outcome.Failed -> HostColors.danger
     is Outcome.Completed -> when (outcome.statusCode) {
-        in 200..299 -> Color(0xFF2E7D32)
-        in 300..399 -> Color(0xFF1565C0)
-        in 400..499 -> Color(0xFFE65100)
-        in 500..599 -> Color(0xFFC62828)
-        else -> Color.Unspecified
+        in 200..299 -> HostColors.success
+        in 300..399 -> HostColors.info
+        in 400..499 -> HostColors.warning
+        in 500..599 -> HostColors.danger
+        else -> HostColors.neutral
     }
 }

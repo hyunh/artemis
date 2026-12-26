@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -81,25 +79,27 @@ fun StorageScreen(
 @Composable
 private fun StorageBar(header: StorageHeader, onRefresh: () -> Unit) {
     val strings = LocalStrings.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedButton(onClick = onRefresh, enabled = header.status !is StorageStatus.Reading) { Text(strings.refresh) }
-            strings.storageStatusText(header)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        val status = header.status
-        if (status is StorageStatus.Failed) {
-            val message = strings.storageFailure(status.failure)
-            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                Text("${message.cause} ${message.action}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToolButton(strings.refresh, onRefresh, icon = HostIcons.Refresh, enabled = header.status !is StorageStatus.Reading)
+            strings.storageStatusText(header)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        val status = header.status
+        if (status is StorageStatus.Failed) ProblemBanner(strings.storageFailure(status.failure))
     }
 }
 
 /** A message shown in place of content, such as why a store cannot be read. */
 @Composable
 fun StorageNotice(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        text,
+        modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** A column of [DataTable]. */
@@ -134,12 +134,12 @@ fun DataTable(
     Column(modifier.horizontalScroll(horizontal)) {
         Row(Modifier.height(IntrinsicSize.Min).background(MaterialTheme.colorScheme.surfaceVariant)) {
             columns.forEachIndexed { index, column ->
-                Column(Modifier.width(widths[index]).padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text(column.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.width(widths[index]).padding(horizontal = 12.dp, vertical = 7.dp)) {
+                    Text(column.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     column.subtitle?.let {
                         Text(
                             it,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -149,20 +149,24 @@ fun DataTable(
                 ColumnResizeHandle { delta -> widths[index] = (widths[index] + delta).coerceAtLeast(MIN_COLUMN_WIDTH) }
             }
         }
-        HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width + HANDLE_WIDTH }))
+        val tableWidth = widths.fold(0.dp) { sum, width -> sum + width + HANDLE_WIDTH }
+        HorizontalDivider(Modifier.width(tableWidth))
         LazyColumn(Modifier.fillMaxHeight()) {
             items((0 until rowCount).toList(), key = { it }) { row ->
                 val selected = row == selectedRow
                 Row(
                     Modifier
                         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable { onSelectRow(row) },
+                        .clickable { onSelectRow(row) }
+                        .height(TABLE_ROW_HEIGHT),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     columns.indices.forEach { column ->
                         val value = cell(row, column)
                         Text(
                             value.text,
-                            Modifier.width(widths[column] + HANDLE_WIDTH).padding(horizontal = 8.dp, vertical = 4.dp),
+                            Modifier.width(widths[column] + HANDLE_WIDTH).padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontStyle = if (value.muted) FontStyle.Italic else FontStyle.Normal,
@@ -170,11 +174,13 @@ fun DataTable(
                         )
                     }
                 }
+                HorizontalDivider(Modifier.width(tableWidth), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             }
         }
     }
 }
 
+private val TABLE_ROW_HEIGHT = 30.dp
 private val MIN_COLUMN_WIDTH = 48.dp
 private val HANDLE_WIDTH = 5.dp
 

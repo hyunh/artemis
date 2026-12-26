@@ -1,6 +1,9 @@
 package hyunh.artemis.host.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,18 +13,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,9 +40,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import hyunh.artemis.HOST_VERSION
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.ConnectionController
@@ -141,11 +150,15 @@ fun HostScreen(
     preferencesActions: PreferencesActions = PreferencesActions.None,
 ) {
     CompositionLocalProvider(LocalStrings provides language.strings) {
-        HostLayout(
-            state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
-            apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
-            language, onLanguageChange, database, databaseActions, preferences, preferencesActions,
-        )
+        HostTheme {
+            Surface(Modifier.fillMaxSize()) {
+                HostLayout(
+                    state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
+                    apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
+                    language, onLanguageChange, database, databaseActions, preferences, preferencesActions,
+                )
+            }
+        }
     }
 }
 
@@ -207,7 +220,7 @@ private fun HostLayout(
     }
 }
 
-/** The left menu: [connection] on top, the feature list below it, and the language at the bottom. */
+/** The left menu: the app's name, then [connection], the feature list below it, and the language at the bottom. */
 @Composable
 private fun Sidebar(
     selected: Feature,
@@ -217,45 +230,87 @@ private fun Sidebar(
     connection: @Composable () -> Unit,
 ) {
     val strings = LocalStrings.current
-    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxSize()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxSize()) {
         // At least as tall as the panel, so the language sits at the bottom; scrolls when the panel is shorter.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) {
+                Brand()
                 connection()
-                HorizontalDivider()
                 Text(
                     strings.features,
-                    Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
+                    Modifier.padding(start = 18.dp, top = 18.dp, bottom = 6.dp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Feature.entries.forEach { feature -> FeatureItem(feature, feature == selected) { onSelect(feature) } }
                 Spacer(Modifier.weight(1f))
-                HorizontalDivider()
-                Column(Modifier.padding(16.dp)) {
-                    Field(strings.language) {
-                        Picker(language.nativeName, Language.entries, { it.nativeName }, onLanguageChange)
-                    }
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                    Picker(language.nativeName, Language.entries, { it.nativeName }, onLanguageChange, HostIcons.Language, strings.language)
                 }
             }
         }
     }
 }
 
+/** The icon, name and version of the Host. */
+@Composable
+private fun Brand() {
+    val logo = remember {
+        object {}.javaClass.getResourceAsStream("/artemis.png")?.use {
+            BitmapPainter(it.readBytes().decodeToImageBitmap(), filterQuality = FilterQuality.High)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        logo?.let { Image(it, null, Modifier.size(28.dp)) }
+        Column {
+            Text("Artemis", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                HOST_VERSION,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private val Feature.icon: ImageVector
+    get() = when (this) {
+        Feature.Network -> HostIcons.Network
+        Feature.Layout -> HostIcons.Layout
+        Feature.Database -> HostIcons.Database
+        Feature.Preferences -> HostIcons.Preferences
+    }
+
 @Composable
 private fun FeatureItem(feature: Feature, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        LocalStrings.current.feature(feature),
+    val colors = MaterialTheme.colorScheme
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-    )
+            .padding(horizontal = 10.dp, vertical = 1.dp)
+            .clip(CONTROL_SHAPE)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(feature.icon, null, Modifier.size(18.dp), tint = if (selected) colors.primary else colors.onSurfaceVariant)
+        Text(
+            LocalStrings.current.feature(feature),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** The connection state, and the device and app it is about. Each is a menu when there is something to choose from. */
@@ -269,64 +324,85 @@ private fun ConnectionInfo(
     targetApp: SocketName?,
     onSelectApp: (SocketName) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatusIndicator(state)
-        ConnectionGuide(state)
-        DeviceSelector(devices, target, onSelectDevice)
-        AppSelector(state, apps, targetApp, onSelectApp)
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusIndicator(state)
+            ConnectionGuide(state)
+            DeviceSelector(devices, target, onSelectDevice)
+            AppSelector(state, apps, targetApp, onSelectApp)
+        }
     }
 }
 
 @Composable
 private fun StatusIndicator(state: ConnectionState) {
     val color = when (state) {
-        is ConnectionState.Connected -> Color(0xFF2E7D32)
-        is ConnectionState.Waiting -> Color(0xFF9E9E9E)
-        is ConnectionState.Disconnected -> Color(0xFFC62828)
-        is ConnectionState.Reconnecting -> Color(0xFFEF8F00)
+        is ConnectionState.Connected -> HostColors.success
+        is ConnectionState.Waiting -> HostColors.neutral
+        is ConnectionState.Disconnected -> HostColors.danger
+        is ConnectionState.Reconnecting -> HostColors.warning
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(color, CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Text(LocalStrings.current.state(state), fontWeight = FontWeight.SemiBold)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(16.dp).background(color.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+        }
+        Text(LocalStrings.current.state(state), style = MaterialTheme.typography.titleSmall, color = color)
     }
 }
 
 /** A field name above its value in the left menu. */
 @Composable
 private fun Field(name: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         content()
     }
 }
 
-/** A value that opens a menu of [options] when clicked. */
+/** A value that opens a menu of [options] when clicked, with [name] for screen readers if there is an [icon]. */
 @Composable
-private fun <T> Picker(current: String, options: List<T>, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> Picker(
+    current: String,
+    options: List<T>,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    icon: ImageVector? = null,
+    name: String? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     Box {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .clickable { expanded = true }
-                .padding(vertical = 4.dp),
+                .height(CONTROL_HEIGHT)
+                .clip(CONTROL_SHAPE)
+                .background(colors.surface)
+                .border(1.dp, colors.outlineVariant, CONTROL_SHAPE)
+                .clickable(role = Role.DropdownList) { expanded = true }
+                .padding(start = 10.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            icon?.let { Icon(it, name, Modifier.size(16.dp), tint = colors.onSurfaceVariant) }
             Text(
                 current,
                 Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text("▾", color = MaterialTheme.colorScheme.primary)
+            Icon(HostIcons.ChevronDown, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = RoundedCornerShape(10.dp)) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(label(option)) },
+                    text = { Text(label(option), style = MaterialTheme.typography.bodyMedium) },
                     onClick = {
                         expanded = false
                         onSelect(option)
@@ -343,7 +419,7 @@ private fun DeviceSelector(devices: List<Device>, target: Device?, onSelectDevic
     val current = target?.let(strings::deviceName) ?: if (devices.isNotEmpty()) strings.selectDevice else strings.noDevice
     Field(strings.device) {
         if (showsDevicePicker(devices)) {
-            Picker(current, devices, strings::menuLabel) { onSelectDevice(it.serial) }
+            Picker(current, devices, strings::menuLabel, onSelect = { onSelectDevice(it.serial) })
         } else {
             Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -392,19 +468,7 @@ private fun ConnectionGuide(state: ConnectionState) {
     val message = state.problem?.let(strings::problem)
     if (message == null) {
         Text(strings.searchingForDevices, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    message.cause,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Text(message.action, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-        }
+    } else {
+        ProblemBanner(message)
     }
 }

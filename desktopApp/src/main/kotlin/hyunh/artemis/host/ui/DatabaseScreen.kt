@@ -1,22 +1,25 @@
 package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,8 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import hyunh.artemis.core.DatabaseFile
 import hyunh.artemis.core.DatabaseMessage
@@ -65,7 +68,7 @@ private fun DatabaseList(state: DatabaseState, actions: DatabaseActions) {
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         databases.forEach { database ->
             item(key = "db:${database.name}") { DatabaseEntry(database) }
             val (internal, own) = database.tables.partition { it.internal }
@@ -78,14 +81,14 @@ private fun DatabaseList(state: DatabaseState, actions: DatabaseActions) {
                 val shown = database.name in state.shownInternal
                 item(key = "i:${database.name}") {
                     ListLine(
-                        text = (if (shown) "▾ " else "▸ ") + strings.internalTables(internal.size),
-                        muted = true,
+                        text = strings.internalTables(internal.size),
+                        open = shown,
                         onClick = { actions.toggleInternal(database.name) },
                     )
                 }
                 if (shown) {
                     items(internal, key = { "t:${database.name}:${it.name}" }) { table ->
-                        TableEntry(table, selected = state.selection == TableSelection(database.name, table.name), indent = 2) {
+                        TableEntry(table, selected = state.selection == TableSelection(database.name, table.name), indent = 16.dp) {
                             actions.selectTable(database.name, table.name)
                         }
                     }
@@ -99,11 +102,14 @@ private fun DatabaseList(state: DatabaseState, actions: DatabaseActions) {
 @Composable
 private fun DatabaseEntry(database: DatabaseFile) {
     val strings = LocalStrings.current
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
-        Text(database.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(HostIcons.Database, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(database.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Text(
             "${byteText(database.sizeBytes)} · ${strings.engine(database.engine)}",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (database.problem != DatabaseProblem.None) {
@@ -117,39 +123,39 @@ private fun DatabaseEntry(database: DatabaseFile) {
 }
 
 @Composable
-private fun TableEntry(table: DatabaseTable, selected: Boolean, indent: Int = 1, onClick: () -> Unit) {
+private fun TableEntry(table: DatabaseTable, selected: Boolean, indent: Dp = 0.dp, onClick: () -> Unit) {
     val strings = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
     val kind = strings.tableKind(table.kind)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(start = (12 * indent + 8).dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            table.name + (kind?.let { " ($it)" } ?: ""),
-            Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            strings.rowCount(table.rowCount.takeIf { it != DatabaseTable.UNKNOWN_ROWS }),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    SideListRow(selected, onClick, indent) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(HostIcons.Table, null, Modifier.size(15.dp), tint = if (selected) colors.primary else colors.onSurfaceVariant)
+            Text(
+                table.name + (kind?.let { " ($it)" } ?: ""),
+                Modifier.weight(1f),
+                color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                strings.rowCount(table.rowCount.takeIf { it != DatabaseTable.UNKNOWN_ROWS }),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
     }
 }
 
+/** A line that folds the entries below it. */
 @Composable
-private fun ListLine(text: String, muted: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-        maxLines = 1,
-    )
+private fun ListLine(text: String, open: Boolean, onClick: () -> Unit) {
+    SideListRow(selected = false, onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FoldArrow(open, Modifier.width(15.dp))
+            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
+    }
 }
 
 /** The selected table's columns and rows, with the range shown and buttons to move between pages. */
@@ -158,33 +164,40 @@ private fun TableContent(state: DatabaseState, actions: DatabaseActions) {
     val strings = LocalStrings.current
     val selection = state.selection
     if (selection == null) {
-        StorageNotice(strings.selectTable)
+        EmptyState(HostIcons.Table, strings.selectTable)
         return
     }
     val page = state.page
     val total = page?.totalRows ?: state.selectedTable?.rowCount?.takeIf { it != DatabaseTable.UNKNOWN_ROWS }
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(selection.table, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(selection.table, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (page != null && total != null) {
-                Text(pageRangeText(strings, page), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    pageRangeText(strings, page),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { actions.showPage(state.offset - DatabaseStore.PAGE_ROWS) }, enabled = page != null && state.offset > 0) {
-                Text(strings.previousPage)
-            }
-            OutlinedButton(
+            ToolButton(
+                strings.previousPage,
+                onClick = { actions.showPage(state.offset - DatabaseStore.PAGE_ROWS) },
+                icon = HostIcons.ChevronLeft,
+                enabled = page != null && state.offset > 0,
+            )
+            ToolButton(
+                strings.nextPage,
                 onClick = { actions.showPage(state.offset + DatabaseStore.PAGE_ROWS) },
+                trailingIcon = HostIcons.ChevronRight,
                 enabled = page != null && state.offset + page.rows.size < page.totalRows,
-            ) {
-                Text(strings.nextPage)
-            }
+            )
         }
-        if (page?.shortened == true) StorageNotice(strings.pageShortened, Modifier.padding(horizontal = 12.dp))
+        if (page?.shortened == true) StorageNotice(strings.pageShortened)
         HorizontalDivider()
         when {
             state.databases != null && state.selectedTable == null -> StorageNotice(strings.tableGone)
@@ -226,19 +239,27 @@ private fun RowDetail(state: DatabaseState) {
         return
     }
     SelectionContainer {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(strings.rowTitle(page.offset + index + 1), style = MaterialTheme.typography.titleMedium)
             page.columns.zip(row).forEach { (column, value) ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(column.name, fontWeight = FontWeight.SemiBold)
+                    Text(column.name, style = MaterialTheme.typography.titleSmall)
                     Text(
                         valueSummary(strings, column, value),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     val full = fullValue(strings, value)
                     Text(
                         full.text,
+                        Modifier
+                            .padding(top = 4.dp)
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant, CONTROL_SHAPE)
+                            // The lines of a BLOB line up byte by byte, so they scroll rather than wrap.
+                            .then(if (value is SqlValue.Blob) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        softWrap = value !is SqlValue.Blob,
                         fontFamily = if (value is SqlValue.Blob) FontFamily.Monospace else FontFamily.Default,
                         fontStyle = if (full.muted) FontStyle.Italic else FontStyle.Normal,
                         color = if (full.muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
