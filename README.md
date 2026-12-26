@@ -80,6 +80,9 @@ dependencies {
 Debug builds get the working SDK, release builds get the no-op with the same API, so your code stays the same in every
 build type. No initialization code is needed: the SDK starts by itself when the app starts and waits for the Host.
 
+The public API is the `hyunh.artemis.sdk` package: `Artemis`, `ArtemisConfig` and `ArtemisInterceptor`. Everything else,
+including the classes of `artemis-core` and `artemis-proto`, is internal and may change in any release.
+
 ## 3. To see network traffic, add the interceptor to OkHttp
 
 ```kotlin
