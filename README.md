@@ -2,7 +2,7 @@
 
 # Artemis
 
-> **Alpha.** Artemis is in pre-release (`1.0.0-alpha01`). The API and behavior may still change before `1.0.0`; please
+> **Alpha.** Artemis is in pre-release (`1.0.0-alpha02`). The API and behavior may still change before `1.0.0`; please
 > report problems in [Issues](https://github.com/hyunh/artemis/issues).
 
 Artemis lets you look inside the debug build of an Android app from your computer. Add the SDK to your app, and the
@@ -72,8 +72,8 @@ The artifacts are on Maven Central. In your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0-alpha01")
-    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0-alpha01")
+    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0-alpha02")
+    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0-alpha02")
 }
 ```
 
