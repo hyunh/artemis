@@ -44,5 +44,16 @@ class HighlightTest {
         assertEquals(listOf("https://api.example.com"), dimmed("https://api.example.com/v1/users?next=https://b.c/"))
         assertEquals(emptyList(), dimmed("https://api.example.com"))
         assertEquals(emptyList(), dimmed("not a url"))
+        // Without a path, the host ends at the query or fragment even when it holds a '/'.
+        assertEquals(listOf("https://api.example.com"), dimmed("https://api.example.com?next=https://b.c/"))
+        assertEquals(listOf("https://api.example.com"), dimmed("https://api.example.com#/home"))
+    }
+
+    @Test
+    fun `without the host, a URL with no path shows its query rather than part of it`() {
+        val url = "https://api.example.com?next=https://b.c/"
+        assertEquals("?next=https://b.c/", url.substring(pathStart(url)))
+        assertEquals("/v1/users?next=https://b.c/", "https://api.example.com/v1/users?next=https://b.c/".let { it.substring(pathStart(it)) })
+        assertEquals("https://api.example.com", "https://api.example.com".let { it.substring(pathStart(it)) })
     }
 }

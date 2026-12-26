@@ -366,10 +366,14 @@ private fun Cell(
     )
 }
 
-/** Where the path of [url] starts, or 0 if it has none. */
+/**
+ * Where the host of [url] ends: its path, or its query or fragment when it has no path. 0 if there is nothing after the
+ * host. A `/` inside the query or fragment does not count.
+ */
 internal fun pathStart(url: String): Int {
     val hostStart = url.indexOf("://").let { if (it < 0) 0 else it + 3 }
-    return url.indexOf('/', hostStart).coerceAtLeast(0)
+    val end = url.indexOfAny(charArrayOf('/', '?', '#'), hostStart)
+    return end.coerceAtLeast(0)
 }
 
 /** [url] with the scheme and host in [hostColor], so the path, which tells requests apart, stands out. */
