@@ -27,7 +27,7 @@ import okhttp3.Response
  * - Bodies the Host cannot display, such as images, video and audio, are not included; only their size is sent.
  * - A response is shown as finished in the Host when the app reads its body to the end or closes it.
  */
-class ArtemisInterceptor : Interceptor {
+public class ArtemisInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response =
         NetworkCapture.intercept(chain, Artemis.collector, Artemis.settings)
 }

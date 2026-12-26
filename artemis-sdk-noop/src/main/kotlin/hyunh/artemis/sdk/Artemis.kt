@@ -8,13 +8,13 @@ import hyunh.artemis.sdk.noop.SDK_VERSION
  * It has the same public API as the debug SDK, so app code compiles without changes. It does nothing and never
  * connects to the Host.
  */
-object Artemis {
+public object Artemis {
     /** Version of the bundled Artemis artifact. Same value as in the debug SDK. */
-    val VERSION: String = SDK_VERSION
+    public val VERSION: String = SDK_VERSION
 
     /** Always `false`, since this is the no-op. It is `true` in the debug SDK. */
-    val isEnabled: Boolean = false
+    public val isEnabled: Boolean = false
 
     /** Does nothing. [block] is not run either. */
-    fun configure(block: ArtemisConfig.() -> Unit) = Unit
+    public fun configure(block: ArtemisConfig.() -> Unit) {}
 }

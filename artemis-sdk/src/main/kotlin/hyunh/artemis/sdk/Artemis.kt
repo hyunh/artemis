@@ -14,20 +14,20 @@ import hyunh.artemis.sdk.internal.SettingsStore
  * For release builds, use the no-op artifact with the same public API. Keep the app code as is and swap only the
  * dependency.
  */
-object Artemis {
+public object Artemis {
     /**
      * Version of the bundled SDK. This value is also sent to the Host.
      *
      * Not `const`: a constant would be inlined into the app at compile time and could disagree with the SDK actually
      * bundled.
      */
-    val VERSION: String = SDK_VERSION
+    public val VERSION: String = SDK_VERSION
 
     /**
      * Whether this build contains a working Artemis. `true` in this SDK, `false` in the release no-op.
      * Unrelated to whether the Host is connected.
      */
-    val isEnabled: Boolean = true
+    public val isEnabled: Boolean = true
 
     internal val settings = SettingsStore()
 
@@ -47,7 +47,7 @@ object Artemis {
      *
      * An exception thrown by [block] propagates to the caller unchanged, and the settings are left unchanged.
      */
-    fun configure(block: ArtemisConfig.() -> Unit) {
+    public fun configure(block: ArtemisConfig.() -> Unit) {
         // Keeps concurrent calls from overwriting and losing each other's changes.
         val applied = synchronized(configureLock) {
             val config = ArtemisConfig()

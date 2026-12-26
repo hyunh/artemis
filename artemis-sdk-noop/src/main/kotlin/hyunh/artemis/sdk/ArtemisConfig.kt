@@ -1,16 +1,16 @@
 package hyunh.artemis.sdk
 
 /** Configuration type for [Artemis.configure]. This is the no-op, so changing values has no effect. */
-class ArtemisConfig internal constructor() {
-    var network: Boolean = true
+public class ArtemisConfig internal constructor() {
+    public var network: Boolean = true
 
-    var layout: Boolean = true
+    public var layout: Boolean = true
 
-    var storage: Boolean = true
+    public var storage: Boolean = true
 
-    var maxBodyBytes: Long = 4L * 1024 * 1024
+    public var maxBodyBytes: Long = 4L * 1024 * 1024
 
-    fun maskHeader(name: String) = Unit
+    public fun maskHeader(name: String) {}
 
-    fun unmaskHeader(name: String) = Unit
+    public fun unmaskHeader(name: String) {}
 }

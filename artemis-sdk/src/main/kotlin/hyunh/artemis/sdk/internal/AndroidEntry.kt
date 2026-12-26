@@ -27,7 +27,7 @@ import hyunh.artemis.sdk.internal.storage.preferences.androidPreferencesReader
  * To avoid slowing app startup, this only starts the SDK thread; reading app info and binding the socket happen
  * on that thread.
  */
-class ArtemisInitProvider : ContentProvider() {
+public class ArtemisInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         runSafely(AndroidLog, "Starting Artemis") {
             val context = checkNotNull(context).let { it.applicationContext ?: it }
