@@ -120,6 +120,7 @@ class HostRenderTest {
                         onCapture = {},
                         language = Language.Korean,
                         onLanguageChange = {},
+                        dark = true,
                     )
                 }
             }

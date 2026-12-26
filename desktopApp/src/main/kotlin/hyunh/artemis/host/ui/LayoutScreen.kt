@@ -407,6 +407,7 @@ private fun ScreenshotCanvas(
 ) {
     val area = remember(snapshot) { contentArea(snapshot.capture.windows) }
     val currentOnTap by rememberUpdatedState(onTap)
+    val colors = hostColors
     Canvas(
         modifier.clipToBounds().pointerInput(snapshot) {
             detectTapGestures { point ->
@@ -435,13 +436,13 @@ private fun ScreenshotCanvas(
             } else {
                 // No outline for windows with a screenshot, so they look exactly like the device screen. Only windows
                 // without one show their place as an outline.
-                outline(viewport.toView(window.bounds), HostColors.windowOutline, 1f)
+                outline(viewport.toView(window.bounds), colors.windowOutline, 1f)
             }
         }
         selected?.let(tree::node)?.let { node ->
             val rect = highlightArea(viewport.toView(node.bounds), HIGHLIGHT_MIN_SIZE.toPx())
-            drawRect(HostColors.highlight.copy(alpha = 0.25f), rect.topLeft, rect.size)
-            outline(rect, HostColors.highlight, 2.dp.toPx())
+            drawRect(colors.highlight.copy(alpha = 0.25f), rect.topLeft, rect.size)
+            outline(rect, colors.highlight, 2.dp.toPx())
         }
     }
 }

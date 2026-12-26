@@ -148,9 +148,10 @@ fun HostScreen(
     databaseActions: DatabaseActions = DatabaseActions.None,
     preferences: PreferencesState = PreferencesState(),
     preferencesActions: PreferencesActions = PreferencesActions.None,
+    dark: Boolean = false,
 ) {
     CompositionLocalProvider(LocalStrings provides language.strings) {
-        HostTheme {
+        HostTheme(dark) {
             Surface(Modifier.fillMaxSize()) {
                 HostLayout(
                     state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
@@ -342,10 +343,10 @@ private fun ConnectionInfo(
 @Composable
 private fun StatusIndicator(state: ConnectionState) {
     val color = when (state) {
-        is ConnectionState.Connected -> HostColors.success
-        is ConnectionState.Waiting -> HostColors.neutral
-        is ConnectionState.Disconnected -> HostColors.danger
-        is ConnectionState.Reconnecting -> HostColors.warning
+        is ConnectionState.Connected -> hostColors.success
+        is ConnectionState.Waiting -> hostColors.neutral
+        is ConnectionState.Disconnected -> hostColors.danger
+        is ConnectionState.Reconnecting -> hostColors.warning
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(16.dp).background(color.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {

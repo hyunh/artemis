@@ -6,6 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class HighlightTest {
+    private val colors = JsonColors(key = Color.Blue, string = Color.Green, number = Color.Red, literal = Color.Magenta)
+
     /** The colored parts of a text, in order, with parts of the same color sharing a number. */
     private fun AnnotatedString.parts(): List<Pair<String, Int>> {
         val colors = spanStyles.map { it.item.color }.distinct()
@@ -15,7 +17,7 @@ class HighlightTest {
     @Test
     fun `JSON keys, strings, numbers and literals get their own colors and the text stays as it is`() {
         val line = """  "id": -1.5e3, "name": "a \"b\": 7", "ok": true, "none": null"""
-        val highlighted = highlightJson(line)
+        val highlighted = highlightJson(line, colors)
         assertEquals(line, highlighted.text)
         assertEquals(
             listOf(
@@ -29,7 +31,7 @@ class HighlightTest {
     @Test
     fun `a line cut in the middle of a string does not break highlighting`() {
         for (line in listOf("", "\"", "\"abc", "abc\\\",", "\\", "\"" + "x".repeat(2_000))) {
-            assertEquals(line, highlightJson(line).text)
+            assertEquals(line, highlightJson(line, colors).text)
         }
     }
 

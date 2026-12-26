@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -377,22 +378,26 @@ internal fun urlText(url: String, hostColor: Color): AnnotatedString = buildAnno
     if (path > 0) addStyle(SpanStyle(color = hostColor), 0, path)
 }
 
+@Composable
+@ReadOnlyComposable
 fun methodColor(method: String): Color = when (method.uppercase()) {
-    "GET" -> HostColors.info
-    "POST" -> HostColors.success
-    "PUT", "PATCH" -> HostColors.warning
-    "DELETE" -> HostColors.danger
-    else -> HostColors.violet
+    "GET" -> hostColors.info
+    "POST" -> hostColors.success
+    "PUT", "PATCH" -> hostColors.warning
+    "DELETE" -> hostColors.danger
+    else -> hostColors.violet
 }
 
+@Composable
+@ReadOnlyComposable
 fun statusColor(outcome: Outcome): Color = when (outcome) {
-    Outcome.Pending, Outcome.Interrupted -> HostColors.neutral
-    is Outcome.Failed -> HostColors.danger
+    Outcome.Pending, Outcome.Interrupted -> hostColors.neutral
+    is Outcome.Failed -> hostColors.danger
     is Outcome.Completed -> when (outcome.statusCode) {
-        in 200..299 -> HostColors.success
-        in 300..399 -> HostColors.info
-        in 400..499 -> HostColors.warning
-        in 500..599 -> HostColors.danger
-        else -> HostColors.neutral
+        in 200..299 -> hostColors.success
+        in 300..399 -> hostColors.info
+        in 400..499 -> hostColors.warning
+        in 500..599 -> hostColors.danger
+        else -> hostColors.neutral
     }
 }

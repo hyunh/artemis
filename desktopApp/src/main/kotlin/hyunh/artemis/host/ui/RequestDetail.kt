@@ -198,8 +198,9 @@ private fun Strings.render(headers: List<HttpHeader>, body: CapturedBody?): Rend
 private fun CodeLine(line: String, json: Boolean, first: Boolean, last: Boolean) {
     val top = if (first) 8.dp else 0.dp
     val bottom = if (last) 8.dp else 0.dp
+    val colors = hostColors.json
     Text(
-        remember(line, json) { if (json) highlightJson(line) else AnnotatedString(line) },
+        remember(line, json, colors) { if (json) highlightJson(line, colors) else AnnotatedString(line) },
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(top, top, bottom, bottom))
