@@ -18,24 +18,40 @@ class SdkCompatibilityTest {
                 name to hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             }
 
-    @Test
-    fun `NFR-COMPAT-04 every message the 1_0_0-alpha01 SDK sends is read as it was sent`() {
-        val bytes = fixture("1.0.0-alpha01")
-        assertEquals(Alpha01Messages.sdkToHost.keys, bytes.keys)
-        Alpha01Messages.sdkToHost.forEach { (name, message) ->
-            assertEquals(message, ProtobufMessageCodec.decode(bytes.getValue(name)), name)
-        }
+    /** Every published SDK with the messages it sends. Add each release that adds a message or a field. */
+    private val published = mapOf(
+        "1.0.0-alpha01" to Alpha01Messages.sdkToHost,
+        "1.0.0-alpha02" to Alpha02Messages.sdkToHost,
+    )
 
-        // Every kind of message that SDK sends is in the fixture.
-        val covered = bytes.values.map { Envelope.parseFrom(it).payloadCase }.toSet()
-        val sentBySdk = setOf(
-            Envelope.PayloadCase.APP_HELLO, Envelope.PayloadCase.PONG, Envelope.PayloadCase.NETWORK_REQUEST,
-            Envelope.PayloadCase.NETWORK_RESPONSE, Envelope.PayloadCase.NETWORK_FAILURE, Envelope.PayloadCase.LAYOUT_CAPTURE,
-            Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED, Envelope.PayloadCase.LAYOUT_UNCHANGED,
-            Envelope.PayloadCase.COMPOSITION_RECORDING_STATE, Envelope.PayloadCase.DATABASE, Envelope.PayloadCase.PREFERENCES,
-        )
-        assertEquals(sentBySdk, covered)
+    @Test
+    fun `NFR-COMPAT-04 every message each published SDK sends is read as it was sent`() {
+        published.forEach { (release, messages) ->
+            val bytes = fixture(release)
+            assertEquals(messages.keys, bytes.keys, release)
+            messages.forEach { (name, message) ->
+                assertEquals(message, ProtobufMessageCodec.decode(bytes.getValue(name)), "$release $name")
+            }
+            assertEquals(sentBySdk, bytes.values.map { Envelope.parseFrom(it).payloadCase }.toSet(), release)
+        }
     }
+
+    @Test
+    fun `NFR-COMPAT-04 the 1_0_0-alpha02 SDK lists every first-release feature`() {
+        val hello = ProtobufMessageCodec.decode(fixture("1.0.0-alpha02").getValue("AppHello")) as Message.AppHello
+        SdkFeature.entries.filter { it.since == "1.0.0-alpha01" }.forEach {
+            assertTrue(it.wireName in hello.appInfo.features, "$it")
+            assertTrue(hello.appInfo.supports(it), "$it")
+        }
+    }
+
+    /** Every kind of message an SDK sends. */
+    private val sentBySdk = setOf(
+        Envelope.PayloadCase.APP_HELLO, Envelope.PayloadCase.PONG, Envelope.PayloadCase.NETWORK_REQUEST,
+        Envelope.PayloadCase.NETWORK_RESPONSE, Envelope.PayloadCase.NETWORK_FAILURE, Envelope.PayloadCase.LAYOUT_CAPTURE,
+        Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED, Envelope.PayloadCase.LAYOUT_UNCHANGED,
+        Envelope.PayloadCase.COMPOSITION_RECORDING_STATE, Envelope.PayloadCase.DATABASE, Envelope.PayloadCase.PREFERENCES,
+    )
 
     @Test
     fun `NFR-COMPAT-04 the 1_0_0-alpha01 SDK sends no feature list and is taken to have every first-release feature`() {
