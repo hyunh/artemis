@@ -1,6 +1,9 @@
 package hyunh.artemis
 
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
@@ -19,10 +22,12 @@ import hyunh.artemis.host.network.NetworkStore
 import hyunh.artemis.host.storage.database.DatabaseStore
 import hyunh.artemis.host.storage.database.FrameworkDatabasesProbe
 import hyunh.artemis.host.storage.preferences.PreferencesStore
+import hyunh.artemis.host.ui.AboutWindow
 import hyunh.artemis.host.ui.HostApp
 import hyunh.artemis.host.ui.LanguageSetting
 import hyunh.artemis.host.ui.SettingStore
 import hyunh.artemis.host.ui.ThemeSetting
+import hyunh.artemis.host.ui.isDark
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +40,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
 fun main() {
+    // The name macOS shows in the menu bar and Dock. The installed app gets it from its bundle, but a run from the
+    // build would show the main class name. Set before AWT starts, which reads it once.
+    System.setProperty("apple.awt.application.name", "Artemis")
     val connector = TcpConnector()
     val locator = AdbLocator.system()
     val network = NetworkStore()
@@ -79,6 +87,15 @@ fun main() {
 
     val onMac = System.getProperty("os.name").orEmpty().startsWith("Mac")
 
+    // macOS's own About panel would show Java when run from the build, so the Host shows its own.
+    val aboutOpen = mutableStateOf(false)
+    if (onMac) {
+        runCatching {
+            val desktop = java.awt.Desktop.getDesktop()
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_ABOUT)) desktop.setAboutHandler { aboutOpen.value = true }
+        }
+    }
+
     application {
         Window(
             onCloseRequest = {
@@ -100,6 +117,10 @@ fun main() {
                 }
             }
             HostApp(controller, network, layout, databases, preferences, languages, themes, titleBarHeight = if (onMac) MAC_TITLE_BAR else 0.dp)
+        }
+        if (aboutOpen.value) {
+            val theme by themes.theme.collectAsState()
+            AboutWindow(theme.isDark()) { aboutOpen.value = false }
         }
     }
 }

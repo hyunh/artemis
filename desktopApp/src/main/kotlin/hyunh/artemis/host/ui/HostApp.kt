@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindow
+import androidx.compose.ui.window.rememberDialogState
 import hyunh.artemis.HOST_VERSION
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.Device
@@ -292,14 +295,53 @@ private fun Sidebar(
     }
 }
 
+/**
+ * The Host's About window, opened from the application menu on macOS: its icon, name and full version. The system's
+ * own panel would show Java when run from the build, and only the numeric part of the version when installed.
+ */
+@Composable
+fun AboutWindow(dark: Boolean, onClose: () -> Unit) {
+    DialogWindow(
+        onCloseRequest = onClose,
+        title = "",
+        resizable = false,
+        state = rememberDialogState(width = 280.dp, height = 230.dp),
+    ) {
+        // Like the main window: the title bar is transparent so it takes the theme's background.
+        SideEffect {
+            window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+            window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+            window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+        }
+        HostTheme(dark) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    rememberLogo()?.let { Image(it, null, Modifier.size(72.dp)) }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Artemis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(HOST_VERSION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberLogo(): BitmapPainter? = remember {
+    object {}.javaClass.getResourceAsStream("/artemis.png")?.use {
+        BitmapPainter(it.readBytes().decodeToImageBitmap(), filterQuality = FilterQuality.High)
+    }
+}
+
 /** The icon, name and version of the Host. */
 @Composable
 private fun Brand() {
-    val logo = remember {
-        object {}.javaClass.getResourceAsStream("/artemis.png")?.use {
-            BitmapPainter(it.readBytes().decodeToImageBitmap(), filterQuality = FilterQuality.High)
-        }
-    }
+    val logo = rememberLogo()
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
