@@ -94,7 +94,7 @@ sealed interface Message {
      * SDK → Host. Reply to an auto-refresh request when the screen did not change within [LiveOptions.maxWaitMs], or
      * when a newer request took its place. The Host sends the next request.
      */
-    data class LayoutUnchanged(val requestId: Long) : Message
+    data class LayoutUnchanged(override val requestId: Long) : Message, Reply
 
     /**
      * Host → SDK. Turns Composition tree recording on or off. Recording only applies to screens created after it is

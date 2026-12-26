@@ -17,9 +17,9 @@ import kotlinx.coroutines.channels.SendChannel
  *   event has not arrived yet, it is dropped when it arrives. If only end events are left in the queue, the oldest one
  *   is dropped then
  * - **Layout capture replies are never dropped**, nor replies to Composition tree recording requests or any other
- *   [Reply] (storage replies). The Host is waiting for them, and requests are answered one at a time, so there are only
- *   a few in the queue. Screenshot and reply sizes count toward the total body size but are not stripped; network
- *   bodies are stripped instead to make room
+ *   [Reply] (auto-refresh "unchanged" replies, storage replies). The Host is waiting for them, and requests are
+ *   answered one at a time, so there are only a few in the queue. Screenshot and reply sizes count toward the total
+ *   body size but are not stripped; network bodies are stripped instead to make room
  *
  * Keeps memory from growing without bound even when the Host is slow or stalled and sending falls behind. [offer] is
  * called on app threads, so it only enqueues under a short lock and never waits. Serialization and sending happen on

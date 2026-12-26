@@ -112,6 +112,17 @@ class EventBufferTest {
     }
 
     @Test
+    fun `NFR-REL-04 FR-LAY-10 auto-refresh unchanged replies the Host waits for are kept even on count overflow`() {
+        val buffer = EventBuffer(maxEvents = 3)
+        buffer.offer(Message.LayoutUnchanged(1))
+        (10L..13L).forEach { buffer.offer(response(it, 0)) }
+
+        val kept = generateSequence { buffer.poll() }.toList()
+        assertEquals(3, kept.size)
+        assertEquals(Message.LayoutUnchanged(1), kept[0], "unchanged reply remains: $kept")
+    }
+
+    @Test
     fun `NFR-REL-04 storage replies the Host waits for are kept even on count overflow`() {
         val buffer = EventBuffer(maxEvents = 3)
         buffer.offer(DatabaseMessage.Failed(1, "not readable"))
