@@ -5,6 +5,8 @@ import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.LayoutCaptureTimeouts
 import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.SdkFeature
+import hyunh.artemis.core.supports
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.RequestSender
 import hyunh.artemis.host.connection.SessionListener
@@ -80,11 +82,13 @@ data class LayoutState(
  * The Composition tree (FR-LAY-07): whether the user turned it on, what the app reported, and a restart in progress.
  *
  * @property recording the app's last answer in this session, or `null` before it answered (or if its SDK cannot)
+ * @property olderSdk the version of the connected app's SDK if it lacks the Composition tree; `null` otherwise
  */
 data class CompositionState(
     val enabled: Boolean = false,
     val recording: Message.CompositionRecordingState? = null,
     val restart: RestartState = RestartState.Idle,
+    val olderSdk: String? = null,
 )
 
 /** Restarting the app so its first screen is recorded. */
@@ -140,6 +144,9 @@ sealed interface AutoRefreshNotice {
     /** The app's SDK does not support auto-refresh. Refreshing stops until the next connection. */
     data object Unsupported : AutoRefreshNotice
 
+    /** The app's SDK, version [sdkVersion], says it lacks auto-refresh, so nothing is asked. */
+    data class NeedsNewerSdk(val sdkVersion: String) : AutoRefreshNotice
+
     /** The app did not answer in time. Retried after a short while. */
     data object TimedOut : AutoRefreshNotice
 
@@ -180,6 +187,9 @@ class LayoutStore(
     private val queue = Channel<CoroutineScope.() -> Unit>(Channel.UNLIMITED)
     private val requests = CaptureRequests()
     private var sender: RequestSender? = null
+
+    /** The connected app; `null` while disconnected. */
+    private var app: AppInfo? = null
     private var source: Triple<String, String, Int>? = null
     private var snapshot: LayoutSnapshot? = null
     private var timer: Job? = null
@@ -208,6 +218,7 @@ class LayoutStore(
 
     override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) = enqueue {
         sender = requests
+        this@LayoutStore.app = app
         // Failures from the previous session (not connected, disconnected, etc.) do not apply to the new one, so clear
         // them.
         this@LayoutStore.requests.reset()
@@ -222,7 +233,7 @@ class LayoutStore(
         // The app only records while a Host wants it, so it is told each time it connects. Turning it off also removes
         // what a restart left behind.
         recording = null
-        requests.send(Message.CompositionRecordingRequest(composition))
+        if (app.supports(SdkFeature.CompositionTree)) requests.send(Message.CompositionRecordingRequest(composition))
         val restarted = restartStep == RestartStep.AwaitingSession
         when (restartStep) {
             RestartStep.None -> Unit
@@ -270,6 +281,7 @@ class LayoutStore(
 
     override fun onSessionEnded() = enqueue {
         sender = null
+        app = null
         requests.sessionEnded()
         stopTimer()
         stopLive()
@@ -287,7 +299,7 @@ class LayoutStore(
     fun setComposition(enabled: Boolean) = enqueue {
         composition = enabled
         recording = null
-        sender?.send(Message.CompositionRecordingRequest(enabled))
+        if (app?.supports(SdkFeature.CompositionTree) == true) sender?.send(Message.CompositionRecordingRequest(enabled))
         if (!enabled) endRestart(RestartState.Idle)
     }
 
@@ -298,7 +310,7 @@ class LayoutStore(
     fun restartApp() = enqueue {
         if (restartStep != RestartStep.None) return@enqueue
         val send = sender
-        if (send == null || source == null || !composition ||
+        if (send == null || source == null || !composition || app?.supports(SdkFeature.CompositionTree) != true ||
             !send.send(Message.CompositionRecordingRequest(enabled = true, onRestart = true))
         ) {
             restart = RestartState.Failed(RestartFailure.NotConnected)
@@ -354,6 +366,11 @@ class LayoutStore(
     }
 
     private fun CoroutineScope.startCapture() {
+        val connected = app
+        if (connected != null && !connected.supports(SdkFeature.LayoutCapture)) {
+            requests.notSent(CaptureFailure.NeedsNewerSdk(SdkFeature.LayoutCapture, connected.sdkVersion))
+            return
+        }
         val id = requests.start { sender?.send(it) ?: false } ?: return
         timer = launch {
             delay(timeout)
@@ -383,6 +400,11 @@ class LayoutStore(
     private fun CoroutineScope.pumpLive() {
         val send = sender ?: return
         if (!autoRefresh || !visible || unsupported || liveId != null || retry != null) return
+        val connected = app
+        if (connected != null && !connected.supports(SdkFeature.AutoRefresh)) {
+            notice = AutoRefreshNotice.NeedsNewerSdk(connected.sdkVersion)
+            return
+        }
         if (requests.status is CaptureStatus.Pending) return
         val id = requests.allocateId()
         if (!send.send(Message.LayoutCaptureRequest(id, LiveOptions(afterFrame = lastFrame)))) return
@@ -467,7 +489,12 @@ class LayoutStore(
                 requests.status,
                 snapshot,
                 AutoRefreshState(autoRefresh, notice),
-                CompositionState(composition, recording, restart),
+                CompositionState(
+                    composition,
+                    recording,
+                    restart,
+                    app?.takeUnless { it.supports(SdkFeature.CompositionTree) }?.sdkVersion,
+                ),
             )
         }
     }

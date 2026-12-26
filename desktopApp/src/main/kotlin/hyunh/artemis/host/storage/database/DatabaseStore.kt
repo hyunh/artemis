@@ -6,6 +6,7 @@ import hyunh.artemis.core.DatabaseProblem
 import hyunh.artemis.core.DatabaseTable
 import hyunh.artemis.core.FrameworkDatabases
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.storage.StorageActions
 import hyunh.artemis.host.storage.StorageHeader
@@ -80,6 +81,8 @@ class DatabaseStore(
     val state: StateFlow<DatabaseState> = _state.asStateFlow()
 
     private var current = DatabaseState()
+
+    override val feature = SdkFeature.Database
 
     override fun accepts(message: Message) = message is DatabaseMessage
 

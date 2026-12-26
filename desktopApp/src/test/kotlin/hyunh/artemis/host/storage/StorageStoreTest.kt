@@ -4,6 +4,7 @@ import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.DatabaseMessage
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.PreferencesMessage
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.RequestSender
@@ -137,6 +138,7 @@ class StorageStoreTest {
         StorageStore(timeout = 5.seconds, clock = { 1_000L }) {
         var status: StorageStatus = StorageStatus.Idle
 
+        override val feature = SdkFeature.Database
         override fun accepts(message: Message) = message is DatabaseMessage
         override fun requestIdOf(reply: Message) = (reply as DatabaseMessage).requestId
         override fun failureReason(reply: Message) = (reply as? DatabaseMessage.Failed)?.reason
@@ -191,5 +193,21 @@ class StorageStoreTest {
         store.refresh()
         runCurrent()
         assertEquals(StorageStatus.Failed(StorageFailure.NotConnected), store.status)
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 an app whose SDK lacks the feature is not asked and the screen says which SDK it needs`() = runTest {
+        val store = DatabaseStore(timeout = 5.seconds, clock = { 1_000L })
+        backgroundScope.launch { store.run() }
+        val olderSdk = app.copy(sdkVersion = "1.0.0-alpha09", features = setOf(SdkFeature.LayoutCapture.wireName))
+        store.onSessionStarted(phone, olderSdk, requests)
+        store.refresh()
+        runCurrent()
+
+        assertEquals(emptyList(), sent)
+        assertEquals(
+            StorageStatus.Failed(StorageFailure.NeedsNewerSdk(SdkFeature.Database, "1.0.0-alpha09")),
+            store.state.value.header.status,
+        )
     }
 }

@@ -1,6 +1,7 @@
 package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.adb.AdbLocator
@@ -245,6 +246,21 @@ object EnglishStrings :
             "Could not read the received capture: ${failure.detail}",
             "Capture again. If it persists, check the versions of the app's SDK and the Host.",
         )
+        is CaptureFailure.NeedsNewerSdk -> needsNewerSdk(failure.feature, failure.sdkVersion)
+    }
+
+    override fun needsNewerSdk(feature: SdkFeature, sdkVersion: String): ProblemMessage {
+        val name = when (feature) {
+            SdkFeature.LayoutCapture -> "Layout capture"
+            SdkFeature.AutoRefresh -> "Auto-refresh"
+            SdkFeature.CompositionTree -> "The Composition tree"
+            SdkFeature.Database -> "Reading databases"
+            SdkFeature.Preferences -> "Reading preferences"
+        }
+        return ProblemMessage(
+            "$name needs Artemis SDK ${feature.since} or later. The app has SDK $sdkVersion.",
+            "Upgrade the app's Artemis SDK to ${feature.since} or later. The other features still work.",
+        )
     }
 
     override fun autoRefreshNotice(notice: AutoRefreshNotice) = when (notice) {
@@ -252,6 +268,7 @@ object EnglishStrings :
             "Auto-refresh stopped: the app's SDK does not support it.",
             "Upgrade the app's Artemis SDK. Capture still works.",
         )
+        is AutoRefreshNotice.NeedsNewerSdk -> needsNewerSdk(SdkFeature.AutoRefresh, notice.sdkVersion)
         AutoRefreshNotice.TimedOut -> ProblemMessage(
             "The app did not respond to the auto-refresh request. Retrying shortly.",
             FROZEN,
@@ -318,6 +335,7 @@ object EnglishStrings :
             "The app could not read: ${failure.reason}",
             "Refresh to try again.",
         )
+        is StorageFailure.NeedsNewerSdk -> needsNewerSdk(failure.feature, failure.sdkVersion)
     }
 
     private const val BACKGROUND_FROZEN = "When the app is in the background, Android pauses it so it cannot respond. Bring the app to the foreground."

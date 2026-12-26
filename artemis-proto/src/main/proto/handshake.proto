@@ -26,4 +26,7 @@ message AppInfo {
   string version_name = 2;
   int64 version_code = 3;
   string sdk_version = 4;
+  // Names of the features the SDK has (SdkFeature.wireName). Empty from SDKs older than this field (1.0.0-alpha01),
+  // which have the first release's features.
+  repeated string features = 5;
 }

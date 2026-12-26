@@ -174,9 +174,11 @@ object ProtobufMessageCodec : MessageCodec {
         versionName = this@toProto.versionName
         versionCode = this@toProto.versionCode
         sdkVersion = this@toProto.sdkVersion
+        features += this@toProto.features
     }
 
-    private fun hyunh.artemis.proto.AppInfo.toDomain() = AppInfo(packageName, versionName, versionCode, sdkVersion)
+    private fun hyunh.artemis.proto.AppInfo.toDomain() =
+        AppInfo(packageName, versionName, versionCode, sdkVersion, featuresList.toSet())
 
     private fun HttpHeader.toProto() = httpHeader {
         name = this@toProto.name

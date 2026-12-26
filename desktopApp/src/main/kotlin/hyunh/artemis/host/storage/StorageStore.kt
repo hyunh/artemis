@@ -2,6 +2,8 @@ package hyunh.artemis.host.storage
 
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.SdkFeature
+import hyunh.artemis.core.supports
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.connection.RequestSender
 import hyunh.artemis.host.connection.SessionListener
@@ -28,6 +30,9 @@ sealed interface StorageFailure {
 
     /** The app replied that it could not read, for [reason] (sent by the SDK, shown as is). */
     data class Rejected(val reason: String) : StorageFailure
+
+    /** The app's SDK, version [sdkVersion], is older than [feature]. Nothing was sent. */
+    data class NeedsNewerSdk(val feature: SdkFeature, val sdkVersion: String) : StorageFailure
 }
 
 /** The progress of a storage area's request. */
@@ -96,6 +101,12 @@ abstract class StorageStore(
     protected var source: StorageSource? = null
         private set
 
+    /** The connected app; `null` while disconnected. */
+    private var app: AppInfo? = null
+
+    /** The SDK feature this area reads with. An app whose SDK lacks it is not asked. */
+    protected abstract val feature: SdkFeature
+
     /** Whether [message] is one of this area's replies. Others are ignored. */
     protected abstract fun accepts(message: Message): Boolean
 
@@ -122,6 +133,7 @@ abstract class StorageStore(
 
     final override fun onSessionStarted(device: Device, app: AppInfo, requests: RequestSender, userId: Int) = enqueue {
         sender = requests
+        this@StorageStore.app = app
         val next = StorageSource(device.serial, app.packageName, userId)
         if (source != null && source != next) {
             clear()
@@ -155,6 +167,7 @@ abstract class StorageStore(
 
     final override fun onSessionEnded() = enqueue {
         sender = null
+        app = null
         if (pendingId != null) {
             cancelPending()
             status = StorageStatus.Failed(StorageFailure.Disconnected)
@@ -184,9 +197,10 @@ abstract class StorageStore(
 
     /**
      * Sends the request [build] makes with a new id, replacing the one in flight. Fails as not connected if no app is
-     * connected, or if the session turns out to have ended when the request is handed to it.
+     * connected, or if the session turns out to have ended when the request is handed to it. Fails without sending if
+     * the app's SDK lacks [feature].
      *
-     * @return the id of the request, or `null` if no app is connected
+     * @return the id of the request, or `null` if no app is connected or its SDK lacks [feature]
      */
     protected fun CoroutineScope.request(build: (Long) -> Message): Long? {
         cancelPending()
@@ -194,8 +208,13 @@ abstract class StorageStore(
         val id = nextId++
         val requests = sender
         val from = source
-        if (requests == null || from == null) {
+        val connected = app
+        if (requests == null || from == null || connected == null) {
             status = StorageStatus.Failed(StorageFailure.NotConnected)
+            return null
+        }
+        if (!connected.supports(feature)) {
+            status = StorageStatus.Failed(StorageFailure.NeedsNewerSdk(feature, connected.sdkVersion))
             return null
         }
         val message = build(id)

@@ -45,8 +45,12 @@ Android app (debug)                         Your computer
 
 ## 1. Install the Host
 
-Download the Host for your OS from [GitHub Releases](https://github.com/hyunh/artemis/releases). Use the Host from the
-same release as the SDK. Pre-releases are listed there too, marked as such.
+Download the Host for your OS from [GitHub Releases](https://github.com/hyunh/artemis/releases). Pre-releases are
+listed there too, marked as such.
+
+Use a Host from the same release as your app's SDK or a newer one: a Host works with SDKs of its own release and older.
+A feature added after the app's SDK was released is not available with it; the Host says which SDK version the feature
+needs, and the other features keep working.
 
 | OS | Installer | Or run without installing |
 |---|---|---|
@@ -155,7 +159,8 @@ The Host looks for adb in `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `PATH`, and then A
 | "Several apps with the Artemis SDK are running on the device." | Pick the app to connect to from the app menu in the left menu |
 | Layout capture fails saying capture is turned off | The app turned it off with `Artemis.configure { layout = false }` |
 | A second Host does not connect | An app accepts one Host at a time. The one connected first stays |
-| A version mismatch message | The SDK and the Host speak different protocol versions. Use the Host from the same release as the SDK |
+| A version mismatch message | The SDK and the Host speak different protocol versions. Upgrade the side the message names. Until `1.0.0`, a release may still make such a change |
+| "… needs Artemis SDK … or later" | The app's SDK is older than that feature. Upgrade the app's SDK dependency; the other features keep working |
 
 ## Dependencies and known conflicts
 

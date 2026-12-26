@@ -158,12 +158,18 @@ class HttpBody(val data: ByteArray, val totalSize: Long, val truncated: Boolean)
     }
 }
 
-/** Information about the connected app. */
+/**
+ * Information about the connected app.
+ *
+ * @property features [SdkFeature.wireName]s of the features the app's SDK has, including names this side does not know.
+ *   Empty from an SDK older than the list; check a feature with [supports]
+ */
 data class AppInfo(
     val packageName: String,
     val versionName: String,
     val versionCode: Long,
     val sdkVersion: String,
+    val features: Set<String> = emptySet(),
 )
 
 /** Conversion between a [Message] and bytes. */

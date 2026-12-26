@@ -3,6 +3,7 @@ package hyunh.artemis.host.storage.preferences
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.PreferencesFileInfo
 import hyunh.artemis.core.PreferencesMessage
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.storage.StorageActions
 import hyunh.artemis.host.storage.StorageHeader
@@ -60,6 +61,8 @@ class PreferencesStore(
     private var selected: StoreRef? = null
     private var content: PreferencesContent? = null
     private var selectedItem: String? = null
+
+    override val feature = SdkFeature.Preferences
 
     override fun accepts(message: Message) = message is PreferencesMessage
 

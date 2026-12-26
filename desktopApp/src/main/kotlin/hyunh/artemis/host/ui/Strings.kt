@@ -2,6 +2,7 @@ package hyunh.artemis.host.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.ConnectionProblem
@@ -126,6 +127,9 @@ interface Strings : DatabaseStrings, PreferencesStrings {
     fun captureSummary(time: String, windows: Int, nodes: Int): String
     fun outlined(window: OutlinedWindow): String
     fun captureFailure(failure: CaptureFailure, timeoutSeconds: String): ProblemMessage
+
+    /** The app's SDK, version [sdkVersion], is older than [feature], so the Host did not ask for it. */
+    fun needsNewerSdk(feature: SdkFeature, sdkVersion: String): ProblemMessage
     fun autoRefreshNotice(notice: AutoRefreshNotice): ProblemMessage
     val restarting: String
     fun restartFailed(failure: RestartFailure): String

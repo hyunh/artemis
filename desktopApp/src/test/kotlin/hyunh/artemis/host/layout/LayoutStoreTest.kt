@@ -5,6 +5,7 @@ import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.host.adb.Device
 import hyunh.artemis.host.adb.DeviceState
 import hyunh.artemis.host.connection.RequestSender
@@ -502,5 +503,34 @@ class LayoutStoreTest {
         runCurrent()
         assertEquals(RestartState.Idle, store.composition().restart)
         assertEquals(emptyList(), restarts)
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 an app whose SDK lacks the layout features is not asked and the screen says which SDK it needs`() = runTest {
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter, restartTimeout = 10.seconds)
+        backgroundScope.launch { store.run() }
+        val olderSdk = app.copy(sdkVersion = "1.0.0-alpha09", features = setOf(SdkFeature.Database.wireName))
+        store.onSessionStarted(phone, olderSdk, requests)
+        store.capture()
+        store.setComposition(true)
+        store.setVisible(true)
+        store.setAutoRefresh(true)
+        runCurrent()
+
+        assertEquals(emptyList(), sent)
+        assertEquals(emptyList(), recordingSent)
+        val state = store.state.value
+        assertEquals(CaptureStatus.Failed(CaptureFailure.NeedsNewerSdk(SdkFeature.LayoutCapture, "1.0.0-alpha09")), state.status)
+        assertEquals(AutoRefreshNotice.NeedsNewerSdk("1.0.0-alpha09"), state.autoRefresh.notice)
+        assertEquals("1.0.0-alpha09", state.composition.olderSdk)
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 an app whose SDK has the layout features reports no older SDK`() = runTest {
+        val store = started()
+        store.setComposition(true)
+        runCurrent()
+        assertNull(store.state.value.composition.olderSdk)
+        assertEquals(2, recordingSent.size, "told on connecting and on turning it on")
     }
 }

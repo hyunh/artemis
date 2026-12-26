@@ -1,6 +1,7 @@
 package hyunh.artemis.host.ui
 
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.core.StorageTimeouts
 import hyunh.artemis.host.adb.AdbLocator
@@ -239,6 +240,21 @@ object KoreanStrings :
             "받은 캡처를 해석하지 못했습니다: ${failure.detail}",
             "다시 캡처해 보세요. 계속되면 앱의 SDK와 Host의 버전을 확인하세요.",
         )
+        is CaptureFailure.NeedsNewerSdk -> needsNewerSdk(failure.feature, failure.sdkVersion)
+    }
+
+    override fun needsNewerSdk(feature: SdkFeature, sdkVersion: String): ProblemMessage {
+        val name = when (feature) {
+            SdkFeature.LayoutCapture -> "레이아웃 캡처"
+            SdkFeature.AutoRefresh -> "자동 새로고침"
+            SdkFeature.CompositionTree -> "Composition 트리"
+            SdkFeature.Database -> "데이터베이스 읽기"
+            SdkFeature.Preferences -> "Preferences 읽기"
+        }
+        return ProblemMessage(
+            "$name 기능에는 Artemis SDK ${feature.since} 이상이 필요합니다. 앱의 SDK는 ${sdkVersion}입니다.",
+            "앱의 Artemis SDK를 ${feature.since} 이상으로 올리세요. 다른 기능은 그대로 쓸 수 있습니다.",
+        )
     }
 
     override fun autoRefreshNotice(notice: AutoRefreshNotice) = when (notice) {
@@ -246,6 +262,7 @@ object KoreanStrings :
             "앱의 SDK가 자동 새로고침을 지원하지 않아 멈췄습니다.",
             "앱의 Artemis SDK를 새 버전으로 올리세요. '캡처'는 그대로 쓸 수 있습니다.",
         )
+        is AutoRefreshNotice.NeedsNewerSdk -> needsNewerSdk(SdkFeature.AutoRefresh, notice.sdkVersion)
         AutoRefreshNotice.TimedOut -> ProblemMessage(
             "앱이 자동 새로고침 요청에 응답하지 않았습니다. 잠시 뒤 다시 시도합니다.",
             FROZEN,
@@ -307,6 +324,7 @@ object KoreanStrings :
             "앱이 읽지 못했습니다: ${failure.reason}",
             "새로고침해 다시 시도하세요.",
         )
+        is StorageFailure.NeedsNewerSdk -> needsNewerSdk(failure.feature, failure.sdkVersion)
     }
 
     private const val BACKGROUND_FROZEN = "앱이 백그라운드에 있으면 Android가 앱을 일시 정지시켜 응답하지 못합니다. 앱을 화면에 띄우세요."

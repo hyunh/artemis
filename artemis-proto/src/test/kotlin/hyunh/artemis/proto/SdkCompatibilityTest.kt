@@ -1,0 +1,59 @@
+package hyunh.artemis.proto
+
+import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.ArtemisProtocol
+import hyunh.artemis.core.Message
+import hyunh.artemis.core.SdkFeature
+import hyunh.artemis.core.supports
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** A Host works with SDKs of its own release or older. These tests hold it to that for published SDKs. */
+class SdkCompatibilityTest {
+    private fun fixture(release: String): Map<String, ByteArray> =
+        checkNotNull(javaClass.getResourceAsStream("/compat/$release.txt")) { "no fixture for $release" }
+            .bufferedReader().readLines().filter { it.isNotBlank() }.associate { line ->
+                val (name, hex) = line.split(" ")
+                name to hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            }
+
+    @Test
+    fun `NFR-COMPAT-04 every message the 1_0_0-alpha01 SDK sends is read as it was sent`() {
+        val bytes = fixture("1.0.0-alpha01")
+        assertEquals(Alpha01Messages.sdkToHost.keys, bytes.keys)
+        Alpha01Messages.sdkToHost.forEach { (name, message) ->
+            assertEquals(message, ProtobufMessageCodec.decode(bytes.getValue(name)), name)
+        }
+
+        // Every kind of message that SDK sends is in the fixture.
+        val covered = bytes.values.map { Envelope.parseFrom(it).payloadCase }.toSet()
+        val sentBySdk = setOf(
+            Envelope.PayloadCase.APP_HELLO, Envelope.PayloadCase.PONG, Envelope.PayloadCase.NETWORK_REQUEST,
+            Envelope.PayloadCase.NETWORK_RESPONSE, Envelope.PayloadCase.NETWORK_FAILURE, Envelope.PayloadCase.LAYOUT_CAPTURE,
+            Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED, Envelope.PayloadCase.LAYOUT_UNCHANGED,
+            Envelope.PayloadCase.COMPOSITION_RECORDING_STATE, Envelope.PayloadCase.DATABASE, Envelope.PayloadCase.PREFERENCES,
+        )
+        assertEquals(sentBySdk, covered)
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 the 1_0_0-alpha01 SDK sends no feature list and is taken to have every first-release feature`() {
+        val hello = ProtobufMessageCodec.decode(fixture("1.0.0-alpha01").getValue("AppHello")) as Message.AppHello
+        assertEquals(emptySet(), hello.appInfo.features)
+        SdkFeature.entries.filter { it.since == "1.0.0-alpha01" }.forEach {
+            assertTrue(hello.appInfo.supports(it), "$it")
+        }
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 the feature list survives serialization, unknown names included, in field 5 of AppInfo`() {
+        val features = SdkFeature.allWireNames + "from.a.newer.sdk"
+        val hello = Message.AppHello(ArtemisProtocol.VERSION, AppInfo("com.example.app", "1", 1, "1.0.0-alpha02", features))
+        val bytes = ProtobufMessageCodec.encode(hello)
+
+        assertEquals(hello, ProtobufMessageCodec.decode(bytes))
+        assertEquals(features.toList(), Envelope.parseFrom(bytes).appHello.appInfo.featuresList)
+        assertEquals(5, hyunh.artemis.proto.AppInfo.FEATURES_FIELD_NUMBER)
+    }
+}

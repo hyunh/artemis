@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.SocketName
 import hyunh.artemis.proto.ProtobufMessageCodec
 import hyunh.artemis.sdk.Artemis
@@ -79,6 +80,7 @@ internal fun readAppInfo(context: Context): AppInfo {
         versionName = info.versionName.orEmpty(),
         versionCode = versionCode,
         sdkVersion = Artemis.VERSION,
+        features = SdkFeature.allWireNames,
     )
 }
 

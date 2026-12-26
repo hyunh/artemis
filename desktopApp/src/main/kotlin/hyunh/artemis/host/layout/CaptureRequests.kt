@@ -1,6 +1,7 @@
 package hyunh.artemis.host.layout
 
 import hyunh.artemis.core.Message
+import hyunh.artemis.core.SdkFeature
 
 /** The progress of a capture request. */
 sealed interface CaptureStatus {
@@ -28,6 +29,9 @@ sealed interface CaptureFailure {
 
     /** The Host could not decode the received capture. */
     data class Unreadable(val detail: String) : CaptureFailure
+
+    /** The app's SDK, version [sdkVersion], is older than [feature]. Nothing was sent. */
+    data class NeedsNewerSdk(val feature: SdkFeature, val sdkVersion: String) : CaptureFailure
 }
 
 /**
@@ -95,6 +99,11 @@ class CaptureRequests {
     /** The capture received via [receive] could not be decoded. */
     fun unreadable(detail: String) {
         status = CaptureStatus.Failed(CaptureFailure.Unreadable(detail))
+    }
+
+    /** A capture was asked for but not sent, because of [failure]. Does nothing while a request is in flight. */
+    fun notSent(failure: CaptureFailure) {
+        if (status !is CaptureStatus.Pending) status = CaptureStatus.Failed(failure)
     }
 
     /** The session has ended. An in-flight request can no longer get a reply, so it fails. */

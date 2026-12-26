@@ -5,6 +5,7 @@ import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.host.layout.CaptureFailure
 import hyunh.artemis.host.layout.LayoutSnapshot
@@ -126,6 +127,10 @@ fun Strings.compositionNotice(state: LayoutState): CompositionNotice? {
         RestartState.Restarting -> return CompositionNotice(restarting)
         is RestartState.Failed -> return CompositionNotice(restartFailed(restart.failure), offersRestart = true)
         RestartState.Idle -> Unit
+    }
+    composition.olderSdk?.let { sdk ->
+        val message = needsNewerSdk(SdkFeature.CompositionTree, sdk)
+        return CompositionNotice("${message.cause} ${message.action}")
     }
     composition.recording?.reason?.let { return CompositionNotice(recordingFailed(it)) }
     val status = state.snapshot?.capture?.composition ?: return null
