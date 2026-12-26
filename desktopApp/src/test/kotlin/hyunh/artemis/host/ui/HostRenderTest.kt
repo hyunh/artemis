@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.HttpBody
@@ -158,6 +159,33 @@ class HostRenderTest {
         }
         assertTrue(background(Theme.Light) > 0.9f)
         assertTrue(background(Theme.Dark) < 0.1f)
+    }
+
+    @Test
+    fun `the strip under a transparent title bar takes the theme's colors and the layout starts below it`() {
+        fun pixel(theme: Theme, titleBarHeight: Int, y: Int): Float = ImageComposeScene(width = 1200, height = 700).use { scene ->
+            scene.setContent {
+                HostScreen(
+                    state = ConnectionState.Waiting(null),
+                    devices = emptyList(),
+                    target = null,
+                    entries = emptyList(),
+                    layout = LayoutState(),
+                    captureTimeout = 5.seconds,
+                    onSelectDevice = {},
+                    onClear = {},
+                    onCapture = {},
+                    theme = theme,
+                    titleBarHeight = titleBarHeight.dp,
+                )
+            }
+            scene.render().toComposeImageBitmap().toPixelMap()[300, y].luminance()
+        }
+        // Away from the title text in the middle.
+        assertTrue(pixel(Theme.Light, titleBarHeight = 28, y = 14) > 0.9f)
+        assertTrue(pixel(Theme.Dark, titleBarHeight = 28, y = 14) < 0.1f)
+        // The layout keeps drawing below the strip.
+        assertTrue(pixel(Theme.Dark, titleBarHeight = 28, y = 650) < 0.1f)
     }
 
     @Test

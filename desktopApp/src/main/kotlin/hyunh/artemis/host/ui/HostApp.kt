@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import hyunh.artemis.HOST_VERSION
 import hyunh.artemis.core.SocketName
@@ -74,6 +76,7 @@ fun HostApp(
     preferences: PreferencesStore,
     languages: LanguageSetting,
     themes: ThemeSetting,
+    titleBarHeight: Dp = 0.dp,
 ) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
@@ -111,6 +114,7 @@ fun HostApp(
         databaseActions = databases,
         preferences = preferencesState,
         preferencesActions = preferences,
+        titleBarHeight = titleBarHeight,
     )
 }
 
@@ -154,17 +158,42 @@ fun HostScreen(
     preferencesActions: PreferencesActions = PreferencesActions.None,
     theme: Theme = Theme.Light,
     onThemeChange: (Theme) -> Unit = {},
+    titleBarHeight: Dp = 0.dp,
 ) {
     CompositionLocalProvider(LocalStrings provides language.strings) {
         HostTheme(theme.isDark()) {
             Surface(Modifier.fillMaxSize()) {
-                HostLayout(
-                    state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
-                    apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
-                    language, onLanguageChange, theme, onThemeChange, database, databaseActions, preferences, preferencesActions,
-                )
+                Column {
+                    if (titleBarHeight > 0.dp) TitleBar(titleBarHeight)
+                    Box(Modifier.weight(1f)) {
+                        HostLayout(
+                            state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
+                            apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
+                            language, onLanguageChange, theme, onThemeChange, database, databaseActions, preferences, preferencesActions,
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+/**
+ * The strip under a transparent title bar (macOS), in the Host's colors so the title bar follows its theme. The system
+ * draws the window buttons over its left end and moves the window when it is dragged, so it holds nothing to click.
+ */
+@Composable
+private fun TitleBar(height: Dp) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            Text(
+                "Artemis",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

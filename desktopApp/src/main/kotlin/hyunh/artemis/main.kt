@@ -1,8 +1,6 @@
 package hyunh.artemis
 
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
@@ -25,7 +23,6 @@ import hyunh.artemis.host.ui.HostApp
 import hyunh.artemis.host.ui.LanguageSetting
 import hyunh.artemis.host.ui.SettingStore
 import hyunh.artemis.host.ui.ThemeSetting
-import hyunh.artemis.host.ui.isDark
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +77,8 @@ fun main() {
     // The window icon on Windows and Linux; macOS shows the icon of the app bundle.
     val icon = object {}.javaClass.getResourceAsStream("/artemis.png")?.use { BitmapPainter(it.readBytes().decodeToImageBitmap()) }
 
+    val onMac = System.getProperty("os.name").orEmpty().startsWith("Mac")
+
     application {
         Window(
             onCloseRequest = {
@@ -90,13 +89,20 @@ fun main() {
             icon = icon,
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
-            val theme by themes.theme.collectAsState()
-            val dark = theme.isDark()
-            // The title bar of macOS follows the theme picked in the Host rather than the OS. Other systems ignore this.
-            LaunchedEffect(dark) {
-                window.rootPane.putClientProperty("apple.awt.windowAppearance", if (dark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua")
+            // On macOS the Host draws under a transparent title bar, so the title bar takes the Host's colors and follows
+            // its theme. The JDK has no way to set a window's light or dark appearance itself. The macOS title text is
+            // hidden because it keeps the system's light color; the Host draws the title instead.
+            if (onMac) {
+                SideEffect {
+                    window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                    window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                    window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+                }
             }
-            HostApp(controller, network, layout, databases, preferences, languages, themes)
+            HostApp(controller, network, layout, databases, preferences, languages, themes, titleBarHeight = if (onMac) MAC_TITLE_BAR else 0.dp)
         }
     }
 }
+
+/** Height of the macOS title bar, which the Host draws under. */
+private val MAC_TITLE_BAR = 28.dp
