@@ -30,6 +30,12 @@ object KoreanStrings :
     }
     override val features = "기능"
     override val language = "언어"
+    override val theme = "테마"
+    override fun theme(theme: Theme) = when (theme) {
+        Theme.System -> "시스템 테마"
+        Theme.Light -> "밝게"
+        Theme.Dark -> "어둡게"
+    }
     override val device = "기기"
     override val app = "앱"
     override val selectDevice = "기기 선택"

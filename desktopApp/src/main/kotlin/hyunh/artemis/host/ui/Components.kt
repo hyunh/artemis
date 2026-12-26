@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 /** The height of buttons and input fields in a toolbar. */
 val CONTROL_HEIGHT = 32.dp
 
+/** The height of an item in a menu that drops down. */
+val MENU_ITEM_HEIGHT = 34.dp
+
 /** The corners of buttons, input fields and menu items. */
 val CONTROL_SHAPE = RoundedCornerShape(7.dp)
 

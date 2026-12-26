@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-class LanguageSettingTest {
+class SettingsTest {
     private class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : SettingStore {
         override fun get(key: String) = values[key]
 
@@ -47,6 +47,24 @@ class LanguageSettingTest {
         assertEquals(Language.English, broken.language.value)
         broken.set(Language.Korean)
         assertEquals(Language.Korean, broken.language.value)
+    }
+
+    @Test
+    fun `the theme follows the system until one is picked, and the pick is kept for the next run beside the language`() {
+        val store = MemoryStore()
+        assertEquals(Theme.System, ThemeSetting(store).theme.value)
+        LanguageSetting(store).set(Language.Korean)
+        ThemeSetting(store).set(Theme.Dark)
+        assertEquals(Theme.Dark, ThemeSetting(store).theme.value)
+        assertEquals(Language.Korean, LanguageSetting(store).language.value)
+    }
+
+    @Test
+    fun `an unknown or unreadable theme falls back to the system's and a failing store does not break picking`() {
+        assertEquals(Theme.System, ThemeSetting(MemoryStore(mutableMapOf("theme" to "Sepia"))).theme.value)
+        val broken = ThemeSetting(BrokenStore)
+        broken.set(Theme.Light)
+        assertEquals(Theme.Light, broken.theme.value)
     }
 
     @Test

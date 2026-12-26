@@ -1,5 +1,8 @@
 package hyunh.artemis
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.dp
@@ -21,6 +24,8 @@ import hyunh.artemis.host.storage.preferences.PreferencesStore
 import hyunh.artemis.host.ui.HostApp
 import hyunh.artemis.host.ui.LanguageSetting
 import hyunh.artemis.host.ui.SettingStore
+import hyunh.artemis.host.ui.ThemeSetting
+import hyunh.artemis.host.ui.isDark
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +45,9 @@ fun main() {
     val layout = LayoutStore(restarter = AppRestarter(adb::restartApp))
     val databases = DatabaseStore(framework = FrameworkDatabasesProbe(adb)::probe)
     val preferences = PreferencesStore()
-    val languages = LanguageSetting(SettingStore.system())
+    val settings = SettingStore.system()
+    val languages = LanguageSetting(settings)
+    val themes = ThemeSetting(settings)
     val controller = ConnectionController(
         adb = adb,
         connector = connector,
@@ -83,7 +90,13 @@ fun main() {
             icon = icon,
             state = rememberWindowState(width = 1440.dp, height = 860.dp),
         ) {
-            HostApp(controller, network, layout, databases, preferences, languages)
+            val theme by themes.theme.collectAsState()
+            val dark = theme.isDark()
+            // The title bar of macOS follows the theme picked in the Host rather than the OS. Other systems ignore this.
+            LaunchedEffect(dark) {
+                window.rootPane.putClientProperty("apple.awt.windowAppearance", if (dark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua")
+            }
+            HostApp(controller, network, layout, databases, preferences, languages, themes)
         }
     }
 }

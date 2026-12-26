@@ -29,6 +29,12 @@ object EnglishStrings :
     }
     override val features = "Features"
     override val language = "Language"
+    override val theme = "Theme"
+    override fun theme(theme: Theme) = when (theme) {
+        Theme.System -> "System theme"
+        Theme.Light -> "Light"
+        Theme.Dark -> "Dark"
+    }
     override val device = "Device"
     override val app = "App"
     override val selectDevice = "Select a device"

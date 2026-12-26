@@ -104,6 +104,7 @@ requests through untouched.
 
 The Host's interface is in English. To switch it to Korean, pick 한국어 under Language at the bottom of the left menu;
 the Host remembers it.
+Its colors follow the light or dark mode of your OS; pick Light or Dark above the language to keep one.
 
 ## Configuration
 

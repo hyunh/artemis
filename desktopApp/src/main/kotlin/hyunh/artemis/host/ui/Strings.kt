@@ -43,6 +43,8 @@ interface Strings : DatabaseStrings, PreferencesStrings {
     fun feature(feature: Feature): String
     val features: String
     val language: String
+    val theme: String
+    fun theme(theme: Theme): String
     val device: String
     val app: String
     val selectDevice: String

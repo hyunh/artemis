@@ -4,6 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.use
 import hyunh.artemis.core.AppInfo
@@ -19,6 +22,7 @@ import hyunh.artemis.host.network.CapturedBody
 import hyunh.artemis.host.network.NetworkEntry
 import hyunh.artemis.host.network.Outcome
 import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -120,7 +124,7 @@ class HostRenderTest {
                         onCapture = {},
                         language = Language.Korean,
                         onLanguageChange = {},
-                        dark = true,
+                        theme = Theme.Dark,
                     )
                 }
             }
@@ -131,6 +135,29 @@ class HostRenderTest {
             scene.click(100f, 830f)
             for (y in listOf(700f, 740f, 780f, 800f)) scene.click(100f, y)
         }
+    }
+
+    @Test
+    fun `the main layout is light or dark as picked`() {
+        fun background(theme: Theme): Float = ImageComposeScene(width = 1200, height = 700).use { scene ->
+            scene.setContent {
+                HostScreen(
+                    state = ConnectionState.Waiting(null),
+                    devices = emptyList(),
+                    target = null,
+                    entries = emptyList(),
+                    layout = LayoutState(),
+                    captureTimeout = 5.seconds,
+                    onSelectDevice = {},
+                    onClear = {},
+                    onCapture = {},
+                    theme = theme,
+                )
+            }
+            scene.render().toComposeImageBitmap().toPixelMap()[700, 650].luminance()
+        }
+        assertTrue(background(Theme.Light) > 0.9f)
+        assertTrue(background(Theme.Dark) < 0.1f)
     }
 
     @Test

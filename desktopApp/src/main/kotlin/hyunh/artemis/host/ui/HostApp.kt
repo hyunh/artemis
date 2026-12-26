@@ -73,6 +73,7 @@ fun HostApp(
     databases: DatabaseStore,
     preferences: PreferencesStore,
     languages: LanguageSetting,
+    themes: ThemeSetting,
 ) {
     val state by controller.state.collectAsState()
     val devices by controller.devices.collectAsState()
@@ -84,6 +85,7 @@ fun HostApp(
     val databaseState by databases.state.collectAsState()
     val preferencesState by preferences.state.collectAsState()
     val language by languages.language.collectAsState()
+    val theme by themes.theme.collectAsState()
     HostScreen(
         state = state,
         devices = devices,
@@ -103,6 +105,8 @@ fun HostApp(
         onRestartApp = layout::restartApp,
         language = language,
         onLanguageChange = languages::set,
+        theme = theme,
+        onThemeChange = themes::set,
         database = databaseState,
         databaseActions = databases,
         preferences = preferencesState,
@@ -148,15 +152,16 @@ fun HostScreen(
     databaseActions: DatabaseActions = DatabaseActions.None,
     preferences: PreferencesState = PreferencesState(),
     preferencesActions: PreferencesActions = PreferencesActions.None,
-    dark: Boolean = false,
+    theme: Theme = Theme.Light,
+    onThemeChange: (Theme) -> Unit = {},
 ) {
     CompositionLocalProvider(LocalStrings provides language.strings) {
-        HostTheme(dark) {
+        HostTheme(theme.isDark()) {
             Surface(Modifier.fillMaxSize()) {
                 HostLayout(
                     state, devices, target, entries, layout, captureTimeout, onSelectDevice, onClear, onCapture, initialFeature,
                     apps, targetApp, onSelectApp, onAutoRefreshChange, onLayoutVisible, onCompositionChange, onRestartApp,
-                    language, onLanguageChange, database, databaseActions, preferences, preferencesActions,
+                    language, onLanguageChange, theme, onThemeChange, database, databaseActions, preferences, preferencesActions,
                 )
             }
         }
@@ -184,6 +189,8 @@ private fun HostLayout(
     onRestartApp: () -> Unit,
     language: Language,
     onLanguageChange: (Language) -> Unit,
+    theme: Theme,
+    onThemeChange: (Theme) -> Unit,
     database: DatabaseState,
     databaseActions: DatabaseActions,
     preferences: PreferencesState,
@@ -203,7 +210,7 @@ private fun HostLayout(
         onWidthChange = { panes.sidebar = it },
         limits = SIDEBAR_LIMITS,
         panel = {
-            Sidebar(feature, { feature = it }, language, onLanguageChange) {
+            Sidebar(feature, { feature = it }, language, onLanguageChange, theme, onThemeChange) {
                 ConnectionInfo(state, devices, target, onSelectDevice, apps, targetApp, onSelectApp)
             }
         },
@@ -221,18 +228,20 @@ private fun HostLayout(
     }
 }
 
-/** The left menu: the app's name, then [connection], the feature list below it, and the language at the bottom. */
+/** The left menu: the app's name, then [connection], the feature list below it, and the theme and language at the bottom. */
 @Composable
 private fun Sidebar(
     selected: Feature,
     onSelect: (Feature) -> Unit,
     language: Language,
     onLanguageChange: (Language) -> Unit,
+    theme: Theme,
+    onThemeChange: (Theme) -> Unit,
     connection: @Composable () -> Unit,
 ) {
     val strings = LocalStrings.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxSize()) {
-        // At least as tall as the panel, so the language sits at the bottom; scrolls when the panel is shorter.
+        // At least as tall as the panel, so the settings sit at the bottom; scrolls when the panel is shorter.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) {
                 Brand()
@@ -245,7 +254,8 @@ private fun Sidebar(
                 )
                 Feature.entries.forEach { feature -> FeatureItem(feature, feature == selected) { onSelect(feature) } }
                 Spacer(Modifier.weight(1f))
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Picker(strings.theme(theme), Theme.entries, strings::theme, onThemeChange, HostIcons.Theme, strings.theme)
                     Picker(language.nativeName, Language.entries, { it.nativeName }, onLanguageChange, HostIcons.Language, strings.language)
                 }
             }
@@ -403,6 +413,7 @@ private fun <T> Picker(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = RoundedCornerShape(10.dp)) {
             options.forEach { option ->
                 DropdownMenuItem(
+                    modifier = Modifier.height(MENU_ITEM_HEIGHT),
                     text = { Text(label(option), style = MaterialTheme.typography.bodyMedium) },
                     onClick = {
                         expanded = false

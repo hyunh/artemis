@@ -2,6 +2,7 @@ package hyunh.artemis.host.ui
 
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -22,6 +23,23 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** The themes to pick from. */
+enum class Theme {
+    /** Light or dark as the OS is, following it when it changes. */
+    System,
+    Light,
+    Dark,
+}
+
+/** Whether this theme is dark right now. */
+@Composable
+@ReadOnlyComposable
+fun Theme.isDark(): Boolean = when (this) {
+    Theme.System -> isSystemInDarkTheme()
+    Theme.Light -> false
+    Theme.Dark -> true
+}
 
 /** Colors with a meaning of their own, beyond the roles of Material's color scheme. */
 @Immutable

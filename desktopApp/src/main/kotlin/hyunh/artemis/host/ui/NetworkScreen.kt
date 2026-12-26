@@ -224,6 +224,7 @@ private fun MethodMenu(methods: List<String>, selected: Set<String>, onChange: (
             methods.forEach { method ->
                 val on = method in selected
                 DropdownMenuItem(
+                    modifier = Modifier.height(MENU_ITEM_HEIGHT),
                     text = { Text(method, style = MaterialTheme.typography.labelLarge, color = methodColor(method)) },
                     leadingIcon = { if (on) Icon(HostIcons.Check, null, Modifier.size(16.dp)) },
                     onClick = { onChange(if (on) selected - method else selected + method) },

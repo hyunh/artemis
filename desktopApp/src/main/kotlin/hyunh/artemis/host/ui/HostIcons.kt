@@ -25,6 +25,7 @@ object HostIcons {
     val Table = icon("M4 5.5h16v13H4z M4 10h16 M10 10v8.5")
     val File = icon("M6 3.5h8L18.5 8v12.5H6z M13.5 3.5V8.5h5")
     val Language = icon("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0 M3.5 12h17 M12 3.5c-5 5-5 12 0 17 M12 3.5c5 5 5 12 0 17")
+    val Theme = icon("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0 M12 3.5v17 M12 8l5-2.8 M12 12.5l8-4 M12 17l8-4")
     val Pointer = icon("M5 4l14.5 6-6.3 2.4L10.6 19z")
     val ChevronDown = icon("M6.5 9.5L12 15l5.5-5.5")
     val ChevronRight = icon("M9.5 6.5L15 12l-5.5 5.5")
