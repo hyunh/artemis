@@ -170,4 +170,8 @@ val requirementTrace by tasks.registering(RequirementTraceTask::class) {
     enforcedPriorities.set(setOf("P1", "P2", "P3", "P4", "P5"))
 }
 
-tasks.named("check") { dependsOn(requirementTrace) }
+tasks.named("check") {
+    dependsOn(requirementTrace)
+    // build-logic is an included build, so its tests are not part of this build's check unless asked for.
+    dependsOn(gradle.includedBuild("build-logic").task(":convention:check"))
+}

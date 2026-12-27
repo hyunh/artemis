@@ -1,3 +1,5 @@
+import hyunh.artemis.buildlogic.GenerateVersionConstant
+
 plugins {
     id("artemis.android.library")
     id("artemis.publish")
@@ -69,36 +71,16 @@ dependencies {
     testImplementation(project(":desktopApp"))
 }
 
-/** Generates the SDK version constant from VERSION_NAME in gradle.properties, so the version is written in one place. */
-abstract class GenerateSdkVersion : DefaultTask() {
-    @get:Input
-    abstract val version: Property<String>
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val file = outputDir.get().file("hyunh/artemis/sdk/internal/Version.kt").asFile
-        file.parentFile.mkdirs()
-        file.writeText(
-            """
-            |// Generated from VERSION_NAME in gradle.properties. Do not edit.
-            |package hyunh.artemis.sdk.internal
-            |
-            |internal const val SDK_VERSION = "${version.get()}"
-            |""".trimMargin(),
-        )
-    }
-}
-
-val generateSdkVersion by tasks.registering(GenerateSdkVersion::class) {
+val generateSdkVersion by tasks.registering(GenerateVersionConstant::class) {
     version.set(providers.gradleProperty("VERSION_NAME"))
+    packageName.set("hyunh.artemis.sdk.internal")
+    constantName.set("SDK_VERSION")
+    internalConstant.set(true)
     outputDir.set(layout.buildDirectory.dir("generated/source/sdkVersion"))
 }
 
 androidComponents {
     onVariants { variant ->
-        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSdkVersion, GenerateSdkVersion::outputDir)
+        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSdkVersion, GenerateVersionConstant::outputDir)
     }
 }

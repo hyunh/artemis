@@ -1,3 +1,6 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
+
 plugins {
     `kotlin-dsl`
 }
@@ -9,11 +12,22 @@ dependencies {
     compileOnly(libs.android.gradlePlugin)
     compileOnly(libs.kotlin.gradlePlugin)
     compileOnly(libs.maven.publish.gradlePlugin)
+
+    testImplementation(kotlin("test"))
 }
 
 tasks.validatePlugins {
     enableStricterValidation = true
     failOnWarning = true
+}
+
+// Same as the main build: failed tests print their cause, with or without `-q`.
+tasks.withType<Test>().configureEach {
+    listOf(testLogging.quiet, testLogging.lifecycle).forEach {
+        it.events(TestLogEvent.FAILED)
+        it.exceptionFormat = TestExceptionFormat.FULL
+        it.showStackTraces = true
+    }
 }
 
 gradlePlugin {

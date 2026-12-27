@@ -1,3 +1,4 @@
+import hyunh.artemis.buildlogic.GenerateVersionConstant
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
@@ -25,31 +26,11 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-/** Generates the Host version constant from VERSION_NAME in gradle.properties, so the version is written in one place. */
-abstract class GenerateHostVersion : DefaultTask() {
-    @get:Input
-    abstract val version: Property<String>
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val file = outputDir.get().file("hyunh/artemis/Version.kt").asFile
-        file.parentFile.mkdirs()
-        file.writeText(
-            """
-            |// Generated from VERSION_NAME in gradle.properties. Do not edit.
-            |package hyunh.artemis
-            |
-            |const val HOST_VERSION = "${version.get()}"
-            |""".trimMargin(),
-        )
-    }
-}
-
-val generateHostVersion by tasks.registering(GenerateHostVersion::class) {
+val generateHostVersion by tasks.registering(GenerateVersionConstant::class) {
     version.set(providers.gradleProperty("VERSION_NAME"))
+    packageName.set("hyunh.artemis")
+    constantName.set("HOST_VERSION")
+    internalConstant.set(false)
     outputDir.set(layout.buildDirectory.dir("generated/source/hostVersion"))
 }
 
