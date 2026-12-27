@@ -1,6 +1,6 @@
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.maven.publish)
+    id("artemis.android.library")
+    id("artemis.publish")
 }
 
 // Artemis for release builds. Same public API as artemis-sdk, but does nothing.
@@ -8,27 +8,6 @@ plugins {
 // It has no manifest provider, socket or capture code, and does not depend on core, proto or protobuf.
 android {
     namespace = "hyunh.artemis.sdk.noop"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
-
-    defaultConfig {
-        minSdk = libs.versions.android.minSdk.get().toInt()
-        // AGP defaults this to our compileSdk, which would force user apps onto the same compileSdk. The public API uses
-        // no Android types, so require nothing beyond minSdk.
-        aarMetadata {
-            minCompileSdk = libs.versions.android.minSdk.get().toInt()
-        }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-}
-
-kotlin {
-    explicitApi()
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-    }
 }
 
 dependencies {

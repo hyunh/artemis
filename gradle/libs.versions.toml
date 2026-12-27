@@ -35,6 +35,10 @@ protobuf = "4.36.2"
 protobuf-plugin = "0.10.0"
 
 [libraries]
+# Build logic (build-logic): the Gradle plugins its convention plugins configure.
+android-gradlePlugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+kotlin-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+maven-publish-gradlePlugin = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "maven-publish" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 androidx-compose-ui-min = { module = "androidx.compose.ui:ui", version.ref = "androidx-compose-ui-min" }

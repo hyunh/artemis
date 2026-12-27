@@ -2,6 +2,7 @@ rootProject.name = "artemis"
 
 @Suppress("UnstableApiUsage")
 pluginManagement {
+    includeBuild("build-logic")
     repositories {
         google {
             mavenContent {

@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.maven.publish)
+    id("artemis.publish")
 }
 
 // Protocol logic shared by the SDK (Android) and the Host (JVM): framing, domain messages, handshake/heartbeat

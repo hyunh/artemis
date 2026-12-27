@@ -1,24 +1,10 @@
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.maven.publish)
+    id("artemis.android.library")
+    id("artemis.publish")
 }
 
 android {
     namespace = "hyunh.artemis.sdk"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
-
-    defaultConfig {
-        minSdk = libs.versions.android.minSdk.get().toInt()
-        // AGP defaults this to our compileSdk, which would force user apps onto the same compileSdk. The public API uses
-        // no Android types, so require nothing beyond minSdk.
-        aarMetadata {
-            minCompileSdk = libs.versions.android.minSdk.get().toInt()
-        }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
     testOptions {
         unitTests.all {
             // Run each test class in a fresh JVM. Some tests check that the SDK uses no global threads, and the
@@ -48,13 +34,6 @@ android {
             it.outputs.upToDateWhen { deviceProbe != "true" }
             it.outputs.doNotCacheIf("real-device probe") { deviceProbe == "true" }
         }
-    }
-}
-
-kotlin {
-    explicitApi()
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
