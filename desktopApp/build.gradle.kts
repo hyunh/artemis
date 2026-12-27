@@ -1,3 +1,4 @@
+import hyunh.artemis.buildlogic.CheckThirdPartyNotices
 import hyunh.artemis.buildlogic.GenerateVersionConstant
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -37,65 +38,6 @@ val generateHostVersion by tasks.registering(GenerateVersionConstant::class) {
 kotlin {
     sourceSets.main {
         kotlin.srcDir(generateHostVersion)
-    }
-}
-
-/**
- * Checks that THIRD_PARTY_NOTICES.txt covers everything packaged into the Host app, so a dependency cannot be added,
- * removed or replaced without its license notice.
- *
- * - Every library on the runtime classpath is listed by its coordinates, and nothing else is
- * - The notices of the native code inside Skiko were collected for the packaged Skiko version. Upgrading Skiko may change
- *   that code, so the notices must be reviewed again
- * - The packaged Java runtime is the one described, and its offer of source code is packaged with it
- */
-abstract class CheckThirdPartyNotices : DefaultTask() {
-    /** `group:name:version` of the libraries packaged into the app. */
-    @get:Input
-    abstract val libraries: SetProperty<String>
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val notices: RegularFileProperty
-
-    /** The `release` file of the JDK whose runtime is packaged. */
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val jdkRelease: RegularFileProperty
-
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val packagedLicenses: DirectoryProperty
-
-    @get:Input
-    abstract val packagedFiles: SetProperty<String>
-
-    @TaskAction
-    fun check() {
-        val lines = notices.get().asFile.readLines()
-        val listed = lines.mapNotNull { Regex("""^  ([\w.-]+:[\w.*-]+)$""").find(it)?.groupValues?.get(1) }.toSet()
-        // The Skiko runtime has one artifact for each OS. They are listed as one.
-        val packaged = libraries.get().map {
-            it.substringBeforeLast(':').replace(Regex("skiko-awt-runtime-.+"), "skiko-awt-runtime-*")
-        }.toSet()
-        val skiko = libraries.get().single { it.startsWith("org.jetbrains.skiko:skiko-awt:") }.substringAfterLast(':')
-        val release = jdkRelease.get().asFile.readLines().filter { '=' in it }
-            .associate { it.substringBefore('=') to it.substringAfter('=').trim('"') }
-        val expectedLines = listOf(
-            "Skiko version: $skiko",
-            "Java runtime: ${release["IMPLEMENTOR"]}, Java ${release["JAVA_VERSION"]?.substringBefore('.')}",
-        )
-
-        val failures = buildList {
-            (packaged - listed).sorted().forEach { add("Packaged but not listed: $it") }
-            (listed - packaged).sorted().forEach { add("Listed but not packaged: $it") }
-            expectedLines.filter { it !in lines }.forEach { add("Missing line (review the notices of that component): $it") }
-            packagedFiles.get().sorted().map { packagedLicenses.file(it).get().asFile }.filterNot { it.isFile && it.length() > 0 }
-                .forEach { add("Not packaged into the app: ${it.name}") }
-        }
-        if (failures.isNotEmpty()) {
-            throw GradleException("THIRD_PARTY_NOTICES.txt does not match the Host app:\n" + failures.joinToString("\n") { "  $it" })
-        }
     }
 }
 

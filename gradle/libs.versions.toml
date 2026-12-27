@@ -1,4 +1,5 @@
 [versions]
+asm = "9.9"
 agp = "9.1.1"
 android-compileSdk = "37"
 android-minSdk = "24"
@@ -35,10 +36,11 @@ protobuf = "4.36.2"
 protobuf-plugin = "0.10.0"
 
 [libraries]
-# Build logic (build-logic): the Gradle plugins its convention plugins configure.
+# Build logic (build-logic): the Gradle plugins its convention plugins configure, and ASM to read compiled classes.
 android-gradlePlugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 maven-publish-gradlePlugin = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "maven-publish" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 androidx-compose-ui-min = { module = "androidx.compose.ui:ui", version.ref = "androidx-compose-ui-min" }

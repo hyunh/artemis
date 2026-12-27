@@ -1,6 +1,6 @@
 import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.variant.ScopedArtifacts
-import java.util.zip.ZipFile
+import hyunh.artemis.buildlogic.CheckReleaseExcludesArtemis
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -85,109 +85,6 @@ android {
         buildConfig = true
     }
 }
-/**
- * Checks that the release output contains no Artemis collection code and none of its dependencies.
- *
- * release gets the no-op, so public API classes in the `hyunh.artemis.sdk` package are allowed. All of the SDK's
- * working code lives in `hyunh.artemis.sdk.internal`, so the check is that this package and core, proto and protobuf
- * are absent.
- *
- * It scans all release classes (app code + every dependency) right before dexing, which matches what goes into the
- * APK. No APK is packaged, so it is cheap enough to include in `check`. The goal is to catch leaks such as attaching
- * the SDK with `implementation` by mistake.
- *
- * The same class list is used to measure the size Artemis adds to release (NFR-ISO-02). The task fails if the total
- * uncompressed `.class` size of classes under [artemisPrefix] (the no-op's public API) exceeds [maxArtemisBytes]. In
- * the APK they are dexed and compressed, so the actual increase is smaller; this is a conservative limit. The only
- * thing the no-op pulls in is kotlin-stdlib, which a Kotlin app already has, so it is not counted. Any other pulled-in
- * dependency shows up in the forbidden prefix check above or in the public API match check.
- */
-abstract class CheckReleaseExcludesArtemis : DefaultTask() {
-    @get:Classpath
-    abstract val allJars: ListProperty<RegularFile>
-
-    @get:Classpath
-    abstract val allDirectories: ListProperty<Directory>
-
-    /** Path prefixes of classes that must not be in release. */
-    @get:Input
-    abstract val forbiddenPrefixes: ListProperty<String>
-
-    /** Path prefix of the Artemis classes that remain in release (the no-op's public API). Their size is measured. */
-    @get:Input
-    abstract val artemisPrefix: Property<String>
-
-    /** Upper limit, in bytes, of the total size of classes under [artemisPrefix]. */
-    @get:Input
-    abstract val maxArtemisBytes: Property<Long>
-
-    /** An app class that must be present, so the check cannot pass by seeing nothing when its input is empty. */
-    @get:Input
-    abstract val requiredClass: Property<String>
-
-    @get:OutputFile
-    abstract val report: RegularFileProperty
-
-    @TaskAction
-    fun run() {
-        val classes = mutableListOf<Pair<String, String>>() // class path to source
-        val sizes = mutableMapOf<String, Long>() // class path to uncompressed size
-        allJars.get().forEach { jar ->
-            ZipFile(jar.asFile).use { zip ->
-                zip.entries().asSequence()
-                    .filter { it.name.endsWith(".class") }
-                    .forEach {
-                        classes += it.name to jar.asFile.name
-                        sizes[it.name] = it.size
-                    }
-            }
-        }
-        allDirectories.get().forEach { dir ->
-            val root = dir.asFile
-            root.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }.forEach {
-                val path = it.relativeTo(root).invariantSeparatorsPath
-                classes += path to root.path
-                sizes[path] = it.length()
-            }
-        }
-
-        if (classes.none { it.first == requiredClass.get() }) {
-            throw GradleException(
-                "${requiredClass.get()} not found among release classes. The check input may be wired incorrectly.",
-            )
-        }
-
-        val leaked = forbiddenPrefixes.get().associateWith { prefix ->
-            classes.filter { it.first.startsWith(prefix) }
-        }.filterValues { it.isNotEmpty() }
-
-        if (leaked.isNotEmpty()) {
-            val detail = leaked.entries.joinToString("\n") { (prefix, found) ->
-                val sources = found.map { it.second }.distinct().joinToString(", ")
-                "  $prefix — ${found.size} classes (from: $sources), e.g. ${found.first().first}"
-            }
-            throw GradleException("The release output contains Artemis classes:\n$detail")
-        }
-
-        val artemis = sizes.filterKeys { it.startsWith(artemisPrefix.get()) }
-        val artemisBytes = artemis.values.sum()
-        if (artemis.isEmpty()) {
-            throw GradleException("No classes under ${artemisPrefix.get()} found among release classes. The no-op is not attached or the prefix is wrong.")
-        }
-        if (artemisBytes > maxArtemisBytes.get()) {
-            val largest = artemis.entries.sortedByDescending { it.value }.take(5).joinToString { "${it.key} ${it.value}B" }
-            throw GradleException(
-                "Artemis classes add ${artemisBytes} bytes to release, over the limit of ${maxArtemisBytes.get()} bytes (NFR-ISO-02). Largest: $largest",
-            )
-        }
-
-        report.get().asFile.writeText(
-            "Checked ${classes.size} classes, no forbidden prefixes\n" +
-                "${artemis.size} Artemis classes, ${artemisBytes} bytes (limit ${maxArtemisBytes.get()} bytes, uncompressed .class)\n",
-        )
-    }
-}
-
 val checkReleaseExcludesArtemis = tasks.register<CheckReleaseExcludesArtemis>("checkReleaseExcludesArtemis") {
     group = "verification"
     description = "Checks that the release output contains no Artemis collection code or its dependencies."

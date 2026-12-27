@@ -224,6 +224,7 @@ to see the current screen. The Database and Preferences views show what the samp
 | `artemis-sdk-noop` | Empty implementation for release builds. Same public API as the SDK |
 | `desktopApp` | The Host desktop app (Compose Desktop) |
 | `androidApp` | Sample app with the SDK |
+| `build-logic` | Gradle convention plugins and the tasks behind the build's own checks (an included build) |
 
 ```bash
 ./gradlew check     # All tests, lint, requirement-to-test trace, release checks. The single pass/fail command

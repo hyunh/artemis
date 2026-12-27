@@ -13,6 +13,8 @@ dependencies {
     compileOnly(libs.kotlin.gradlePlugin)
     compileOnly(libs.maven.publish.gradlePlugin)
 
+    implementation(libs.asm)
+
     testImplementation(kotlin("test"))
 }
 
