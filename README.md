@@ -18,7 +18,7 @@ Artemis Host app on your computer connects to it over USB (adb) and shows, in re
 - **Preferences** — the app's Preferences DataStore, Proto DataStore and SharedPreferences: keys, types and values.
   Read-only; press Refresh to see changes
 
-![The network view: requests from the sample app, with the selected response on the right](screenshots/network.png)
+![The network view: requests from the sample app, with the selected request on the right](screenshots/network.png)
 
 ![The layout view: the View and Compose tree, the screenshot, and the selected node's properties](screenshots/layout.png)
 
