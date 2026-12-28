@@ -579,8 +579,17 @@ private fun PropertyRow(property: Property, child: Boolean = false, expanded: Bo
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = if (property.value == ABSENT) null else FontWeight.Medium,
-                color = if (property.value == ABSENT) colors.onSurfaceVariant else colors.onSurface,
+                color = valueColor(property.value),
             )
         }
     }
+}
+
+/** Colors a value by its type, in the colors the network details use for JSON. */
+@Composable
+private fun valueColor(value: String): Color = when (valueType(value)) {
+    ValueType.Absent -> MaterialTheme.colorScheme.onSurfaceVariant
+    ValueType.Number -> hostColors.json.number
+    ValueType.Literal -> hostColors.json.literal
+    ValueType.Text -> hostColors.json.string
 }

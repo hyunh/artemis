@@ -116,6 +116,22 @@ private fun semanticsProperties(semantics: SemanticsAttributes): List<Property> 
 fun solidColor(value: String): Int? =
     value.takeIf { it.length == 9 && it[0] == '#' }?.drop(1)?.toUIntOrNull(16)?.toInt()
 
+/** What an attribute's value is, which decides its color. */
+enum class ValueType { Absent, Number, Literal, Text }
+
+/** One number, or several such as the sides of padding. */
+private val NUMBERS = Regex("""-?\d+(\.\d+)?(, -?\d+(\.\d+)?)*""")
+
+private val LITERALS = Visibility.entries.map { it.label } + listOf("true", "false", "null")
+
+/** The type of a [value], told from how it is written: attributes of Compose arrive as text only. */
+fun valueType(value: String): ValueType = when {
+    value == ABSENT -> ValueType.Absent
+    NUMBERS.matches(value) -> ValueType.Number
+    value in LITERALS -> ValueType.Literal
+    else -> ValueType.Text
+}
+
 /** The value of an absent attribute. */
 const val ABSENT = "—"
 

@@ -160,6 +160,18 @@ class LayoutTextTest {
     }
 
     @Test
+    fun `FR-LAY-06 values are told apart by type, for their color`() {
+        val types = rows(button.copy(view = button.view!!.copy(resourceId = null)), "Main", density = 3f).associate { it.name to valueType(it.value) }
+        for (name in listOf("x", "width", "bounds", "padding", "margin", "alpha")) assertEquals(ValueType.Number, types[name], name)
+        for (name in listOf("name", "kind", "class", "background")) assertEquals(ValueType.Text, types[name], name)
+        assertEquals(ValueType.Literal, types["visibility"])
+        assertEquals(ValueType.Absent, types["id"])
+        assertEquals(ValueType.Number, valueType("-1.5"))
+        assertEquals(ValueType.Literal, valueType("false"))
+        for (text in listOf("", "12,000 won", "1.2.3", "Hello, 12")) assertEquals(ValueType.Text, valueType(text), text)
+    }
+
+    @Test
     fun `NFR-REL-05 absurd coordinates are shown without overflow`() {
         val huge = button.copy(bounds = Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 1))
         assertEquals("4294967295", rows(huge, "Main", 0f).value("width"))
