@@ -11,6 +11,9 @@ What Artemis does not do yet, or does only under some conditions. See the [READM
   screenshots are taken at half resolution. These paths have not been tested on real devices
 - Screens with hundreds of nodes can take a few hundred ms to capture. The main thread is used in slices of about 8 ms
   at a time so the screen does not stutter
+- **Capturing while the screen is scrolling or animating can drop about one frame.** Capture takes a full-resolution
+  screenshot, which competes with the app's drawing. Capturing a still screen does not drop frames, and neither did
+  Auto-refresh, which takes half-resolution screenshots, on the device it was tested on
 
 ## Database
 
