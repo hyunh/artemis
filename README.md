@@ -2,7 +2,7 @@
 
 # Artemis
 
-> **Alpha.** Artemis is in pre-release (`1.0.0-alpha03`). The API and behavior may still change before `1.0.0`; please
+> **Alpha.** Artemis is in pre-release (`1.0.0-alpha04`). The API and behavior may still change before `1.0.0`; please
 > report problems in [Issues](https://github.com/hyunh/artemis/issues).
 
 Artemis lets you look inside the debug build of an Android app from your computer. Add the SDK to your app, and the
@@ -10,8 +10,9 @@ Artemis Host app on your computer connects to it over USB (adb) and shows, in re
 
 - **Network** — HTTP requests and responses made with OkHttp. A list with filters (URL, method, status), headers and
   bodies, and pretty-printed JSON
-- **Layout** — the View hierarchy and Compose tree of the current screen, a screenshot, and node properties.
-  Pick a node by clicking the screenshot. Separate windows such as dialogs and bottom sheets are captured too. Turn on
+- **Layout** — the View hierarchy and Compose tree of the current screen, a screenshot, node properties, and the
+  device settings the screen was drawn with (text size, screen size, density, theme, language). Pick a node by clicking
+  the screenshot. Separate windows such as dialogs and bottom sheets are captured too. Turn on
   auto-refresh to follow the screen as it changes
 - **Database** — the app's SQLite databases, Room included: tables and views with their row counts, rows page by page,
   and each value as SQLite stored it. Read-only; press Refresh to see changes
@@ -72,8 +73,8 @@ The artifacts are on Maven Central. In your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0-alpha03")
-    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0-alpha03")
+    debugImplementation("io.github.hyunh:artemis-sdk:1.0.0-alpha04")
+    releaseImplementation("io.github.hyunh:artemis-sdk-noop:1.0.0-alpha04")
 }
 ```
 
@@ -138,10 +139,12 @@ Drag the borders between them to resize.
   profile), pick one from the menu. The Host reconnects by itself when the connection drops. Below them, pick the
   network or layout view
 - **Network** — request list and filters in the middle. Click a row to see the request and response headers and bodies
-  on the right
+  on the right. Copy a body as it was received, before JSON is pretty-printed
 - **Layout** — Capture takes the current screen. Pick a node in the tree or on the screenshot, both in the
   middle, to see its properties on the right. Clicking the same spot again moves to the node underneath. Turn on
-  auto-refresh to update the tree and screenshot whenever the screen changes, keeping your selection
+  auto-refresh to update the tree and screenshot whenever the screen changes, keeping your selection. The bar above
+  the tree shows the device settings of the capture, marking those changed from the device's defaults, such as a
+  larger text size or display size; click it to see them all
 - **Database** — the app's databases and their tables on the left (tables kept by Room, SQLite and Android folded
   away), the selected table's rows in the middle, 100 at a time, and every value of the selected row on the right.
   Refresh reads again, keeping the table and page; nothing is read in between. Only databases in the app's `databases`

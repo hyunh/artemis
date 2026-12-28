@@ -23,6 +23,7 @@ class SdkCompatibilityTest {
     private val published = mapOf(
         "1.0.0-alpha01" to Alpha01Messages.sdkToHost,
         "1.0.0-alpha02" to Alpha02Messages.sdkToHost,
+        "1.0.0-alpha04" to Alpha04Messages.sdkToHost,
     )
 
     @Test
@@ -48,11 +49,21 @@ class SdkCompatibilityTest {
 
     @Test
     fun `NFR-COMPAT-04 FR-LAY-12 SDKs before 1_0_0-alpha04 lack device settings and their captures carry none`() {
-        published.forEach { (release, messages) ->
+        published.filterKeys { it in setOf("1.0.0-alpha01", "1.0.0-alpha02") }.forEach { (release, messages) ->
             val hello = messages.values.filterIsInstance<Message.AppHello>().single()
             assertFalse(hello.appInfo.supports(SdkFeature.DeviceSettings), release)
             messages.values.filterIsInstance<Message.LayoutCapture>().forEach { assertEquals(null, it.settings, release) }
         }
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 FR-LAY-12 the 1_0_0-alpha04 SDK lists device settings and its capture carries them`() {
+        val bytes = fixture("1.0.0-alpha04")
+        val hello = ProtobufMessageCodec.decode(bytes.getValue("AppHello")) as Message.AppHello
+        assertTrue(hello.appInfo.supports(SdkFeature.DeviceSettings))
+        val capture = ProtobufMessageCodec.decode(bytes.getValue("LayoutCapture")) as Message.LayoutCapture
+        assertEquals(560, capture.settings?.densityDpi)
+        assertEquals(600, capture.settings?.defaultDensityDpi)
     }
 
     /** Every kind of message an SDK sends. */
