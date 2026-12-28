@@ -59,6 +59,8 @@ class LayoutTextTest {
 
     private fun List<Property>.children(name: String) = single { it.name == name }.children.map { it.name to it.value }
 
+    private fun List<Property>.label(name: String) = single { it.name == name }.label
+
     @Test
     fun `FR-LAY-06 shows View attributes as names and values, with lengths in dp`() {
         val properties = properties(button, "MainActivity", density = 3f)
@@ -72,10 +74,10 @@ class LayoutTextTest {
         assertEquals("MaterialButton", properties.value("name"))
         assertEquals("View", properties.value("kind"))
         assertEquals("MainActivity", properties.value("window"))
-        assertEquals("16dp", properties.value("x"))
-        assertEquals("32dp", properties.value("y"))
-        assertEquals("100dp", properties.value("width"))
-        assertEquals("48dp", properties.value("height"))
+        assertEquals("16", properties.value("x"))
+        assertEquals("32", properties.value("y"))
+        assertEquals("100", properties.value("width"))
+        assertEquals("48", properties.value("height"))
         assertEquals("com.google.android.material.button.MaterialButton", properties.value("class"))
         assertEquals("submit", properties.value("id"))
         assertEquals("INVISIBLE", properties.value("visibility"))
@@ -86,11 +88,25 @@ class LayoutTextTest {
     @Test
     fun `FR-LAY-06 padding, margin and bounds list their sides and expand to one row per side`() {
         val properties = properties(button, "MainActivity", density = 3f)
-        assertEquals("8dp, 4dp, 8dp, 4dp", properties.value("padding"))
-        assertEquals(listOf("left" to "8dp", "top" to "4dp", "right" to "8dp", "bottom" to "4dp"), properties.children("padding"))
-        assertEquals("0dp, 2.7dp, 0dp, 2.7dp", properties.value("margin"))
-        assertEquals(listOf("left" to "16dp", "top" to "32dp", "right" to "116dp", "bottom" to "80dp"), properties.children("bounds"))
+        assertEquals("8, 4, 8, 4", properties.value("padding"))
+        assertEquals(listOf("left" to "8", "top" to "4", "right" to "8", "bottom" to "4"), properties.children("padding"))
+        assertEquals("0, 2.7, 0, 2.7", properties.value("margin"))
+        assertEquals(listOf("left" to "16", "top" to "32", "right" to "116", "bottom" to "80"), properties.children("bounds"))
         assertTrue(properties.filter { it.name !in setOf("padding", "margin", "bounds") }.all { it.children.isEmpty() })
+    }
+
+    @Test
+    fun `FR-LAY-06 the length unit is shown on the attribute name, not on each value`() {
+        val properties = properties(button, "MainActivity", density = 3f)
+        val lengths = setOf("x", "y", "width", "height", "bounds", "padding", "margin")
+        assertEquals(
+            listOf("x (dp)", "y (dp)", "width (dp)", "height (dp)", "bounds (dp)", "padding (dp)", "margin (dp)"),
+            properties.filter { it.name in lengths }.map { it.label },
+        )
+        assertEquals(listOf("left (dp)", "top (dp)", "right (dp)", "bottom (dp)"), properties.single { it.name == "padding" }.children.map { it.label })
+        assertEquals("name", properties.label("name"))
+        assertEquals("alpha", properties.label("alpha"))
+        assertTrue(properties.flatMap { listOf(it) + it.children }.none { it.value.endsWith("dp") || it.value.endsWith("px") })
     }
 
     @Test
@@ -101,9 +117,11 @@ class LayoutTextTest {
         assertEquals("—", properties.value("background"))
         // A View whose layout params have no margins has no margin row.
         assertTrue(properties.none { it.name == "margin" })
-        assertEquals("48px", properties.value("x"))
-        assertEquals("24px, 12px, 24px, 12px", properties.value("padding"))
-        assertEquals("48px", properties(bare, "Main", Float.NaN).value("x"))
+        assertEquals("48", properties.value("x"))
+        assertEquals("x (px)", properties.label("x"))
+        assertEquals("24, 12, 24, 12", properties.value("padding"))
+        assertEquals("padding (px)", properties.label("padding"))
+        assertEquals("x (px)", properties(bare, "Main", Float.NaN).label("x"))
     }
 
     @Test
@@ -123,7 +141,7 @@ class LayoutTextTest {
     @Test
     fun `NFR-REL-05 absurd coordinates are shown without overflow`() {
         val huge = button.copy(bounds = Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 1))
-        assertEquals("4294967295px", properties(huge, "Main", 0f).value("width"))
+        assertEquals("4294967295", properties(huge, "Main", 0f).value("width"))
     }
 
     @Test

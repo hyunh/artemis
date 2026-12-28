@@ -521,7 +521,7 @@ private fun PropertyRow(property: Property, depth: Int, expanded: Boolean = fals
         Spacer(Modifier.width(indent))
         if (expandable) FoldArrow(expanded, Modifier.width(20.dp).height(17.dp)) else Spacer(Modifier.width(20.dp))
         Text(
-            property.name,
+            property.label,
             Modifier.width(PROPERTY_NAME_WIDTH - indent).padding(end = 8.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

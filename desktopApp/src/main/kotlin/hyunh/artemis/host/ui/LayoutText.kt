@@ -19,12 +19,22 @@ import kotlin.time.Duration
 /**
  * One row of the property panel: an attribute name and its value. A row with [children] can be expanded to show them,
  * such as the four sides of padding.
+ *
+ * @property unit the unit of a length value, shown beside the name so the value is a bare number
  */
-data class Property(val name: String, val value: String, val children: List<Property> = emptyList())
+data class Property(
+    val name: String,
+    val value: String,
+    val children: List<Property> = emptyList(),
+    val unit: String? = null,
+) {
+    /** The name as the panel shows it, with the unit if there is one, like "width (dp)". */
+    val label: String get() = if (unit == null) name else "$name ($unit)"
+}
 
 /**
- * The property panel content of a node, as attribute names and values in one flat list. Lengths are written in dp when
- * [density] is usable, otherwise in px. A Composable also shows the semantics of the node [linked] to it, which is what
+ * The property panel content of a node, as attribute names and values in one flat list. Lengths are in dp when
+ * [density] is usable, otherwise in px, with the unit on the row rather than on the value. A Composable also shows the semantics of the node [linked] to it, which is what
  * it draws.
  *
  * @param window the title of the window containing the node
@@ -48,11 +58,11 @@ fun properties(node: LayoutNode, window: String, density: Float, linked: LayoutN
         add(Property("callSite", callSite(composable)))
         add(Property("library", composable.library.toString()))
     }
-    add(Property("x", length.of(bounds.left.toLong())))
-    add(Property("y", length.of(bounds.top.toLong())))
+    add(length.row("x", bounds.left.toLong()))
+    add(length.row("y", bounds.top.toLong()))
     // Subtract as Long so absurd coordinates from the SDK cannot overflow.
-    add(Property("width", length.of(bounds.right.toLong() - bounds.left)))
-    add(Property("height", length.of(bounds.bottom.toLong() - bounds.top)))
+    add(length.row("width", bounds.right.toLong() - bounds.left))
+    add(length.row("height", bounds.bottom.toLong() - bounds.top))
     add(length.sides("bounds", bounds.left, bounds.top, bounds.right, bounds.bottom))
     node.view?.let { view ->
         add(Property("class", view.className))
@@ -161,13 +171,17 @@ private val Visibility.label: String
         Visibility.Gone -> "GONE"
     }
 
-/** Writes lengths in dp like "16dp", or in px like "48px" if the density is zero or less, or not a number. */
+/** Writes lengths in dp, or in px if the density is zero or less, or not a number. The unit goes on the row. */
 private class Length(density: Float) {
     private val density = density.takeIf { it.isFinite() && it > 0f }
 
-    fun of(px: Long): String {
-        val density = density ?: return "${px}px"
-        return "${dpText(px / density)}dp"
+    val unit: String = if (this.density == null) "px" else "dp"
+
+    fun row(name: String, px: Long) = Property(name, of(px), unit = unit)
+
+    private fun of(px: Long): String {
+        val density = density ?: return "$px"
+        return dpText(px / density)
     }
 
     fun sides(name: String, insets: Insets) = sides(name, insets.left, insets.top, insets.right, insets.bottom)
@@ -175,8 +189,8 @@ private class Length(density: Float) {
     /** A row whose value lists the four sides and which expands to one row per side. */
     fun sides(name: String, left: Int, top: Int, right: Int, bottom: Int): Property {
         val children = listOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)
-            .map { (side, px) -> Property(side, of(px.toLong())) }
-        return Property(name, children.joinToString(", ") { it.value }, children)
+            .map { (side, px) -> row(side, px.toLong()) }
+        return Property(name, children.joinToString(", ") { it.value }, children, unit)
     }
 }
 
