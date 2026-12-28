@@ -203,6 +203,13 @@ object KoreanStrings :
     override val bodyNotText = "텍스트가 아니어서 내용을 표시하지 않습니다."
     override val invalidJson = "JSON 형식이 올바르지 않아 원문을 표시합니다."
     override val unformattedJson = "JSON이 너무 복잡해 정렬하지 않고 원문을 표시합니다."
+    override val copy = "복사"
+    override val copied = "받은 바디를 그대로 복사했습니다."
+    override fun copiedPart(total: String, captured: String) =
+        "바디가 잘려 있어 전체 $total 중 앞 ${captured}만 복사했습니다."
+    override fun copiedOfUnknownLength(captured: String) =
+        "받은 ${captured}만 복사했습니다. 뒤에 내용이 더 있었는지는 모릅니다."
+    override fun copyFailed(error: String) = "클립보드에 복사하지 못했습니다: $error"
 
     override val capture = "캡처"
     override val autoRefresh = "자동 새로고침"

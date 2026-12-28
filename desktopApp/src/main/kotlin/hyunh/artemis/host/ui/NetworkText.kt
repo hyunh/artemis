@@ -102,3 +102,10 @@ fun Strings.bodyNotes(body: CapturedBody?, content: BodyContent, mimeType: Strin
     }
 }
 
+/** What to tell the user after copying a body: whether all of it was copied. */
+fun Strings.bodyCopyNote(body: CapturedBody): String = when {
+    !body.truncated -> copied
+    body.totalSize >= 0 -> copiedPart(byteText(body.totalSize), byteText(body.capturedSize.toLong()))
+    else -> copiedOfUnknownLength(byteText(body.capturedSize.toLong()))
+}
+

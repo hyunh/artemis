@@ -31,6 +31,7 @@ object HostIcons {
     val ChevronRight = icon("M9.5 6.5L15 12l-5.5 5.5")
     val ChevronLeft = icon("M14.5 6.5L9 12l5.5 5.5")
     val Check = icon("M5 12.5l4.5 4.5L19 7.5")
+    val Copy = icon("M9 9h11v11H9z M15 9V4H4v11h5")
 
     private fun icon(path: String): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

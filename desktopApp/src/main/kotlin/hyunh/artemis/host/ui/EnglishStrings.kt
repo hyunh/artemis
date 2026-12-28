@@ -207,6 +207,13 @@ object EnglishStrings :
     override val bodyNotText = "Not text, so the content is not shown."
     override val invalidJson = "Not valid JSON, so the original text is shown."
     override val unformattedJson = "The JSON is too complex to format, so the original text is shown."
+    override val copy = "Copy"
+    override val copied = "Copied the body as received."
+    override fun copiedPart(total: String, captured: String) =
+        "The body was truncated: copied only the first $captured of $total."
+    override fun copiedOfUnknownLength(captured: String) =
+        "Copied the $captured received. Whether more followed is unknown."
+    override fun copyFailed(error: String) = "Could not copy to the clipboard: $error"
 
     override val capture = "Capture"
     override val autoRefresh = "Auto-refresh"

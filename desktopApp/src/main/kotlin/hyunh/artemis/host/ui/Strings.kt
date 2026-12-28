@@ -111,6 +111,11 @@ interface Strings : DatabaseStrings, PreferencesStrings {
     val bodyNotText: String
     val invalidJson: String
     val unformattedJson: String
+    val copy: String
+    val copied: String
+    fun copiedPart(total: String, captured: String): String
+    fun copiedOfUnknownLength(captured: String): String
+    fun copyFailed(error: String): String
 
     // Layout
     val capture: String

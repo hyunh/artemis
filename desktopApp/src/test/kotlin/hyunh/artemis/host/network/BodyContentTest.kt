@@ -99,6 +99,30 @@ class BodyContentTest {
     }
 
     @Test
+    fun `FR-NET-13 the text to copy is the body as received, not the formatted one`() {
+        val raw = "{\"b\":2,  \"a\":1.50}"
+        val body = CapturedBody.of(HttpBody(raw.encodeToByteArray(), raw.length.toLong(), false))
+        assertEquals(raw, originalText(body, headers("application/json")))
+        // Read with the declared charset, like what is shown.
+        val latin1 = CapturedBody.of(HttpBody(byteArrayOf(0x63, 0x61, 0x66, 0xE9.toByte()), 4, false))
+        assertEquals("café", originalText(latin1, headers("text/plain; charset=ISO-8859-1")))
+        // A truncated body ending in the middle of a character gives the whole characters received.
+        val cut = "{\"k\":\"한".encodeToByteArray().let { it.copyOf(it.size - 1) }
+        assertEquals("{\"k\":\"", originalText(CapturedBody.of(HttpBody(cut, 100, true)), headers("application/json")))
+    }
+
+    @Test
+    fun `FR-NET-13 bodies without text content have nothing to copy`() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+        assertNull(originalText(null, emptyList()))
+        assertNull(originalText(CapturedBody.of(HttpBody(ByteArray(0), 0, false)), headers("text/plain")))
+        assertNull(originalText(CapturedBody.of(HttpBody(ByteArray(0), 5_000, true)), headers("application/json")))
+        assertNull(originalText(CapturedBody.of(HttpBody(png, 4, false)), headers("image/png")))
+        assertNull(originalText(CapturedBody.of(HttpBody(byteArrayOf(0, 1, 2, -1), 4, false)), headers("text/plain")))
+        assertNull(originalText(CapturedBody.of(HttpBody("abc".encodeToByteArray(), 3, false)).discard(), emptyList()))
+    }
+
+    @Test
     fun `NFR-PERF-08 large bodies are drawn split by lines and a length cap`() {
         assertEquals(listOf("ab", "cd", "e", "", "f"), displayLines("abcde\r\n\nf", maxLength = 2))
         // Surrogate pairs are not split.

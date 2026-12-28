@@ -64,9 +64,7 @@ fun bodyContent(body: CapturedBody?, headers: List<HttpHeader>): BodyContent {
         }
     }
 
-    if (mime != null && isBinaryType(mime)) return BodyContent.Binary(mime)
-    // Even if Content-Type says text, the content may be garbled (e.g. still compressed), so check the actual bytes.
-    val text = decodeText(data, charsetOf(headers), body.truncated) ?: return BodyContent.Binary(mime)
+    val text = originalText(body, headers) ?: return BodyContent.Binary(mime)
 
     val declaredJson = mime != null && (mime.substringAfter('/') == "json" || mime.endsWith("+json"))
     val looksJson = text.trimStart().let { it.startsWith('{') || it.startsWith('[') }
@@ -80,6 +78,18 @@ fun bodyContent(body: CapturedBody?, headers: List<HttpHeader>): BodyContent {
         JsonFormat.Invalid -> notJson(text, declaredJson)
         JsonFormat.TooComplex -> BodyContent.Text(text, TextKind.UnformattedJson)
     }
+}
+
+/**
+ * The received body decoded as text, before any formatting: what [bodyContent] shows as [BodyContent.Text], or `null`
+ * when there is no such text (no body, zero bytes, content not received or dropped, or not text).
+ */
+fun originalText(body: CapturedBody?, headers: List<HttpHeader>): String? {
+    val data = body?.data?.takeIf { it.isNotEmpty() } ?: return null
+    val mime = mimeType(headers)
+    if (mime != null && isBinaryType(mime)) return null
+    // Even if Content-Type says text, the content may be garbled (e.g. still compressed), so check the actual bytes.
+    return decodeText(data, charsetOf(headers), body.truncated)
 }
 
 /** A body not declared as JSON that happens to start with a bracket is not an error. */

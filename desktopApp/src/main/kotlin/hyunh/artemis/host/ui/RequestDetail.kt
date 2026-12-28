@@ -37,11 +37,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -55,13 +60,21 @@ import hyunh.artemis.host.network.TextKind
 import hyunh.artemis.host.network.bodyContent
 import hyunh.artemis.host.network.displayLines
 import hyunh.artemis.host.network.mimeType
+import hyunh.artemis.host.network.originalText
+import java.awt.datatransfer.StringSelection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class DetailTab { Request, Response }
 
-/** The body to draw for one side (request or response). */
-private class RenderedBody(val notes: List<String>, val lines: List<String>, val json: Boolean)
+/**
+ * The body to draw for one side (request or response).
+ *
+ * @property original the received text before formatting, to copy. `null` if there is no text to copy
+ */
+private class RenderedBody(val notes: List<String>, val lines: List<String>, val json: Boolean, val original: String?)
 
 /** Summary of the selected request, and all headers and bodies of the request and response. */
 @Composable
@@ -140,6 +153,20 @@ private fun Overview(entry: NetworkEntry, onClose: () -> Unit) {
     }
 }
 
+/** Puts [text] on the system clipboard, then returns what to tell the user: [note] on success, the error otherwise. */
+// The desktop ClipEntry constructor that takes an AWT Transferable is the only way to put text there without the
+// deprecated ClipboardManager.
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun Clipboard.copyText(text: String, strings: Strings, note: () -> String): String = try {
+    setClipEntry(ClipEntry(StringSelection(text)))
+    note()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    // AWT throws if another program holds the system clipboard at that moment, which happens on Windows.
+    strings.copyFailed(e.toString())
+}
+
 /** A small name with its value below. */
 @Composable
 private fun Fact(name: String, value: String) {
@@ -156,6 +183,9 @@ private fun HeadersAndBody(headers: List<HttpHeader>, body: CapturedBody?) {
     val rendered by produceState<RenderedBody?>(null, headers, body, strings) {
         value = withContext(Dispatchers.Default) { strings.render(headers, body) }
     }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copyNote by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         SelectionContainer {
@@ -163,8 +193,23 @@ private fun HeadersAndBody(headers: List<HttpHeader>, body: CapturedBody?) {
                 item { SectionTitle(strings.headers(headers.size)) }
                 items(headers) { HeaderLine(it) }
                 item {
-                    SectionTitle(strings.body)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle(strings.body, Modifier.weight(1f))
+                        val original = rendered?.original
+                        if (original != null && body != null) {
+                            ToolButton(
+                                strings.copy,
+                                onClick = {
+                                    scope.launch {
+                                        copyNote = clipboard.copyText(original, strings) { strings.bodyCopyNote(body) }
+                                    }
+                                },
+                                icon = HostIcons.Copy,
+                            )
+                        }
+                    }
                 }
+                copyNote?.let { item { Note(it) } }
                 val current = rendered
                 if (current == null) {
                     item { Note(strings.loading) }
@@ -187,10 +232,11 @@ private fun Strings.render(headers: List<HttpHeader>, body: CapturedBody?): Rend
     val content = bodyContent(body, headers)
     val lines = if (content is BodyContent.Text) displayLines(content.text) else emptyList()
     val json = content is BodyContent.Text && content.kind == TextKind.Json
-    RenderedBody(bodyNotes(body, content, mimeType(headers)), lines, json)
+    val original = if (content is BodyContent.Text) originalText(body, headers) else null
+    RenderedBody(bodyNotes(body, content, mimeType(headers)), lines, json, original)
 } catch (e: Exception) {
     // Keep a body that cannot be decoded from bringing down the Host.
-    RenderedBody(listOf(bodyNotShown(e.toString())), emptyList(), json = false)
+    RenderedBody(listOf(bodyNotShown(e.toString())), emptyList(), json = false, original = null)
 }
 
 /** One line of a body. The lines are drawn separately but share one box, rounded at its [first] and [last] line. */
@@ -211,8 +257,8 @@ private fun CodeLine(line: String, json: Boolean, first: Boolean, last: Boolean)
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
+private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
 }
 
 @Composable

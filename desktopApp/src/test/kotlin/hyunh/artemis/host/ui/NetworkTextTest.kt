@@ -116,6 +116,18 @@ class NetworkTextTest {
     }
 
     @Test
+    fun `FR-NET-13 FR-NET-14 copying a body says whether all of it was copied`() {
+        assertEquals("Copied the body as received.", en.bodyCopyNote(captured(3)))
+        assertEquals(
+            "The body was truncated: copied only the first 3 B of 2.0 KB.",
+            en.bodyCopyNote(captured(3, totalSize = 2_048, truncated = true)),
+        )
+        val unknown = en.bodyCopyNote(captured(3, totalSize = HttpBody.UNKNOWN_SIZE, truncated = true))
+        assertTrue("3 B" in unknown && "unknown" in unknown, unknown)
+        assertContains(KoreanStrings.bodyCopyNote(captured(3, totalSize = 2_048, truncated = true)), "앞 3 B만 복사")
+    }
+
+    @Test
     fun `FR-NET-09 shows the total count too when filtered`() {
         assertEquals("3 requests", en.count(3, 3, filtered = false))
         assertEquals("1 / 3 requests", en.count(1, 3, filtered = true))
