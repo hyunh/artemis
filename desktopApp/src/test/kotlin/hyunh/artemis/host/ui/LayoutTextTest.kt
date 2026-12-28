@@ -55,6 +55,10 @@ class LayoutTextTest {
         ),
     )
 
+    /** The rows of all groups, from top to bottom. */
+    private fun rows(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null) =
+        properties(node, window, density, linked).values.flatten()
+
     private fun List<Property>.value(name: String) = single { it.name == name }.value
 
     private fun List<Property>.children(name: String) = single { it.name == name }.children.map { it.name to it.value }
@@ -63,7 +67,7 @@ class LayoutTextTest {
 
     @Test
     fun `FR-LAY-06 shows View attributes as names and values, with lengths in dp`() {
-        val properties = properties(button, "MainActivity", density = 3f)
+        val properties = rows(button, "MainActivity", density = 3f)
         assertEquals(
             listOf(
                 "name", "kind", "window", "x", "y", "width", "height", "bounds",
@@ -87,7 +91,7 @@ class LayoutTextTest {
 
     @Test
     fun `FR-LAY-06 padding, margin and bounds list their sides and expand to one row per side`() {
-        val properties = properties(button, "MainActivity", density = 3f)
+        val properties = rows(button, "MainActivity", density = 3f)
         assertEquals("8, 4, 8, 4", properties.value("padding"))
         assertEquals(listOf("left" to "8", "top" to "4", "right" to "8", "bottom" to "4"), properties.children("padding"))
         assertEquals("0, 2.7, 0, 2.7", properties.value("margin"))
@@ -97,7 +101,7 @@ class LayoutTextTest {
 
     @Test
     fun `FR-LAY-06 the length unit is shown on the attribute name, not on each value`() {
-        val properties = properties(button, "MainActivity", density = 3f)
+        val properties = rows(button, "MainActivity", density = 3f)
         val lengths = setOf("x", "y", "width", "height", "bounds", "padding", "margin")
         assertEquals(
             listOf("x (dp)", "y (dp)", "width (dp)", "height (dp)", "bounds (dp)", "padding (dp)", "margin (dp)"),
@@ -112,7 +116,7 @@ class LayoutTextTest {
     @Test
     fun `FR-LAY-06 missing attributes show as absent and lengths are in px when density is unknown`() {
         val bare = button.copy(view = button.view!!.copy(resourceId = null, margin = null, background = null))
-        val properties = properties(bare, "Main", density = 0f)
+        val properties = rows(bare, "Main", density = 0f)
         assertEquals("—", properties.value("id"))
         assertEquals("—", properties.value("background"))
         // A View whose layout params have no margins has no margin row.
@@ -121,12 +125,12 @@ class LayoutTextTest {
         assertEquals("x (px)", properties.label("x"))
         assertEquals("24, 12, 24, 12", properties.value("padding"))
         assertEquals("padding (px)", properties.label("padding"))
-        assertEquals("x (px)", properties(bare, "Main", Float.NaN).label("x"))
+        assertEquals("x (px)", rows(bare, "Main", Float.NaN).label("x"))
     }
 
     @Test
     fun `FR-LAY-08 shows semantics of Compose nodes`() {
-        val properties = properties(text, "Main", density = 2f)
+        val properties = rows(text, "Main", density = 2f)
         assertEquals("Compose", properties.value("kind"))
         assertEquals("Confirm, OK", properties.value("text"))
         assertEquals(listOf("[0]" to "Confirm", "[1]" to "OK"), properties.children("text"))
@@ -135,13 +139,30 @@ class LayoutTextTest {
         assertEquals("Button", properties.value("role"))
         assertEquals("true", properties.value("Disabled"))
         assertTrue(properties.none { it.name == "class" })
-        assertEquals("Hi", properties(text.copy(semantics = SemanticsAttributes(text = listOf("Hi"))), "Main", 2f).value("text"))
+        assertEquals("Hi", rows(text.copy(semantics = SemanticsAttributes(text = listOf("Hi"))), "Main", 2f).value("text"))
+    }
+
+    @Test
+    fun `FR-LAY-06 FR-LAY-08 attributes are grouped, leaving out groups the node has no attributes for`() {
+        val view = properties(button, "Main", density = 3f)
+        assertEquals(listOf(PropertyGroup.Element, PropertyGroup.Bounds, PropertyGroup.View), view.keys.toList())
+        assertEquals(listOf("name", "kind", "window"), view.getValue(PropertyGroup.Element).map { it.name })
+        assertEquals(listOf("x", "y", "width", "height", "bounds"), view.getValue(PropertyGroup.Bounds).map { it.name })
+        val compose = properties(text, "Main", density = 3f)
+        assertEquals(listOf(PropertyGroup.Element, PropertyGroup.Bounds, PropertyGroup.Semantics), compose.keys.toList())
+    }
+
+    @Test
+    fun `FR-LAY-06 only a solid color has a color sample`() {
+        assertEquals(0xFF6200EE.toInt(), solidColor("#FF6200EE"))
+        assertEquals(0, solidColor("#00000000"))
+        for (other in listOf("RippleDrawable", "—", "", "#FF6200E", "#GG6200EE", "#checkout")) assertEquals(null, solidColor(other), other)
     }
 
     @Test
     fun `NFR-REL-05 absurd coordinates are shown without overflow`() {
         val huge = button.copy(bounds = Rect(Int.MIN_VALUE, 0, Int.MAX_VALUE, 1))
-        assertEquals("4294967295", properties(huge, "Main", 0f).value("width"))
+        assertEquals("4294967295", rows(huge, "Main", 0f).value("width"))
     }
 
     @Test
@@ -182,14 +203,14 @@ class LayoutTextTest {
 
     @Test
     fun `FR-LAY-07 a Composable shows its call site, whether a library called it and the semantics of what it draws`() {
-        val properties = properties(greeting, "MainActivity", 2f, linked)
+        val properties = rows(greeting, "MainActivity", 2f, linked)
         assertEquals("Composable", properties.value("kind"))
         assertEquals("MainActivity.kt:42", properties.value("callSite"))
         assertEquals("false", properties.value("library"))
         assertEquals("Hi", properties.value("text"))
 
         val library = greeting.copy(composable = ComposableAttributes(file = null, library = true))
-        val bare = properties(library, "MainActivity", 2f)
+        val bare = rows(library, "MainActivity", 2f)
         assertEquals("—", bare.value("callSite"))
         assertEquals("true", bare.value("library"))
         assertTrue(bare.none { it.name == "text" })

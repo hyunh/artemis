@@ -222,6 +222,12 @@ object KoreanStrings :
     override val noCaptureSelected = "캡처한 뒤 트리나 스크린샷에서 노드를 고르면 속성을 여기에 보여줍니다."
     override val pickNode = "트리나 스크린샷에서 노드를 고르세요. 같은 곳을 다시 누르면 그 아래 겹친 노드로 넘어갑니다."
     override val selectionLost = "선택한 요소가 새 화면에 없습니다. 트리나 스크린샷에서 다시 고르세요."
+    override fun propertyGroup(group: PropertyGroup) = when (group) {
+        PropertyGroup.Element -> "요소"
+        PropertyGroup.Bounds -> "위치와 크기"
+        PropertyGroup.View -> "View"
+        PropertyGroup.Semantics -> "Semantics"
+    }
     override fun window(index: Int, title: String) = "창 $index · $title"
     override val noParent = "부모 없음"
     override fun captureSummary(time: String, windows: Int, nodes: Int) = "$time 캡처 · 창 ${windows}개 · 노드 ${nodes}개"

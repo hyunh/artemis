@@ -226,6 +226,12 @@ object EnglishStrings :
     override val noCaptureSelected = "After capturing, pick a node in the tree or screenshot to see its properties here."
     override val pickNode = "Pick a node in the tree or screenshot. Clicking the same spot again moves to the overlapping node underneath."
     override val selectionLost = "The selected element is not on the new screen. Pick again in the tree or screenshot."
+    override fun propertyGroup(group: PropertyGroup) = when (group) {
+        PropertyGroup.Element -> "Element"
+        PropertyGroup.Bounds -> "Position and size"
+        PropertyGroup.View -> "View"
+        PropertyGroup.Semantics -> "Semantics"
+    }
     override fun window(index: Int, title: String) = "Window $index · $title"
     override val noParent = "no parent"
 

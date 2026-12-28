@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -54,6 +57,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -454,11 +458,14 @@ private fun DrawScope.outline(rect: androidx.compose.ui.geometry.Rect, color: Co
 private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
 /** Width of the attribute name column in the property panel. */
-private val PROPERTY_NAME_WIDTH = 140.dp
+private val PROPERTY_NAME_WIDTH = 132.dp
+
+/** The least height of a property row, so rows with and without an arrow or a color sample are as tall. */
+private val PROPERTY_ROW_HEIGHT = 30.dp
 
 /**
- * The attributes of the selected node, one name and value per row. Rows such as padding expand to their sides; which
- * ones are expanded is kept while picking other nodes.
+ * The attributes of the selected node, one name and value per row, under a heading for each group. Rows such as padding
+ * expand to their sides; which ones are expanded is kept while picking other nodes.
  */
 @Composable
 private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modifier: Modifier) {
@@ -466,38 +473,50 @@ private fun Properties(view: LayoutView, selected: NodeRef?, lost: Boolean, modi
     val node = selected?.let(view.tree::node)
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     Box(modifier) {
+        val strings = LocalStrings.current
         if (node == null) {
-            val strings = LocalStrings.current
             DetailPlaceholder(if (lost) strings.selectionLost else strings.pickNode)
             return@Box
         }
         val window = snapshot.capture.windows.getOrNull(selected.window)?.title.orEmpty()
         val linked = view.linkedSemantics(selected.window, node)
-        val properties = remember(snapshot, node, window, linked) { properties(node, window, snapshot.capture.density, linked) }
+        val groups = remember(snapshot, node, window, linked) { properties(node, window, snapshot.capture.density, linked) }
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
-            PropertyTitle(nodeLabel(node, linked))
-            properties.forEach { property ->
-                val open = property.name in expanded
-                PropertyRow(
-                    property = property,
-                    depth = 0,
-                    expanded = open,
-                    onToggle = { expanded = if (open) expanded - property.name else expanded + property.name },
-                )
-                if (open) property.children.forEach { PropertyRow(it, depth = 1) }
+        Column(Modifier.fillMaxSize()) {
+            // Stays in place while the attributes scroll.
+            PropertyTitle(nodeLabel(node, linked), node.name.length)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
+                    groups.forEach { (group, properties) ->
+                        PropertyHeading(strings.propertyGroup(group))
+                        properties.forEachIndexed { index, property ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                            val open = property.name in expanded
+                            PropertyRow(
+                                property = property,
+                                expanded = open,
+                                onToggle = { expanded = if (open) expanded - property.name else expanded + property.name },
+                            )
+                            if (open) property.children.forEach { PropertyRow(it, child = true) }
+                        }
+                    }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
-/** The selected node's name above its attributes. */
+/** The selected node's [label] above its attributes, with what follows its name in a second color. */
 @Composable
-private fun PropertyTitle(text: String) {
+private fun PropertyTitle(label: String, nameLength: Int) {
+    val detail = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)
     SelectionContainer {
         Text(
-            text,
+            buildAnnotatedString {
+                append(label)
+                addStyle(detail, nameLength.coerceAtMost(label.length), label.length)
+            },
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleMedium,
             maxLines = 2,
@@ -507,28 +526,61 @@ private fun PropertyTitle(text: String) {
     HorizontalDivider()
 }
 
-/** One attribute: its name, and its value which can be selected and copied. A row with children toggles them on click. */
+/** The heading of a group of attributes. */
 @Composable
-private fun PropertyRow(property: Property, depth: Int, expanded: Boolean = false, onToggle: () -> Unit = {}) {
+private fun PropertyHeading(text: String) {
+    Box(
+        Modifier.fillMaxWidth().height(HEADER_HEIGHT).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * One attribute: its name, and its value which can be selected and copied. A row with children toggles them on click; a
+ * [child] is one of those, set in from the others.
+ */
+@Composable
+private fun PropertyRow(property: Property, child: Boolean = false, expanded: Boolean = false, onToggle: () -> Unit = {}) {
     val expandable = property.children.isNotEmpty()
-    val indent = 16.dp * depth
+    val colors = MaterialTheme.colorScheme
+    val indent = if (child) 12.dp else 0.dp
     Row(
         Modifier
             .fillMaxWidth()
             .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier)
-            .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+            .heightIn(min = if (child) 24.dp else PROPERTY_ROW_HEIGHT)
+            .padding(start = 16.dp + indent, end = 16.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.width(indent))
-        if (expandable) FoldArrow(expanded, Modifier.width(20.dp).height(17.dp)) else Spacer(Modifier.width(20.dp))
-        Text(
-            property.label,
-            Modifier.width(PROPERTY_NAME_WIDTH - indent).padding(end = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(Modifier.width(PROPERTY_NAME_WIDTH - indent).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                property.label,
+                Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            if (expandable) FoldArrow(expanded, Modifier.width(20.dp))
+        }
+        solidColor(property.value)?.let { argb ->
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .size(14.dp)
+                    .background(Color(argb), RoundedCornerShape(3.dp))
+                    .border(1.dp, colors.outline, RoundedCornerShape(3.dp)),
+            )
+        }
         // Only the value is selectable, so clicking a row with children still toggles it.
         SelectionContainer(Modifier.weight(1f)) {
-            Text(property.value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Text(
+                property.value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (property.value == ABSENT) null else FontWeight.Medium,
+                color = if (property.value == ABSENT) colors.onSurfaceVariant else colors.onSurface,
+            )
         }
     }
 }

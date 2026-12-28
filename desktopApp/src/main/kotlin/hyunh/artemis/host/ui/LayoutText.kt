@@ -5,7 +5,10 @@ import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.Insets
 import hyunh.artemis.core.LayoutNode
 import hyunh.artemis.core.NodeKind
+import hyunh.artemis.core.Rect
 import hyunh.artemis.core.SdkFeature
+import hyunh.artemis.core.SemanticsAttributes
+import hyunh.artemis.core.ViewAttributes
 import hyunh.artemis.core.Visibility
 import hyunh.artemis.host.layout.CaptureFailure
 import hyunh.artemis.host.layout.LayoutSnapshot
@@ -32,16 +35,27 @@ data class Property(
     val label: String get() = if (unit == null) name else "$name ($unit)"
 }
 
+/** The parts of the property panel, each under a heading of its own. */
+enum class PropertyGroup { Element, Bounds, View, Semantics }
+
 /**
- * The property panel content of a node, as attribute names and values in one flat list. Lengths are in dp when
- * [density] is usable, otherwise in px, with the unit on the row rather than on the value. A Composable also shows the semantics of the node [linked] to it, which is what
- * it draws.
+ * The property panel content of a node, as attribute names and values. A group without attributes is left out. Lengths
+ * are in dp when [density] is usable, otherwise in px, with the unit on the row rather than on the value. A Composable
+ * also shows the semantics of the node [linked] to it, which is what it draws.
  *
  * @param window the title of the window containing the node
  */
-fun properties(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null): List<Property> = buildList {
+fun properties(node: LayoutNode, window: String, density: Float, linked: LayoutNode? = null): Map<PropertyGroup, List<Property>> {
     val length = Length(density)
-    val bounds = node.bounds
+    return buildMap {
+        put(PropertyGroup.Element, elementProperties(node, window))
+        put(PropertyGroup.Bounds, boundsProperties(node.bounds, length))
+        node.view?.let { put(PropertyGroup.View, viewProperties(it, length)) }
+        (node.semantics ?: linked?.semantics)?.let { put(PropertyGroup.Semantics, semanticsProperties(it)) }
+    }
+}
+
+private fun elementProperties(node: LayoutNode, window: String): List<Property> = buildList {
     add(Property("name", node.name))
     add(
         Property(
@@ -58,43 +72,52 @@ fun properties(node: LayoutNode, window: String, density: Float, linked: LayoutN
         add(Property("callSite", callSite(composable)))
         add(Property("library", composable.library.toString()))
     }
+}
+
+private fun boundsProperties(bounds: Rect, length: Length): List<Property> = buildList {
     add(length.row("x", bounds.left.toLong()))
     add(length.row("y", bounds.top.toLong()))
     // Subtract as Long so absurd coordinates from the SDK cannot overflow.
     add(length.row("width", bounds.right.toLong() - bounds.left))
     add(length.row("height", bounds.bottom.toLong() - bounds.top))
     add(length.sides("bounds", bounds.left, bounds.top, bounds.right, bounds.bottom))
-    node.view?.let { view ->
-        add(Property("class", view.className))
-        add(Property("id", view.resourceId ?: ABSENT))
-        add(length.sides("padding", view.padding))
-        // A View whose layout params have no margins has no margin row at all.
-        view.margin?.let { add(length.sides("margin", it)) }
-        add(Property("visibility", view.visibility.label))
-        add(Property("alpha", view.alpha.toString()))
-        add(Property("background", view.background ?: ABSENT))
-    }
-    (node.semantics ?: linked?.semantics)?.let { semantics ->
-        add(
-            when (semantics.text.size) {
-                0 -> Property("text", ABSENT)
-                1 -> Property("text", semantics.text.single())
-                else -> Property(
-                    "text",
-                    semantics.text.joinToString(", "),
-                    semantics.text.mapIndexed { index, text -> Property("[$index]", text) },
-                )
-            },
-        )
-        add(Property("contentDescription", semantics.contentDescription ?: ABSENT))
-        add(Property("testTag", semantics.testTag ?: ABSENT))
-        add(Property("role", semantics.role ?: ABSENT))
-        semantics.properties.forEach { (name, value) -> add(Property(name, value)) }
-    }
 }
 
+private fun viewProperties(view: ViewAttributes, length: Length): List<Property> = buildList {
+    add(Property("class", view.className))
+    add(Property("id", view.resourceId ?: ABSENT))
+    add(length.sides("padding", view.padding))
+    // A View whose layout params have no margins has no margin row at all.
+    view.margin?.let { add(length.sides("margin", it)) }
+    add(Property("visibility", view.visibility.label))
+    add(Property("alpha", view.alpha.toString()))
+    add(Property("background", view.background ?: ABSENT))
+}
+
+private fun semanticsProperties(semantics: SemanticsAttributes): List<Property> = buildList {
+    add(
+        when (semantics.text.size) {
+            0 -> Property("text", ABSENT)
+            1 -> Property("text", semantics.text.single())
+            else -> Property(
+                "text",
+                semantics.text.joinToString(", "),
+                semantics.text.mapIndexed { index, text -> Property("[$index]", text) },
+            )
+        },
+    )
+    add(Property("contentDescription", semantics.contentDescription ?: ABSENT))
+    add(Property("testTag", semantics.testTag ?: ABSENT))
+    add(Property("role", semantics.role ?: ABSENT))
+    semantics.properties.forEach { (name, value) -> add(Property(name, value)) }
+}
+
+/** The ARGB value of a solid color written as `#AARRGGBB`, or `null` for anything else, such as a Drawable's name. */
+fun solidColor(value: String): Int? =
+    value.takeIf { it.length == 9 && it[0] == '#' }?.drop(1)?.toUIntOrNull(16)?.toInt()
+
 /** The value of an absent attribute. */
-private const val ABSENT = "—"
+const val ABSENT = "—"
 
 /**
  * The name shown in a tree row. Views append the resource id; Compose nodes append the testTag or text, and so do

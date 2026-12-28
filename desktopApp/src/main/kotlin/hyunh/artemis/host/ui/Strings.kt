@@ -129,6 +129,9 @@ interface Strings : DatabaseStrings, PreferencesStrings {
     val noCaptureSelected: String
     val pickNode: String
     val selectionLost: String
+
+    /** The heading of a group of attributes. The attribute names themselves are the same in every language. */
+    fun propertyGroup(group: PropertyGroup): String
     fun window(index: Int, title: String): String
     val noParent: String
     fun captureSummary(time: String, windows: Int, nodes: Int): String
