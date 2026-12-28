@@ -76,6 +76,8 @@ sealed interface Message {
      * @property frame Marker of the screen state this capture saw. The Host passes it back as
      *   [LiveOptions.afterFrame]. 0 if the SDK does not support auto-refresh
      * @property composition Whether [WindowCapture.composables] were read, and why not
+     * @property settings The device settings the screen was drawn with. `null` from an SDK without
+     *   [SdkFeature.DeviceSettings], or if they could not be read
      */
     data class LayoutCapture(
         val requestId: Long,
@@ -85,6 +87,7 @@ sealed interface Message {
         val notes: List<String> = emptyList(),
         val frame: Long = 0,
         val composition: CompositionStatus = CompositionStatus.Unspecified,
+        val settings: DeviceSettings? = null,
     ) : Message
 
     /** SDK → Host. When the capture failed. */

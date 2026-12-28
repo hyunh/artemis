@@ -500,6 +500,7 @@ class LayoutStore(
                     restart,
                     app?.takeUnless { it.supports(SdkFeature.CompositionTree) }?.sdkVersion,
                 ),
+                settingsReport(snapshot, app),
             )
         }
     }
@@ -525,4 +526,15 @@ class LayoutStore(
          */
         val DEFAULT_RESTART_TIMEOUT: Duration = 20.seconds
     }
+}
+
+/**
+ * What to show about the device settings [snapshot] was captured with: the settings, or that the connected [app]'s SDK
+ * is too old to send them. `null` shows nothing, such as for a capture without settings while no app is connected.
+ */
+internal fun settingsReport(snapshot: LayoutSnapshot?, app: AppInfo?): SettingsReport? {
+    if (snapshot == null) return null
+    snapshot.capture.settings?.let { return SettingsReport.Captured(it) }
+    val sdk = app?.takeUnless { it.supports(SdkFeature.DeviceSettings) } ?: return null
+    return SettingsReport.NeedsNewerSdk(SdkFeature.DeviceSettings.since, sdk.sdkVersion)
 }

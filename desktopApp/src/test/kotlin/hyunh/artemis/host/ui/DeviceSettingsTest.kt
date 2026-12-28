@@ -2,8 +2,8 @@ package hyunh.artemis.host.ui
 
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.use
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.Insets
-import hyunh.artemis.host.layout.DeviceSettings
 import hyunh.artemis.host.layout.SettingsReport
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +61,8 @@ class DeviceSettingsTest {
     @Test
     fun `FR-LAY-12 a setting the Android version lacks shows as absent`() {
         assertEquals(ABSENT, untouched.copy(boldText = null).setting("boldText").value)
+        val bars = untouched.copy(statusBar = null, navigationBar = null, cutout = null)
+        for (name in listOf("statusBar (dp)", "navigationBar (dp)", "cutout (dp)")) assertEquals(ABSENT, bars.setting(name).value, name)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package hyunh.artemis.core
 
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -224,3 +225,43 @@ data class SemanticsAttributes(
     val role: String? = null,
     val properties: List<Pair<String, String>> = emptyList(),
 )
+
+/**
+ * The device settings a captured screen was drawn with. There is one set for a capture, whatever its windows and nodes.
+ *
+ * @property fontScale the text size the user set, 1 being the default
+ * @property boldText `null` when the Android version has no such setting
+ * @property widthPx the app window's width in pixels
+ * @property widthDp the screen width the app's resources see, in dp
+ * @property smallestWidthDp the smaller of the screen's width and height the app's resources see, in dp
+ * @property defaultDensityDpi the density the device ships with, or `null` if unknown
+ * @property locale the app's first locale as a language tag, such as `en-US`
+ * @property statusBar where the status bar covers the window, in pixels, or `null` if unknown
+ */
+data class DeviceSettings(
+    val fontScale: Float,
+    val boldText: Boolean?,
+    val widthPx: Int,
+    val heightPx: Int,
+    val widthDp: Int,
+    val heightDp: Int,
+    val smallestWidthDp: Int,
+    val densityDpi: Int,
+    val defaultDensityDpi: Int?,
+    val darkMode: Boolean,
+    val locale: String,
+    val rtl: Boolean,
+    val statusBar: Insets?,
+    val navigationBar: Insets?,
+    val cutout: Insets?,
+) {
+    val density: Float get() = densityDpi / 160f
+
+    val landscape: Boolean get() = widthPx > heightPx
+
+    /** Whether the user made text larger or smaller. */
+    val fontScaled: Boolean get() = abs(fontScale - 1f) > 0.001f
+
+    /** Whether the user made everything on the display larger or smaller. */
+    val displayScaled: Boolean get() = defaultDensityDpi != null && defaultDensityDpi != densityDpi
+}

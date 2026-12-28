@@ -1,6 +1,7 @@
 package hyunh.artemis.sdk.internal.layout
 
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.LayoutCaptureTimeouts
 import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
@@ -82,6 +83,7 @@ internal class CapturedLayout(
     val windows: List<WindowCapture>,
     val notes: List<String> = emptyList(),
     val composition: CompositionStatus = CompositionStatus.Off,
+    val settings: DeviceSettings? = null,
 )
 
 /** A failure whose reason can be shown in the Host as is. */
@@ -223,7 +225,7 @@ internal class LayoutRequests(
         if (layout == null) {
             Message.LayoutCaptureFailed(requestId, "The capture did not finish within ${timeout.inWholeSeconds} seconds")
         } else {
-            Message.LayoutCapture(requestId, capturedAt, layout.density, layout.windows, layout.notes, frame, layout.composition)
+            Message.LayoutCapture(requestId, capturedAt, layout.density, layout.windows, layout.notes, frame, layout.composition, layout.settings)
         }
     } catch (e: CancellationException) {
         // If cancelled because the session ended, just end. If it leaked out of the capture (a timeout, etc.), reply with a

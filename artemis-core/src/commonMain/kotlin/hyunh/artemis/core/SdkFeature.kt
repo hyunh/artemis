@@ -15,6 +15,7 @@ enum class SdkFeature(val wireName: String, val since: String) {
     CompositionTree("layout.composition_tree", FIRST_RELEASE),
     Database("storage.database", FIRST_RELEASE),
     Preferences("storage.preferences", FIRST_RELEASE),
+    DeviceSettings("layout.device_settings", "1.0.0-alpha04"),
     ;
 
     companion object {

@@ -7,6 +7,7 @@ import hyunh.artemis.core.SdkFeature
 import hyunh.artemis.core.supports
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** A Host works with SDKs of its own release or older. These tests hold it to that for published SDKs. */
@@ -42,6 +43,15 @@ class SdkCompatibilityTest {
         SdkFeature.entries.filter { it.since == "1.0.0-alpha01" }.forEach {
             assertTrue(it.wireName in hello.appInfo.features, "$it")
             assertTrue(hello.appInfo.supports(it), "$it")
+        }
+    }
+
+    @Test
+    fun `NFR-COMPAT-04 FR-LAY-12 SDKs before 1_0_0-alpha04 lack device settings and their captures carry none`() {
+        published.forEach { (release, messages) ->
+            val hello = messages.values.filterIsInstance<Message.AppHello>().single()
+            assertFalse(hello.appInfo.supports(SdkFeature.DeviceSettings), release)
+            messages.values.filterIsInstance<Message.LayoutCapture>().forEach { assertEquals(null, it.settings, release) }
         }
     }
 

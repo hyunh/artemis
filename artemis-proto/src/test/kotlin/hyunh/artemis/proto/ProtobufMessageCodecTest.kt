@@ -5,6 +5,7 @@ import hyunh.artemis.core.AppSession
 import hyunh.artemis.core.ComposableAttributes
 import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.DatabaseMessage
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.PreferencesMessage
 import hyunh.artemis.core.ArtemisProtocol
 import hyunh.artemis.core.HostSession
@@ -270,6 +271,59 @@ class ProtobufMessageCodecTest {
         hostSide.close()
         assertEquals(SessionEnd.Closed, appEnd.await())
         hostEnd.await()
+    }
+
+    private val settings = DeviceSettings(
+        fontScale = 1.3f,
+        boldText = false,
+        widthPx = 1080,
+        heightPx = 2340,
+        widthDp = 384,
+        heightDp = 832,
+        smallestWidthDp = 384,
+        densityDpi = 450,
+        defaultDensityDpi = 420,
+        darkMode = true,
+        locale = "ko-KR",
+        rtl = false,
+        statusBar = Insets(0, 110, 0, 0),
+        navigationBar = Insets(0, 0, 0, 63),
+        cutout = Insets.ZERO,
+    )
+
+    @Test
+    fun `FR-LAY-12 device settings stay the same after a round trip, unknown ones staying absent`() {
+        val capture = Message.LayoutCapture(1, 0, 2.8125f, emptyList(), settings = settings)
+        assertEquals(capture, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(capture)))
+        // Bold text off and a zero cutout are values, not absent ones.
+        val decoded = ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(capture)) as Message.LayoutCapture
+        assertEquals(false, decoded.settings?.boldText)
+        assertEquals(Insets.ZERO, decoded.settings?.cutout)
+
+        val unknown = settings.copy(boldText = null, defaultDensityDpi = null, statusBar = null, navigationBar = null, cutout = null)
+        val bare = capture.copy(settings = unknown)
+        assertEquals(bare, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(bare)))
+        val none = capture.copy(settings = null)
+        assertEquals(none, ProtobufMessageCodec.decode(ProtobufMessageCodec.encode(none)))
+    }
+
+    @Test
+    fun `FR-LAY-12 device settings field numbers do not change`() {
+        // LayoutCapture.settings is field 8, holding font_scale (1, fixed32 1.5 = 0x3fc00000), bold_text (2) and cutout
+        // (15) with top (2). Unset and zero values are not written.
+        val only = DeviceSettings(1.5f, true, 0, 0, 0, 0, 0, 0, null, false, "", false, null, null, Insets(0, 1, 0, 0))
+        val bytes = ProtobufMessageCodec.encode(Message.LayoutCapture(0, 0, 0f, emptyList(), settings = only)).toHex()
+        assertTrue(bytes.endsWith("420b0d0000c03f10017a021001"), bytes)
+        // The other fields, each holding 1 or "x": width_px (3) to rtl (12), then status_bar (13) and navigation_bar (14).
+        val all = DeviceSettings(0f, null, 1, 1, 1, 1, 1, 1, 1, true, "x", true, Insets(1, 0, 0, 0), Insets(1, 0, 0, 0), null)
+        val fields = ProtobufMessageCodec.encode(Message.LayoutCapture(0, 0, 0f, emptyList(), settings = all)).toHex()
+        assertTrue(fields.endsWith("18012001280130013801400148015001 5a0178 6001 6a020801 72020801".replace(" ", "")), fields)
+    }
+
+    @Test
+    fun `FR-LAY-12 a capture from an older SDK has no device settings`() {
+        val oldCapture = envelope { layoutCapture = layoutCapture { requestId = 1 } }.toByteArray()
+        assertEquals(null, (ProtobufMessageCodec.decode(oldCapture) as Message.LayoutCapture).settings)
     }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }

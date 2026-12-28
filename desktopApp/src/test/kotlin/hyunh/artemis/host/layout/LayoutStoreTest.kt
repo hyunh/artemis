@@ -2,6 +2,7 @@ package hyunh.artemis.host.layout
 
 import androidx.compose.ui.graphics.ImageBitmap
 import hyunh.artemis.core.AppInfo
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
@@ -532,5 +533,48 @@ class LayoutStoreTest {
         runCurrent()
         assertNull(store.state.value.composition.olderSdk)
         assertEquals(2, recordingSent.size, "told on connecting and on turning it on")
+    }
+
+    private val settings = DeviceSettings(1.3f, true, 1080, 2400, 411, 914, 411, 420, 420, false, "en-US", false, null, null, null)
+
+    @Test
+    fun `FR-LAY-12 the device settings of the last capture are shown, and none before a capture`() = runTest {
+        val newer = app.copy(features = SdkFeature.allWireNames)
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter, restartTimeout = 10.seconds)
+        backgroundScope.launch { store.run() }
+        store.onSessionStarted(phone, newer, requests)
+        runCurrent()
+        assertNull(store.state.value.settings)
+
+        store.capture()
+        runCurrent()
+        store.onMessage(capture(store.requestedId(), window("Main", SCREEN, view(1, 0, SCREEN))).copy(settings = settings))
+        runCurrent()
+        assertEquals(SettingsReport.Captured(settings), store.state.value.settings)
+
+        // An SDK that has the feature but could not read them shows nothing about them.
+        store.capture()
+        runCurrent()
+        store.onMessage(capture(store.requestedId(), window("Main", SCREEN, view(1, 0, SCREEN))))
+        runCurrent()
+        assertNull(store.state.value.settings)
+    }
+
+    @Test
+    fun `FR-LAY-12 NFR-COMPAT-04 a capture from an SDK without device settings says which SDK sends them`() = runTest {
+        val store = LayoutStore(timeout = 5.seconds, decoder = decoder, restarter = restarter, restartTimeout = 10.seconds)
+        backgroundScope.launch { store.run() }
+        val older = app.copy(sdkVersion = "1.0.0-alpha02", features = SdkFeature.allWireNames - SdkFeature.DeviceSettings.wireName)
+        store.onSessionStarted(phone, older, requests)
+        store.capture()
+        runCurrent()
+        store.onMessage(capture(store.requestedId(), window("Main", SCREEN, view(1, 0, SCREEN))))
+        runCurrent()
+        assertEquals(SettingsReport.NeedsNewerSdk("1.0.0-alpha04", "1.0.0-alpha02"), store.state.value.settings)
+
+        // Once the app is gone, the capture stays but there is no SDK to tell about.
+        store.onSessionEnded()
+        runCurrent()
+        assertNull(store.state.value.settings)
     }
 }

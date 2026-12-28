@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.Rect
 import hyunh.artemis.core.Screenshot
 import hyunh.artemis.core.WindowCapture
@@ -155,7 +156,7 @@ internal class AndroidLayoutCapturer(
             composableBudget.note()?.let { "Too many Composable nodes: cut at ${MAX_COMPOSABLES}. The remaining Composables are left out" },
             composableFailure?.let { "Could not build the Composition tree: ${it::class.java.simpleName} ${it.message.orEmpty()}".trim().clipped(200) },
         )
-        return CapturedLayout(pass.density, windows, notes, compositions.status)
+        return CapturedLayout(pass.density, windows, notes, compositions.status, pass.settings)
     }
 
     /** How this capture takes screenshots. */
@@ -236,7 +237,7 @@ internal class AndroidLayoutCapturer(
         budget.note()?.let(notes::add)
         if (roots.indices.any { roots[it].drawingTime != drawnAt[it] }) notes += REDRAWN_NOTE
         val density = roots.firstOrNull()?.resources?.displayMetrics?.density ?: Resources.getSystem().displayMetrics.density
-        return MainPass(windows, density, notes.toList(), compositions)
+        return MainPass(windows, density, notes.toList(), compositions, settingsOf(trees.map { it.first }))
     }
 
     /** Runs on the main thread. Never throws: the rest of the capture is sent even if the Composition tree fails. */
@@ -440,7 +441,26 @@ internal class AndroidLayoutCapturer(
 
     private fun Long.ms(): String = "%.1f".format(this / 1_000_000.0)
 
-    private class MainPass(val windows: List<PendingWindow>, val density: Float, val notes: List<String>, val compositions: CompositionPass)
+    private class MainPass(
+        val windows: List<PendingWindow>,
+        val density: Float,
+        val notes: List<String>,
+        val compositions: CompositionPass,
+        val settings: DeviceSettings?,
+    )
+
+    /**
+     * The settings of the bottom activity window, which is what the screen is mostly drawn by, or of the bottom window if
+     * no window is an activity's. `null` if they cannot be read; the capture goes on without them.
+     */
+    private fun settingsOf(roots: List<View>): DeviceSettings? = try {
+        val root = roots.firstOrNull { activityOf(it)?.window?.decorView === it } ?: roots.firstOrNull()
+        root?.let { readDeviceSettings(it, activityOf(it)?.resources ?: it.resources) }
+    } catch (t: Throwable) {
+        // Also a missing field or method on some device's framework, which is an Error rather than an Exception.
+        log.warn("Could not read the device settings", t)
+        null
+    }
 
     /** Main thread time: total across slices, the longest slice, and the slice count. */
     private class MainTime(val totalNanos: Long, val longestNanos: Long, val slices: Int)

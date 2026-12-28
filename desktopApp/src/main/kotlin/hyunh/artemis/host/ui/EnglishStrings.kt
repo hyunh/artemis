@@ -289,6 +289,7 @@ object EnglishStrings :
             SdkFeature.CompositionTree -> "The Composition tree"
             SdkFeature.Database -> "Reading databases"
             SdkFeature.Preferences -> "Reading preferences"
+            SdkFeature.DeviceSettings -> "Device settings"
         }
         return ProblemMessage(
             "$name needs Artemis SDK ${feature.since} or later. The app has SDK $sdkVersion.",

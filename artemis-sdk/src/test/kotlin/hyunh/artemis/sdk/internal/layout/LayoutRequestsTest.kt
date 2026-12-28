@@ -1,6 +1,7 @@
 package hyunh.artemis.sdk.internal.layout
 
 import hyunh.artemis.core.CompositionStatus
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.LiveOptions
 import hyunh.artemis.core.Message
 import hyunh.artemis.core.Rect
@@ -35,6 +36,18 @@ class LayoutRequestsTest {
         requests.submit(Message.LayoutCaptureRequest(7))
 
         assertEquals(Message.LayoutCapture(7, 1234L, 2.75f, listOf(window), listOf("note"), composition = CompositionStatus.Off), sent.receive())
+        worker.cancelAndJoin()
+    }
+
+    @Test
+    fun `FR-LAY-12 the device settings read with the screen go out with the capture`() = runIsolated {
+        val settings = DeviceSettings(1.3f, null, 1080, 2340, 384, 832, 384, 450, 420, true, "ko-KR", false, null, null, null)
+        val requests = LayoutRequests({ CapturedLayout(2.8125f, listOf(window), settings = settings) }, sink, log)
+        val worker = launch { requests.run() }
+
+        requests.submit(Message.LayoutCaptureRequest(7))
+
+        assertEquals(settings, assertIs<Message.LayoutCapture>(sent.receive()).settings)
         worker.cancelAndJoin()
     }
 

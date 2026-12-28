@@ -149,4 +149,18 @@ class LayoutValuesTest {
         assertEquals(2, budget.used)
         assertTrue(budget.note()!!.contains("cut at 2"))
     }
+
+    @Test
+    fun `FR-LAY-12 dark mode is read from the night bits of the UI mode`() {
+        assertTrue(isNightMode(0x21)) // UI_MODE_TYPE_NORMAL | UI_MODE_NIGHT_YES
+        assertFalse(isNightMode(0x11)) // UI_MODE_NIGHT_NO
+        assertFalse(isNightMode(0x01)) // UI_MODE_NIGHT_UNDEFINED
+    }
+
+    @Test
+    fun `FR-LAY-12 bold text is on when the font weight is raised and off when it is undefined`() {
+        assertTrue(boldTextOf(300))
+        assertFalse(boldTextOf(0))
+        assertFalse(boldTextOf(Int.MAX_VALUE))
+    }
 }

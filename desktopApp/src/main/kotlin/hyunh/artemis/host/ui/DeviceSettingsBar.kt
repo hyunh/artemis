@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import hyunh.artemis.host.layout.DeviceSettings
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.host.layout.SettingsReport
 
 /** The least width of a column of settings. */

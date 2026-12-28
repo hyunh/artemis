@@ -283,6 +283,7 @@ object KoreanStrings :
             SdkFeature.CompositionTree -> "Composition 트리"
             SdkFeature.Database -> "데이터베이스 읽기"
             SdkFeature.Preferences -> "Preferences 읽기"
+            SdkFeature.DeviceSettings -> "기기 설정"
         }
         return ProblemMessage(
             "$name 기능에는 Artemis SDK ${feature.since} 이상이 필요합니다. 앱의 SDK는 ${sdkVersion}입니다.",

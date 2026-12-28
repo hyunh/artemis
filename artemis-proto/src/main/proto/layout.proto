@@ -47,6 +47,34 @@ message LayoutCapture {
   uint64 frame = 6;
   // Whether this capture carries the Composition tree (WindowCapture.composables), and why not.
   CompositionStatus composition = 7;
+  // The device settings the screen was drawn with. Unset from SDKs before 1.0.0-alpha04, or if they could not be read.
+  DeviceSettings settings = 8;
+}
+
+// Settings of the device and the app that shape how the screen is drawn.
+message DeviceSettings {
+  // The text size the user set; 1 is the default.
+  float font_scale = 1;
+  // Unset below Android 12, which has no bold text setting.
+  optional bool bold_text = 2;
+  // The app window's size in pixels.
+  int32 width_px = 3;
+  int32 height_px = 4;
+  // The screen size the app's resources see, in dp.
+  int32 width_dp = 5;
+  int32 height_dp = 6;
+  int32 smallest_width_dp = 7;
+  int32 density_dpi = 8;
+  // The density the device ships with. 0 if unknown.
+  int32 default_density_dpi = 9;
+  bool dark_mode = 10;
+  // The app's first locale as a language tag, such as "en-US".
+  string locale = 11;
+  bool rtl = 12;
+  // Where each covers the window, in pixels. Unset if unknown.
+  Insets status_bar = 13;
+  Insets navigation_bar = 14;
+  Insets cutout = 15;
 }
 
 // Whether a capture carries the Composition tree. Compose only records a screen's composition if recording was on

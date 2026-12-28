@@ -29,6 +29,18 @@ internal fun visibilityOf(value: Int): Visibility = when (value) {
 private const val VIEW_INVISIBLE = 4
 private const val VIEW_GONE = 8
 
+/** `Configuration.uiMode` says night mode is on. */
+internal fun isNightMode(uiMode: Int): Boolean = uiMode and UI_MODE_NIGHT_MASK == UI_MODE_NIGHT_YES
+
+private const val UI_MODE_NIGHT_MASK = 0x30
+private const val UI_MODE_NIGHT_YES = 0x20
+
+/**
+ * `Configuration.fontWeightAdjustment` (API 31) is raised by the bold text setting. It is `Int.MAX_VALUE` when
+ * undefined.
+ */
+internal fun boldTextOf(fontWeightAdjustment: Int): Boolean = fontWeightAdjustment != Int.MAX_VALUE && fontWeightAdjustment > 0
+
 /** The class name without its package. Nested classes stay as `Outer$Inner`. */
 internal fun simpleName(className: String): String = className.substringAfterLast('.')
 

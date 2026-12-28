@@ -1,7 +1,7 @@
 package hyunh.artemis.host.ui
 
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.Insets
-import hyunh.artemis.host.layout.DeviceSettings
 
 /** The groups of device settings, each under a heading of its own. */
 enum class SettingGroup { Text, Screen, Display, Appearance, SystemBars }
@@ -46,8 +46,12 @@ fun settings(of: DeviceSettings): Map<SettingGroup, List<Setting>> = with(of) {
 private fun literal(name: String, value: Boolean?) =
     if (value == null) Setting(name, ABSENT, ValueType.Absent) else Setting(name, "$value", ValueType.Literal)
 
-/** The sides a system bar or cutout takes up, like "top 48". It moves to another side when the device is turned. */
-private fun bar(name: String, insets: Insets, density: Float): Setting {
+/**
+ * The sides a system bar or cutout takes up, like "top 48". It moves to another side when the device is turned. Absent
+ * when the Android version does not tell.
+ */
+private fun bar(name: String, insets: Insets?, density: Float): Setting {
+    if (insets == null) return Setting(name, ABSENT, ValueType.Absent)
     val sides = listOf("left" to insets.left, "top" to insets.top, "right" to insets.right, "bottom" to insets.bottom)
         .filter { (_, px) -> px != 0 }
         .joinToString(", ") { (side, px) -> "$side ${dpText(px / density)}" }

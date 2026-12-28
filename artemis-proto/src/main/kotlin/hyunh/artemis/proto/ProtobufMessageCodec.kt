@@ -4,6 +4,7 @@ import hyunh.artemis.core.AppInfo
 import hyunh.artemis.core.ComposableAttributes
 import hyunh.artemis.core.CompositionStatus
 import hyunh.artemis.core.DatabaseMessage
+import hyunh.artemis.core.DeviceSettings
 import hyunh.artemis.core.HttpBody
 import hyunh.artemis.core.HttpHeader
 import hyunh.artemis.core.Insets
@@ -78,6 +79,7 @@ object ProtobufMessageCodec : MessageCodec {
                 notes += message.notes
                 frame = message.frame
                 composition = message.composition.toProto()
+                message.settings?.let { settings = it.toProto() }
             }
         }
         is Message.LayoutCaptureFailed -> envelope {
@@ -150,6 +152,7 @@ object ProtobufMessageCodec : MessageCodec {
                     notes = notesList,
                     frame = frame,
                     composition = composition.toDomain(),
+                    settings = if (hasSettings()) settings.toDomain() else null,
                 )
             }
             Envelope.PayloadCase.LAYOUT_CAPTURE_FAILED -> with(envelope.layoutCaptureFailed) {
@@ -346,4 +349,41 @@ object ProtobufMessageCodec : MessageCodec {
     private fun Insets.toProto() = insets { left = this@toProto.left; top = this@toProto.top; right = this@toProto.right; bottom = this@toProto.bottom }
 
     private fun hyunh.artemis.proto.Insets.toDomain() = Insets(left, top, right, bottom)
+
+    private fun DeviceSettings.toProto() = deviceSettings {
+        val from = this@toProto
+        fontScale = from.fontScale
+        from.boldText?.let { boldText = it }
+        widthPx = from.widthPx
+        heightPx = from.heightPx
+        widthDp = from.widthDp
+        heightDp = from.heightDp
+        smallestWidthDp = from.smallestWidthDp
+        densityDpi = from.densityDpi
+        defaultDensityDpi = from.defaultDensityDpi ?: 0
+        darkMode = from.darkMode
+        locale = from.locale
+        rtl = from.rtl
+        from.statusBar?.let { statusBar = it.toProto() }
+        from.navigationBar?.let { navigationBar = it.toProto() }
+        from.cutout?.let { cutout = it.toProto() }
+    }
+
+    private fun hyunh.artemis.proto.DeviceSettings.toDomain() = DeviceSettings(
+        fontScale = fontScale,
+        boldText = if (hasBoldText()) boldText else null,
+        widthPx = widthPx,
+        heightPx = heightPx,
+        widthDp = widthDp,
+        heightDp = heightDp,
+        smallestWidthDp = smallestWidthDp,
+        densityDpi = densityDpi,
+        defaultDensityDpi = defaultDensityDpi.takeIf { it > 0 },
+        darkMode = darkMode,
+        locale = locale,
+        rtl = rtl,
+        statusBar = if (hasStatusBar()) statusBar.toDomain() else null,
+        navigationBar = if (hasNavigationBar()) navigationBar.toDomain() else null,
+        cutout = if (hasCutout()) cutout.toDomain() else null,
+    )
 }
