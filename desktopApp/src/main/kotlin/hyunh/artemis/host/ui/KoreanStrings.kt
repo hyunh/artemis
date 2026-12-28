@@ -230,6 +230,20 @@ object KoreanStrings :
     }
     override fun window(index: Int, title: String) = "창 $index · $title"
     override val noParent = "부모 없음"
+    override val deviceSettings = "기기 설정"
+    override fun settingGroup(group: SettingGroup) = when (group) {
+        SettingGroup.Text -> "글자"
+        SettingGroup.Screen -> "화면 크기"
+        SettingGroup.Display -> "표시 크기"
+        SettingGroup.Appearance -> "테마와 언어"
+        SettingGroup.SystemBars -> "시스템 영역"
+    }
+    override fun fontScale(scale: String) = "글자 ${scale}x"
+    override val boldText = "굵은 글꼴"
+    override fun darkMode(on: Boolean) = if (on) "어둡게" else "밝게"
+    override fun defaultValue(value: String) = "기본 $value"
+    override fun deviceSettingsNeedSdk(since: String, sdkVersion: String) =
+        "앱에 Artemis SDK $since 이상이 필요합니다. 지금은 ${sdkVersion}입니다."
     override fun captureSummary(time: String, windows: Int, nodes: Int) = "$time 캡처 · 창 ${windows}개 · 노드 ${nodes}개"
 
     override fun outlined(window: OutlinedWindow) = if (window.undecodable) {

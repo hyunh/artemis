@@ -234,6 +234,20 @@ object EnglishStrings :
     }
     override fun window(index: Int, title: String) = "Window $index · $title"
     override val noParent = "no parent"
+    override val deviceSettings = "Device settings"
+    override fun settingGroup(group: SettingGroup) = when (group) {
+        SettingGroup.Text -> "Text"
+        SettingGroup.Screen -> "Screen size"
+        SettingGroup.Display -> "Display size"
+        SettingGroup.Appearance -> "Theme and language"
+        SettingGroup.SystemBars -> "System bars"
+    }
+    override fun fontScale(scale: String) = "Text ${scale}x"
+    override val boldText = "Bold text"
+    override fun darkMode(on: Boolean) = if (on) "Dark" else "Light"
+    override fun defaultValue(value: String) = "default $value"
+    override fun deviceSettingsNeedSdk(since: String, sdkVersion: String) =
+        "Requires Artemis SDK $since or later. The app has SDK $sdkVersion."
 
     override fun captureSummary(time: String, windows: Int, nodes: Int) =
         "Captured at $time · $windows ${if (windows == 1) "window" else "windows"} · $nodes ${if (nodes == 1) "node" else "nodes"}"

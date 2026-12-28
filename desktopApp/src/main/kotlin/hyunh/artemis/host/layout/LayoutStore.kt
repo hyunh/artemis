@@ -70,12 +70,17 @@ class LayoutSnapshot(
 /** A window drawn as an outline only: it has no screenshot, or its screenshot could not be decoded ([undecodable]). */
 data class OutlinedWindow(val title: String, val undecodable: Boolean)
 
-/** The state of the layout screen. */
+/**
+ * The state of the layout screen.
+ *
+ * @property settings the device settings [snapshot] was captured with, or `null` to show nothing about them
+ */
 data class LayoutState(
     val status: CaptureStatus = CaptureStatus.Idle,
     val snapshot: LayoutSnapshot? = null,
     val autoRefresh: AutoRefreshState = AutoRefreshState(),
     val composition: CompositionState = CompositionState(),
+    val settings: SettingsReport? = null,
 )
 
 /**

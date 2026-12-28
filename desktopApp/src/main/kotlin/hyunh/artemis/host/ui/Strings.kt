@@ -134,6 +134,18 @@ interface Strings : DatabaseStrings, PreferencesStrings {
     fun propertyGroup(group: PropertyGroup): String
     fun window(index: Int, title: String): String
     val noParent: String
+
+    /** The device settings a capture was taken with. The setting names themselves are the same in every language. */
+    val deviceSettings: String
+    fun settingGroup(group: SettingGroup): String
+    fun fontScale(scale: String): String
+    val boldText: String
+    fun darkMode(on: Boolean): String
+
+    /** Beside a setting the user changed: the value the device ships with. */
+    fun defaultValue(value: String): String
+    fun deviceSettingsNeedSdk(since: String, sdkVersion: String): String
+
     fun captureSummary(time: String, windows: Int, nodes: Int): String
     fun outlined(window: OutlinedWindow): String
     fun captureFailure(failure: CaptureFailure, timeoutSeconds: String): ProblemMessage

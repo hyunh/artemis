@@ -118,9 +118,11 @@ fun LayoutScreen(
     // How the tree shows Compose. Kept across captures.
     var mode by remember { mutableStateOf(TreeMode.Composables) }
     var showLibrary by remember { mutableStateOf(false) }
+    var settingsExpanded by remember { mutableStateOf(false) }
     val captureBar: @Composable () -> Unit = {
         CaptureBar(state, timeout, onCapture, onAutoRefreshChange, onCompositionChange, onRestartApp)
         HorizontalDivider()
+        if (state.snapshot != null) state.settings?.let { DeviceSettingsBar(it, settingsExpanded) { open -> settingsExpanded = open } }
     }
     val snapshot = state.snapshot
     if (snapshot == null) {
@@ -579,15 +581,15 @@ private fun PropertyRow(property: Property, child: Boolean = false, expanded: Bo
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = if (property.value == ABSENT) null else FontWeight.Medium,
-                color = valueColor(property.value),
+                color = valueColor(valueType(property.value)),
             )
         }
     }
 }
 
-/** Colors a value by its type, in the colors the network details use for JSON. */
+/** The color of a value of [type], in the colors the network details use for JSON. */
 @Composable
-private fun valueColor(value: String): Color = when (valueType(value)) {
+internal fun valueColor(type: ValueType): Color = when (type) {
     ValueType.Absent -> MaterialTheme.colorScheme.onSurfaceVariant
     ValueType.Number -> hostColors.json.number
     ValueType.Literal -> hostColors.json.literal
